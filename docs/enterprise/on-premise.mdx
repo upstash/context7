@@ -417,6 +417,8 @@ A context query for one of your local libraries is answered on the instance and 
 
 An offline license (`ctx7off.` prefix) is checked locally and makes none of these calls.
 
+For every destination the instance can contact, including AI providers, sources, and sign-in, see [Outbound connections](/enterprise/security/outbound-connections).
+
 To send this traffic through a forward proxy, set `HTTPS_PROXY`, as [Egress proxy](/enterprise/deployment/docker#egress-proxy) describes. For the full egress list, `CONTEXT7_API_URL`, and private CA setup, see [Docker](/enterprise/deployment/docker#network-access) or [Kubernetes](/enterprise/deployment/kubernetes#networking-requirements).
 
 ## Hosting
