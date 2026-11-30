@@ -101,6 +101,9 @@ ctx7 docs /reactjs/react.dev "useEffect cleanup"
 ctx7 docs /vercel/next.js "proxy authentication"
 ctx7 docs /prisma/prisma "one-to-many relations"
 
+# Fetch docs for a specific library version
+ctx7 docs /vercel/next.js "How to set up app router" --tag 16.2.9
+
 # Output as JSON
 ctx7 docs /reactjs/react.dev "hooks" --json
 ```
@@ -132,7 +135,7 @@ A bare major such as `14` means the oldest release of that line as the start and
 
 ### Setup
 
-Configure Context7 MCP and a rule for your AI coding agents. Authenticates via OAuth, generates an API key, and writes the config.
+Configure Context7 MCP and a rule for your AI coding agents. Authenticates via OAuth, generates an API key (or reuses a stored one), and writes the config. If your teamspace allows only OAuth for your account, setup configures the HTTP endpoint with OAuth instead. `--stdio` needs an API key, so setup stops with an error in that case.
 
 ```bash
 # Interactive (prompts for agent selection)
