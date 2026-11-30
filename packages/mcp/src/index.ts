@@ -80,6 +80,11 @@ import {
   startTeamSkillsSnapshot,
   teamspaceOf,
 } from "./lib/team-skills-snapshot.js";
+import {
+  flushTeamSkillsUsage,
+  startTeamSkillsUsage,
+  teamSkillsCaller,
+} from "./lib/team-skills-usage.js";
 import { parseOAuthAudienceEnforcement } from "./lib/oauth-audience.js";
 
 /** Default HTTP server port */
@@ -281,13 +286,15 @@ function filterBatchSelfCancellations(body: unknown): {
 /**
  * Builds the server for one request (HTTP) or one connection (stdio). `experimentalTools` are
  * the experimental tools to list; `signedIn` says the caller sent a credential, whose dashboard
- * choice can change the list; `teamspaceId` is the caller's teamspace, whose skills it serves.
+ * choice can change the list; `teamspaceId` is the caller's teamspace, whose skills it serves, and
+ * `teamSkillsCaller` the caller's pseudonym for reporting their use.
  */
 function createMcpServer(
   mcpContext: McpRequestContext,
   experimentalTools: readonly ExperimentalTool[],
   signedIn: boolean,
-  teamspaceId?: string
+  teamspaceId?: string,
+  teamSkillsCaller?: string
 ) {
   const enabled: ReadonlySet<ExperimentalTool> = new Set(experimentalTools);
   const callerHint = signedIn || enabled.size > 0 ? PRIVATE_CACHE_HINT : STATIC_CACHE_HINT;
@@ -339,7 +346,8 @@ Do not use for: refactoring, debugging, or reviewing code that does not depend o
   attachSkills(
     server,
     teamspaceId,
-    signedIn && isTeamSkillsSnapshotEnabled() ? PRIVATE_CACHE_HINT : STATIC_CACHE_HINT
+    signedIn && isTeamSkillsSnapshotEnabled() ? PRIVATE_CACHE_HINT : STATIC_CACHE_HINT,
+    teamSkillsCaller
   );
 
   server.registerTool(
@@ -616,7 +624,8 @@ async function main() {
           mcpContext,
           context?.experimentalTools ?? [],
           !!context?.apiKey,
-          context?.teamspaceId
+          context?.teamspaceId,
+          context?.teamSkillsCaller
         );
       },
       {
@@ -720,6 +729,7 @@ async function main() {
         // The caller's teamspace, from the in-memory snapshot: its skills are listed next to
         // context7-mcp. Over stdio, or without the snapshot, there is none.
         context.teamspaceId = req.method === "POST" ? teamspaceOf(apiKey) : undefined;
+        if (context.teamspaceId) context.teamSkillsCaller = teamSkillsCaller(apiKey);
 
         const oauthClientRegistration = classifyOAuthClientRegistration(apiKey);
         observeCredentialedInitialize(res, req.body, {
@@ -884,7 +894,10 @@ async function main() {
         },
       },
       {
-        flush: forceFlushTelemetry,
+        // Calls answered while the server closed are reported before the process exits.
+        flush: async () => {
+          await Promise.all([forceFlushTelemetry(), flushTeamSkillsUsage()]);
+        },
         onerror: (error) => console.error("Failed to close MCP HTTP server:", error),
       }
     );
@@ -924,7 +937,9 @@ async function main() {
         "[Context7] Experimental tools snapshot off (no MCP_CLIENT_IP_ASSERTION_KEY): dashboard choices are looked up through the Context7 API, once per credential every 5 minutes"
       );
     }
-    if (!isTeamSkillsSnapshotEnabled()) {
+    if (isTeamSkillsSnapshotEnabled()) {
+      startTeamSkillsUsage();
+    } else {
       console.warn(
         "[Context7] Team skills snapshot off (no MCP_CLIENT_IP_ASSERTION_KEY): only the context7-mcp skill is served"
       );

@@ -100,6 +100,8 @@ export interface ClientContext {
   experimentalTools?: readonly ExperimentalTool[];
   /** The caller's teamspace (`teamspaceOf`), whose skills are served next to context7-mcp. */
   teamspaceId?: string;
+  /** The caller's pseudonym (`teamSkillsCaller`) in team skills usage; set with `teamspaceId`. */
+  teamSkillsCaller?: string;
   /** Mutable: set by the upstream API layer when the backend signals the
    *  client should be prompted to sign in. Read by the auth-prompt wrapper. */
   shouldPrompt?: boolean;
