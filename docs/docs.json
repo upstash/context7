@@ -128,7 +128,8 @@
                           "enterprise/security/oidc-sso",
                           "enterprise/security/saml-sso",
                           "enterprise/security/library-access",
-                          "enterprise/security/mcp-oauth"
+                          "enterprise/security/mcp-oauth",
+                          "enterprise/security/outbound-connections"
                         ]
                       },
                       {
