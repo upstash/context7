@@ -156,6 +156,32 @@ describe("getCodeTask", () => {
     expect(recordToolCallTelemetry).not.toHaveBeenCalled();
   });
 
+  test("guards oversized completed task results via codeToolResult", async () => {
+    const previous = process.env.CONTEXT7_MAX_RESULT_CHARS;
+    process.env.CONTEXT7_MAX_RESULT_CHARS = "320";
+    try {
+      const oversized = [
+        "Library: /honojs/hono at v4.7.0",
+        "File: src/index.ts (lines 1-30)",
+        "<library-source>",
+        ...Array.from({ length: 25 }, (_, i) => `${i + 1}: export const fn${i} = ${i};`),
+        "</library-source>",
+      ].join("\n");
+      fetchMock.mockResolvedValueOnce(new Response(oversized, { headers: created() }));
+      const view = await poll(60);
+      expect(view.status).toBe("completed");
+      const text = (view.result as { content: { type: "text"; text: string }[] }).content[0].text;
+      expect(text.length).toBeLessThanOrEqual(320);
+      expect(text).toContain("</library-source>\n\n[Output cut at 320 characters");
+    } finally {
+      if (previous === undefined) {
+        delete process.env.CONTEXT7_MAX_RESULT_CHARS;
+      } else {
+        process.env.CONTEXT7_MAX_RESULT_CHARS = previous;
+      }
+    }
+  });
+
   test("completes with the tool's error result when the API refuses the request", async () => {
     fetchMock.mockResolvedValue(
       Response.json(

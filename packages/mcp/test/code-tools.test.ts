@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { indexingAnswer, isEmptyCodeResult } from "../src/lib/api.js";
-import { grepRequest, rewriteCodeHints } from "../src/lib/code-tools.js";
+import { codeToolResult, grepRequest, rewriteCodeHints } from "../src/lib/code-tools.js";
 
 const HEADER =
   "Library: /colinhacks/zod at v3.24.2 (commit 0123456789ab, the commit the docs were built from) | License: MIT";
@@ -124,5 +124,36 @@ describe("grepRequest", () => {
   test("adds a type's globs to an exclude glob", () => {
     const request = grepRequest({ ...base, type: "py", glob: "!**/test/**" });
     expect(typeof request === "object" && request.glob).toEqual(["!**/test/**", "*.py", "*.pyi"]);
+  });
+});
+
+describe("codeToolResult", () => {
+  test("returns normal results verbatim and truncates oversized library-source results", () => {
+    const normal = codeToolResult({ data: "Library: /a/b\n1 matching line", outcome: "success" });
+    expect(normal).toEqual({
+      content: [{ type: "text", text: "Library: /a/b\n1 matching line" }],
+    });
+
+    const previous = process.env.CONTEXT7_MAX_RESULT_CHARS;
+    process.env.CONTEXT7_MAX_RESULT_CHARS = "320";
+    try {
+      const oversized = [
+        "Library: /a/b at v1.0.0",
+        "File: src/index.ts (lines 1-30)",
+        "<library-source>",
+        ...Array.from({ length: 25 }, (_, i) => `${i + 1}: export const item${i} = ${i};`),
+        "</library-source>",
+      ].join("\n");
+      const result = codeToolResult({ data: oversized, outcome: "success" });
+      const text = (result.content as { type: "text"; text: string }[])[0].text;
+      expect(text.length).toBeLessThanOrEqual(320);
+      expect(text).toContain("</library-source>\n\n[Output cut at 320 characters");
+    } finally {
+      if (previous === undefined) {
+        delete process.env.CONTEXT7_MAX_RESULT_CHARS;
+      } else {
+        process.env.CONTEXT7_MAX_RESULT_CHARS = previous;
+      }
+    }
   });
 });
