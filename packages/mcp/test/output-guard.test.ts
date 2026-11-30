@@ -154,6 +154,33 @@ describe("guardToolOutput", () => {
     expect(out).toContain("[Output cut at 400 characters");
   });
 
+  test("preserves content when leading blank lines precede a giant line", () => {
+    const out = guardToolOutput("\n\n" + "x".repeat(2000), "code-tools", 400);
+
+    expect(out.length).toBeLessThanOrEqual(400);
+    expect(out).toContain("xxxx");
+    expect(out).toContain("[Output cut at 400 characters");
+  });
+
+  test("preserves minified single-line content after <library-source> or code-fence headers", () => {
+    const minifiedCode =
+      "Library: /a/b\nFile: a.min.js\n<library-source>\n1: " +
+      "x".repeat(2000) +
+      "\n</library-source>";
+    const codeOut = guardToolOutput(minifiedCode, "code-tools", 400);
+
+    expect(codeOut.length).toBeLessThanOrEqual(400);
+    expect(codeOut).toContain("1: xxxx");
+    expect(codeOut).toContain("</library-source>\n\n[Output cut at 400 characters");
+
+    const minifiedJson = "### Schema\n```json\n" + "x".repeat(2000) + "\n```";
+    const docsOut = guardToolOutput(minifiedJson, "query-docs", 400);
+
+    expect(docsOut.length).toBeLessThanOrEqual(400);
+    expect(docsOut).toContain("```json\nxxxx");
+    expect(docsOut).toContain("```\n\n[Output cut at 400 characters");
+  });
+
   test("handles tiny positive maxChars safely without throwing", () => {
     const out = guardToolOutput("a".repeat(500), "get-upgrade-guide", 50);
     expect(typeof out).toBe("string");

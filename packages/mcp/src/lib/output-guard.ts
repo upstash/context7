@@ -59,6 +59,14 @@ function hasUnclosedLibrarySource(text: string): boolean {
   return opens > closes;
 }
 
+function endsAtEmptyWrapper(candidate: string): boolean {
+  const trimmed = candidate.trimEnd();
+  if (trimmed.endsWith("<library-source>")) return true;
+  const lastNewline = trimmed.lastIndexOf("\n");
+  const lastLine = lastNewline === -1 ? trimmed : trimmed.slice(lastNewline + 1);
+  return /^ {0,3}(?:`{3,}|~{3,})/.test(lastLine) && findUnclosedFence(trimmed) !== null;
+}
+
 function sliceToCleanBoundary(text: string, tool: GuardedTool, budget: number): string {
   const separator = SEPARATORS[tool];
   if (separator) {
@@ -66,7 +74,12 @@ function sliceToCleanBoundary(text: string, tool: GuardedTool, budget: number): 
     if (sepIdx > 0) return text.slice(0, sepIdx);
   }
   const newlineIdx = text.lastIndexOf("\n", budget);
-  if (newlineIdx > 0) return text.slice(0, newlineIdx);
+  if (newlineIdx > 0 && newlineIdx >= budget / 2) {
+    const candidate = text.slice(0, newlineIdx);
+    if (candidate.trim().length > 0 && !endsAtEmptyWrapper(candidate)) {
+      return candidate;
+    }
+  }
   return text.slice(0, budget);
 }
 

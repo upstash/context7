@@ -2649,4 +2649,25 @@ describe("output guardrails and third-party notice", () => {
       await client.close();
     }
   });
+
+  test("leaves get-upgrade-guide HTTP 202 being-prepared answers unaltered under a tight limit", async () => {
+    const client = await connectStdio({
+      ...childEnv,
+      CONTEXT7_EXPERIMENTAL: "1",
+      CONTEXT7_MAX_RESULT_CHARS: "120",
+    });
+    try {
+      const preparing = await client.callTool({
+        name: "get-upgrade-guide",
+        arguments: { libraryId: "/vercel/next.js", fromVersion: PREPARING_FROM_VERSION },
+      });
+      expect(preparing.isError).toBeFalsy();
+      const text = (preparing.content as { text: string }[])[0].text;
+      expect(text).toContain("The upgrade guide is being prepared.");
+      expect(text).toContain("after 90 seconds");
+      expect(text).not.toContain("[Output cut");
+    } finally {
+      await client.close();
+    }
+  });
 });
