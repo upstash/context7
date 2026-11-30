@@ -6,7 +6,7 @@ description: "Every destination outside your network that Context7 On-Premise co
 
 Context7 On-Premise runs inside your infrastructure. Your repositories, generated documentation, database, and vector store stay there. This page lists every destination outside your network that the instance can contact, what each one receives, and how to turn it off.
 
-The instance sends no telemetry, analytics, crash reports, or update checks. The web UI loads no fonts, scripts, or images from external hosts.
+Apart from the Context7 Cloud license and usage calls listed below, the instance sends no telemetry, analytics, crash reports, or update checks. The web UI loads no fonts, scripts, or images from external hosts.
 
 ## Context7 Cloud
 
@@ -56,10 +56,10 @@ The instance contacts a source only after an admin adds it. Scheduled refreshes 
 | Azure DevOps | `dev.azure.com`, `*.visualstudio.com`, or your server; `login.microsoftonline.com` for a service principal | API calls with your PAT or Entra token |
 | Confluence | Your Confluence site | API calls with your token |
 | Notion | `api.notion.com` | API calls with your integration token |
-| Google Drive | `www.googleapis.com`, `slides.googleapis.com`, `oauth2.googleapis.com` | API calls with your OAuth or service account token |
+| Google Drive | `www.googleapis.com`, `slides.googleapis.com`, `oauth2.googleapis.com`, and `sts.googleapis.com` / `iamcredentials.googleapis.com` with workload identity federation | API calls with your OAuth or service account token |
 | Websites, llms.txt, OpenAPI | The URLs you add, and the links in their sitemaps and llms.txt files | Plain GET requests |
 
-Credentials go only to the host they belong to. Git credentials are never sent over plain HTTP, except to `localhost`.
+Credentials go only to the host they belong to. Context7 refuses to send Git credentials over plain `http://` to any host other than loopback.
 
 ## Sign-in
 
