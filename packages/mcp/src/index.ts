@@ -882,9 +882,15 @@ async function main() {
         },
       },
       {
-        // Calls answered while the server closed are reported before the process exits.
+        // Calls answered while the server closed are reported before the process exits, even
+        // when the telemetry flush fails (the usage flush never throws).
         flush: async () => {
-          await Promise.all([forceFlushTelemetry(), flushTeamSkillsUsage()]);
+          const usage = flushTeamSkillsUsage();
+          try {
+            await forceFlushTelemetry();
+          } finally {
+            await usage;
+          }
         },
         onerror: (error) => console.error("Failed to close MCP HTTP server:", error),
       }
