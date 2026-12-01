@@ -1,4 +1,5 @@
 import type { ExperimentalTool, ToolCallOutcome } from "./tool-names.js";
+import type { TeamMember } from "./team-skills-snapshot.js";
 
 export interface SearchResult {
   id: string;
@@ -98,10 +99,8 @@ export interface ClientContext {
    * `X-Context7-Code-Tools: 1` too.
    */
   experimentalTools?: readonly ExperimentalTool[];
-  /** The caller's teamspace (`teamspaceOf`), whose skills are served next to context7-mcp. */
-  teamspaceId?: string;
-  /** The caller's pseudonym (`teamSkillsCaller`) in team skills usage; set with `teamspaceId`. */
-  teamSkillsCaller?: string;
+  /** The caller in its teamspace (`teamMemberOf`), whose skills are served next to context7-mcp. */
+  teamMember?: TeamMember;
   /** Mutable: set by the upstream API layer when the backend signals the
    *  client should be prompted to sign in. Read by the auth-prompt wrapper. */
   shouldPrompt?: boolean;

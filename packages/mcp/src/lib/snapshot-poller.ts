@@ -21,15 +21,56 @@ const ASSERTION_TAG = "s1";
 const POLL_MS = 15_000;
 /** Poll interval while no snapshot was ever read, so a process that started during a blip recovers fast. */
 const FIRST_READ_RETRY_MS = 2_000;
-export const SNAPSHOT_REQUEST_TIMEOUT_MS = 5_000;
+const SNAPSHOT_REQUEST_TIMEOUT_MS = 5_000;
 /** At most this many failures in a row are logged; the next success says it recovered. */
 const LOGGED_FAILURES = 3;
 
 /** The header that authenticates a request to the internal route whose assertion plaintext is `subject`. */
-export function mcpAssertionHeader(subject: string): Record<string, string> {
+function mcpAssertionHeader(subject: string): Record<string, string> {
   const assertion = sealMcpAssertion(ASSERTION_TAG, subject);
   if (!assertion) throw new Error("the MCP assertion could not be sealed");
   return { "X-Context7-Mcp-Assertion": assertion };
+}
+
+/**
+ * A request to the internal route at `path` (or a full URL), authenticated with the assertion of
+ * `subject` and given up after SNAPSHOT_REQUEST_TIMEOUT_MS. The caller judges the status.
+ */
+export function internalMcpFetch(
+  path: string | URL,
+  subject: string,
+  init: Omit<RequestInit, "headers"> & { headers?: Record<string, string> } = {}
+): Promise<Response> {
+  const url = typeof path === "string" ? `${CONTEXT7_API_BASE_URL}${path}` : path;
+  return fetch(url, {
+    ...init,
+    headers: { ...mcpAssertionHeader(subject), ...init.headers },
+    signal: AbortSignal.timeout(SNAPSHOT_REQUEST_TIMEOUT_MS),
+  });
+}
+
+/** The error message of `error`, for a log line. */
+export const reasonOf = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+
+/**
+ * Logs at most LOGGED_FAILURES failures in a row of a background exchange with the app, and the
+ * success that ends a run of failures with `recovered(failures)`.
+ */
+export function createFailureLog(recovered: (failures: number) => string) {
+  let inRow = 0;
+  return {
+    failed(line: string): void {
+      if (++inRow <= LOGGED_FAILURES) console.error(line);
+    },
+    succeeded(): void {
+      if (inRow > 0) console.error(recovered(inRow));
+      inRow = 0;
+    },
+    reset(): void {
+      inRow = 0;
+    },
+  };
 }
 
 export interface SnapshotPoller<T> {
@@ -62,43 +103,32 @@ export function createSnapshotPoller<T extends { version: string }>(options: {
   let current: T | undefined;
   let lastReadAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let failuresInRow = 0;
+  const failures = createFailureLog(
+    (count) => `[Context7] ${options.label} snapshot read again after ${count} failures`
+  );
 
   async function refresh(): Promise<void> {
     if (!enabled) return;
     try {
-      const response = await fetch(`${CONTEXT7_API_BASE_URL}${options.path}`, {
-        headers: {
-          ...mcpAssertionHeader(options.subject),
-          ...(current && {
-            [SNAPSHOT_VERSION_HEADER]: current.version,
-            "If-None-Match": `"${current.version}"`,
-          }),
+      const response = await internalMcpFetch(options.path, options.subject, {
+        headers: current && {
+          [SNAPSHOT_VERSION_HEADER]: current.version,
+          "If-None-Match": `"${current.version}"`,
         },
-        signal: AbortSignal.timeout(SNAPSHOT_REQUEST_TIMEOUT_MS),
       });
       if (response.status !== 204 && response.status !== 304) {
         if (!response.ok) throw new Error(`the Context7 API answered HTTP ${response.status}`);
         current = options.parse(await response.json());
       }
       lastReadAt = Date.now();
-      if (failuresInRow > 0) {
-        console.error(
-          `[Context7] ${options.label} snapshot read again after ${failuresInRow} failures`
-        );
-      }
-      failuresInRow = 0;
+      failures.succeeded();
     } catch (error) {
       // Keep serving the last snapshot through an outage of the app.
-      failuresInRow++;
-      if (failuresInRow <= LOGGED_FAILURES) {
-        const reason = error instanceof Error ? error.message : String(error);
-        console.error(
-          `[Context7] Could not read the ${options.label} snapshot (${reason}); keeping the ${
-            current ? `version ${current.version}` : "empty list"
-          }`
-        );
-      }
+      failures.failed(
+        `[Context7] Could not read the ${options.label} snapshot (${reasonOf(error)}); keeping the ${
+          current ? `version ${current.version}` : "empty list"
+        }`
+      );
     }
   }
 
@@ -108,7 +138,7 @@ export function createSnapshotPoller<T extends { version: string }>(options: {
     enabled = false;
     current = undefined;
     lastReadAt = 0;
-    failuresInRow = 0;
+    failures.reset();
   }
 
   async function start(canAuthenticate = hasMcpAssertionKey()): Promise<void> {
