@@ -35,7 +35,7 @@ type Batch = ReturnType<typeof newBatch>;
 
 let enabled = false;
 let batch = newBatch();
-/** The reports being sent, one after another; a flush waits for them. */
+/** The reports being sent; a flush waits for them. */
 let sending = Promise.resolve();
 let timer: ReturnType<typeof setInterval> | undefined;
 const failures = createFailureLog(
@@ -98,12 +98,18 @@ async function send({ entries, dropped }: Batch): Promise<void> {
   }
 }
 
-/** Posts the calls counted since the last report, if any, and waits for every report in flight. Never throws. */
+/**
+ * Posts the calls counted since the last report, if any, and waits for every report in flight.
+ * `dropped` alone is not sent: it goes with the next calls, so an idle process sends nothing
+ * while the app is down. Never throws.
+ */
 export function flushTeamSkillsUsage(): Promise<void> {
-  if (enabled && (batch.entries.size > 0 || batch.dropped > 0)) {
+  if (enabled && batch.entries.size > 0) {
     const report = batch;
     batch = newBatch();
-    sending = sending.then(() => send(report));
+    // Sent next to a report still in flight, not after it, so a shutdown flush is never queued
+    // behind a slow send.
+    sending = Promise.all([sending, send(report)]).then(() => undefined);
   }
   return sending;
 }

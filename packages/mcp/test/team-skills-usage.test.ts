@@ -237,6 +237,15 @@ describe("team skills usage", () => {
     });
   });
 
+  test("sends no report with only dropped calls", async () => {
+    const { state } = await started();
+    state.usageStatus = 500;
+    recordTeamSkillUse(member(TEAM_A), { kind: "list" });
+    await flushTeamSkillsUsage();
+    await flushTeamSkillsUsage();
+    expect(state.reports).toHaveLength(1);
+  });
+
   test("keeps a report within the app's bounds", async () => {
     const { state } = await started();
     for (let i = 0; i <= 5_000; i++) {
