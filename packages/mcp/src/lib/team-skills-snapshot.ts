@@ -5,14 +5,11 @@ import {
   type SkillResourceEntry,
 } from "@modelcontextprotocol/server/ext/skills";
 import { CONTEXT7_API_BASE_URL } from "./constants.js";
-import { credentialOwner } from "./credential-owner.js";
+import { credentialOwner, type CredentialOwner } from "./credential-owner.js";
 import { checkOAuthAudience } from "./oauth-audience.js";
 import { canonicalSkillUri, safeDecode } from "./skill-uri.js";
-import {
-  createSnapshotPoller,
-  mcpAssertionHeader,
-  SNAPSHOT_REQUEST_TIMEOUT_MS,
-} from "./snapshot-poller.js";
+import { createSnapshotPoller, internalMcpFetch } from "./snapshot-poller.js";
+import { teamSkillsCaller } from "./team-skills-usage.js";
 
 /**
  * The hosted server's copy of every teamspace's Agent Skills (snapshot-poller.ts), polled from
@@ -208,16 +205,30 @@ export const refreshTeamSkillsSnapshot = poller.refresh;
 export const startTeamSkillsSnapshot = poller.start;
 export const stopTeamSkillsSnapshot = poller.stop;
 
+/** A caller in a teamspace (`teamMemberOf`). */
+export interface TeamMember {
+  /** Whose skills the caller is served next to context7-mcp. */
+  teamspaceId: string;
+  /** The caller's pseudonym in team skills usage (`teamSkillsCaller`). */
+  caller: string;
+}
+
 /**
- * The teamspace a credential belongs to (`credentialOwner`): a user's through the snapshot's
- * members, an API key's through its keys. None while the snapshot is older than STALE_AFTER_MS.
+ * The teamspace a credential belongs to (`credentialOwner`), with the caller's pseudonym: a
+ * user's through the snapshot's members, an API key's through its keys. None while the snapshot
+ * is older than STALE_AFTER_MS.
  */
-export function teamspaceOf(credential: string | undefined): string | undefined {
+export function teamMemberOf(credential: string | undefined): TeamMember | undefined {
   const snapshot = poller.current;
   if (!snapshot || !credential) return undefined;
   if (Date.now() - poller.lastReadAt > STALE_AFTER_MS) return undefined;
   const owner = credentialOwner(credential);
   if (!owner) return undefined;
+  const teamspaceId = teamspaceOfOwner(snapshot, owner);
+  return teamspaceId === undefined ? undefined : { teamspaceId, caller: teamSkillsCaller(owner) };
+}
+
+function teamspaceOfOwner(snapshot: Snapshot, owner: CredentialOwner): string | undefined {
   if ("apiKeyHash" in owner) return snapshot.apiKeys.get(owner.apiKeyHash);
   // Team skills can be private, so a Clerk token issued for another resource gets none, whatever
   // MCP_OAUTH_AUDIENCE_ENFORCEMENT lets through for the public tools. A token with no `aud`
@@ -246,10 +257,7 @@ export async function fetchTeamSkillFile(
   const url = new URL(`${CONTEXT7_API_BASE_URL}${TEAM_SKILLS_FILE_PATH}`);
   url.searchParams.set("teamspace", teamspaceId);
   url.searchParams.set("digest", digest);
-  const response = await fetch(url, {
-    headers: mcpAssertionHeader(FILE_ASSERTION_SUBJECT),
-    signal: AbortSignal.timeout(SNAPSHOT_REQUEST_TIMEOUT_MS),
-  });
+  const response = await internalMcpFetch(url, FILE_ASSERTION_SUBJECT);
   if (!response.ok) {
     await response.body?.cancel();
     throw new Error(`the Context7 API answered HTTP ${response.status}`);
