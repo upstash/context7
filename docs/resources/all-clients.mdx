@@ -64,6 +64,18 @@ Fetch documentation context for a library and a specific question.
 
 The tool returns the relevant documentation and code examples as text.
 
+#### Responses and error states
+
+`query-docs` returns text in every case; how a client treats the answer depends on the outcome behind it:
+
+| State | What the tool returns | `isError` |
+| --- | --- | --- |
+| Documentation found | The relevant snippets and explanations | not set |
+| No documentation found or not finalized | `Documentation not found or not finalized for this library...` — a valid answer, not a failure | not set |
+| Invalid ID, bad request, or upstream failure | The API's error message | `true` |
+
+A library that is still being indexed, or one that is not finalized yet, answers like an empty result: retry later with the same library ID. Branch on `isError` to tell a real failure from an answer that simply has no documentation.
+
 <AccordionGroup>
 
 <Accordion title="Claude Code">
