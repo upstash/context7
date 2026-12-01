@@ -64,7 +64,7 @@
   "devDependencies": {
     "@modelcontextprotocol/client": "2.4.0",
     "@opentelemetry/context-async-hooks": "^2.11.0",
-    "@opentelemetry/core": "^2.11.0",
+    "@opentelemetry/core": "^3.1.1",
     "@opentelemetry/sdk-trace-base": "^2.11.0",
     "@types/node": "catalog:",
     "esbuild": "^0.28.2",
