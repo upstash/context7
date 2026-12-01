@@ -5,7 +5,7 @@ description: Turn on experimental Context7 MCP tools, such as documentation feed
 
 Experimental tools are Context7 MCP tools that are still in development. They are off by default. They can change or be removed without notice.
 
-One experimental tool can be turned on: [documentation feedback](#documentation-feedback). [Upgrade guides](#upgrade-guides) and [source code search](#source-code-search) are turned off for now: the dashboard does not offer them.
+Three experimental tools can be turned on: [documentation feedback](#documentation-feedback), [upgrade guides](#upgrade-guides) and [source code search](#source-code-search).
 
 ## Turn them on
 
@@ -113,8 +113,6 @@ approval_mode = "approve"
 
 With upgrade guides on, the server lists a `get-upgrade-guide` tool. The agent calls it when you upgrade a library, or ask what changed between two versions. It returns one guide with the prerequisites, codemods, breaking changes, deprecations, and behavior and config changes from the release notes, changelogs and migration guides of every release in between, each with its source. It adds the public API changes found in the source code of both versions, including those no note mentions. The target version does not contain releases of an older line published after a newer line had started, such as Express 4.x releases published after 5.0.0, so the guide leaves them out and names them in its header.
 
-Upgrade guides are turned off for now. With a flag, the server still lists `get-upgrade-guide`, but it answers that upgrade guides are off, and the agent uses `query-docs` instead.
-
 | Field | Description |
 | --- | --- |
 | `libraryId` | The library, such as `/vercel/next.js`. A version after it, such as `/vercel/next.js/v14.3.0` or `/vercel/next.js@v14`, names the same library |
@@ -137,10 +135,6 @@ A guide is served only to a caller who may read the library, as its documentatio
 Without the MCP server, the `ctx7 get-upgrade-guide` command returns the same guide in a terminal, for example `npx ctx7@latest get-upgrade-guide /vercel/next.js 14 16`. Add `--page 2` for the next page.
 
 ## Source code search
-
-<Note>
-Source code search is turned off for now. The dashboard does not offer it, and an MCP server signed in with your account does not list its tools. Your saved choice is kept, and the tools return when source code search is back. A search made while it is off returns `503 code_search_unavailable` and is not counted against your monthly quota or spending limit; rate limits still apply.
-</Note>
 
 With source code search on, the server lists 4 tools: `grep-code`, `glob-code`, `read-code` and `find-symbol`. `resolve-library-id` marks the libraries whose source they can search with `Source code: searchable with grep-code, glob-code, read-code and find-symbol`. The agent uses them when the docs do not answer an exact question, such as a signature, a default value, an option name, or where an error message comes from. They search and read the library's source at the commit its docs describe.
 
