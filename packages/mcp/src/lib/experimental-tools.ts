@@ -3,6 +3,7 @@ import { z } from "zod";
 import { fetchUpgradeGuide, submitDocsFeedback, type ToolAnswer } from "./api.js";
 import { recordToolCallTelemetry } from "./auth-lifecycle-telemetry.js";
 import { registerCodeTools } from "./code-tools.js";
+import { ALWAYS_LOAD_META } from "./constants.js";
 import {
   GET_UPGRADE_GUIDE_TOOL,
   QUERY_DOCS_TOOL,
@@ -108,6 +109,7 @@ export function registerExperimentalTools(
       SUBMIT_DOCS_FEEDBACK_TOOL,
       {
         title: "Submit Documentation Feedback",
+        _meta: ALWAYS_LOAD_META,
         description: `Sends feedback on documentation that 'Query Documentation' returned, so Context7 can fix its docs.
 
 Call it once after you used the documentation of a library to answer a question:

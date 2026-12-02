@@ -857,6 +857,18 @@ describe("experimental tools", () => {
     }
   });
 
+  test("asks clients to load submit-docs-feedback up front when it is on", async () => {
+    // Behind tool search, agents often skip loading the feedback tool after query-docs.
+    const tools = await withClient(
+      `${httpUrl}?experimental=1`,
+      async (client) => (await client.listTools()).tools
+    );
+    expect(tools.find((t) => t.name === "submit-docs-feedback")?._meta).toMatchObject(
+      ALWAYS_LOAD_META
+    );
+    expect(tools.find((t) => t.name === "grep-code")?._meta?.["anthropic/alwaysLoad"]).toBeFalsy();
+  });
+
   test("lists every experimental tool with ?experimental=1 or its old name", async () => {
     for (const url of [`${httpUrl}?experimental=1`, `${httpUrl}?research_preview=1`]) {
       expect(await toolNames(url)).toEqual(
