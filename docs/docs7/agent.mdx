@@ -15,15 +15,11 @@ The **Gaps** card lists what the benchmark found missing from your docs in the l
 
 Select **Fix** on a gap. The agent checks the gap against the repository, edits the docs, and opens a pull request for that one gap. While it runs, the gap shows **Running**. When the pull request is open, the gap shows a link to it.
 
+The agent runs only when you select **Fix**. It does not run on its own.
+
 Fix needs a library from a GitHub repository, and only owners and admins of the teamspace can run it.
 
 If the library has no Docs7 site yet, the first Fix connects the repository to Docs7 for the agent only. Docs7 does not build or host a site for it. The connection counts toward the three Docs7 sites of the teamspace. See [Plans & Pricing](/docs7/plans).
-
-## Weekly run
-
-The agent is on as soon as the repository is added to Docs7, by the first Fix or when you create a Docs7 site. Once a week, it picks up the open gaps on its own and opens one pull request with up to 10 of them. A weekly run starts only when at least one gap is waiting, and it waits while its last pull request is still open, so unreviewed pull requests do not stack up.
-
-To turn the agent off, open the library's **Settings** and turn off **Context7 Agent**.
 
 ## Activity
 
