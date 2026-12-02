@@ -24,15 +24,15 @@
     },
     {
       "source": "/ask/overview",
-      "destination": "/overview"
+      "destination": "/library-owners"
     },
     {
       "source": "/ask/quickstart",
-      "destination": "/overview"
+      "destination": "/library-owners"
     },
     {
       "source": "/ask/dashboard",
-      "destination": "/overview"
+      "destination": "/library-owners"
     }
   ],
   "colors": {
