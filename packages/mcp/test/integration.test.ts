@@ -15,7 +15,6 @@ import {
   LEGACY_SERVER_INSTRUCTIONS,
 } from "../src/lib/instructions-experiment.js";
 import type { InstructionsVariant } from "../src/lib/types.js";
-import { ALWAYS_LOAD_META } from "../src/lib/constants.js";
 import { serverInstructions } from "../src/lib/server-instructions.js";
 import { QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL } from "../src/lib/tool-names.js";
 
@@ -961,6 +960,25 @@ describe("experimental tools", () => {
       }
     );
 
+    test.each(["control", "treatment"] as const)(
+      "gives submit-docs-feedback the %s arm's up-front loading hint",
+      async (arm) => {
+        // Behind tool search, agents often skip loading the feedback tool after query-docs, so
+        // treatment loads it up front; control keeps every tool deferred.
+        const transport = new StreamableHTTPClientTransport(new URL(`${abUrl}?experimental=1`), {
+          requestInit: { headers: { Authorization: `Bearer ${keyFor(arm)}` } },
+        });
+        const tools = await withTransport(
+          transport,
+          async (client) => (await client.listTools()).tools
+        );
+        const alwaysLoad = (name: string) =>
+          tools.find((t) => t.name === name)?._meta?.["anthropic/alwaysLoad"];
+        expect(alwaysLoad("submit-docs-feedback")).toBe(arm === "treatment" ? true : undefined);
+        expect(alwaysLoad("grep-code")).toBeUndefined();
+      }
+    );
+
     test("reports each exposure to the app without the caller's credentials", async () => {
       requests.length = 0;
       for (const arm of ["control", "treatment"] as const) {
@@ -1112,18 +1130,6 @@ describe("experimental tools", () => {
       expect(apiCall).toBeDefined();
       expect(apiCall?.headers["x-context7-instructions-assertion"]).toBeUndefined();
     });
-  });
-
-  test("asks clients to load submit-docs-feedback up front when it is on", async () => {
-    // Behind tool search, agents often skip loading the feedback tool after query-docs.
-    const tools = await withClient(
-      `${httpUrl}?experimental=1`,
-      async (client) => (await client.listTools()).tools
-    );
-    expect(tools.find((t) => t.name === "submit-docs-feedback")?._meta).toMatchObject(
-      ALWAYS_LOAD_META
-    );
-    expect(tools.find((t) => t.name === "grep-code")?._meta?.["anthropic/alwaysLoad"]).toBeFalsy();
   });
 
   test("lists every experimental tool with ?experimental=1 or its old name", async () => {

@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-import { isIP } from "node:net";
 import * as jose from "jose";
 import { ALWAYS_LOAD_META, CONTEXT7_API_BASE_URL } from "./constants.js";
 import {
@@ -10,8 +8,8 @@ import {
   createInstructionsDefinitionAssertion,
   INSTRUCTIONS_ARM_HEADER,
 } from "./encryption.js";
+import { credentialOwner } from "./credential-owner.js";
 import { findJsonRpcMessage } from "./json-rpc.js";
-import { isJWT } from "./jwt.js";
 import { SERVER_INSTRUCTIONS } from "./server-instructions.js";
 import { recordInstructionRequest } from "./telemetry-runtime.js";
 import type { InstructionsArm, InstructionsVariant } from "./types.js";
@@ -135,55 +133,35 @@ export async function loadInstructionsExperiment(
       "Instructions A/B test: no valid config from context7app; serving the production instructions"
     );
   }
-  return createInstructionsExperiment(config ?? PRODUCTION_ONLY);
+  // Without a config this pod cannot tell which callers other pods put in treatment, so its
+  // lists stay private: a shared cache must not hand them the control lists for an hour.
+  return config
+    ? createInstructionsExperiment(config)
+    : createInstructionsExperiment(PRODUCTION_ONLY, { privateLists: true });
 }
 
 /**
- * The caller's network: an IPv4 address, or the /64 of an IPv6 address, whose host part
- * changes often (privacy addresses) while the user stays the same.
+ * The stable identity that decides a caller's arm, or undefined without one. Only a person's
+ * own credential gives an arm, so a person keeps one arm across requests, sessions, and token
+ * refreshes, and never shares it with strangers:
+ * - API keys use the SHA-256 hex that context7app stores, so the app can recompute each arm.
+ * - OAuth users use their user ID: a Clerk JWT's `sub`, or an opaque `oat_` token's user from
+ *   its cached auth check. A refreshed token keeps the arm, and so does a switch between the two.
+ * - Other verified JWTs (Entra, Vercel Marketplace) use their `sub`.
+ * Callers without one (anonymous, or an opaque token not checked yet) get no arm and the
+ * default text, because an IP network or a token hash changes, or is shared, between people.
  */
-export function anonymousNetwork(clientIp: string): string {
-  const ip = clientIp.replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, "");
-  if (isIP(ip) !== 6) return ip;
-  const [head = "", tail = ""] = ip.toLowerCase().split("::");
-  const headGroups = head ? head.split(":") : [];
-  const tailGroups = tail ? tail.split(":") : [];
-  const groups = ip.includes("::")
-    ? [...headGroups, ...Array(8 - headGroups.length - tailGroups.length).fill("0"), ...tailGroups]
-    : headGroups;
-  return `${groups
-    .slice(0, 4)
-    .map((group) => group.replace(/^0+(?=.)/, ""))
-    .join(":")}::/64`;
-}
-
-const sha256Hex = (value: string) => createHash("sha256").update(value).digest("hex");
-
-/**
- * The stable identity that decides a caller's arm, or undefined without one.
- * - `ctx7sk-` API keys use the same SHA-256 hex that context7app stores, so the app can
- *   recompute each key's arm.
- * - JWT access tokens use their `sub` claim (the user ID), which survives token refresh.
- * - Other tokens use their own hash, so an opaque token can change arms when it rotates.
- * - Anonymous callers use the client IP, or the /64 of an IPv6 address.
- * The token is not verified here; authentication does that before the request is served.
- */
-export function instructionsExperimentIdentity(identity: {
-  apiKey?: string;
-  clientIp?: string;
-}): string | undefined {
-  const { apiKey, clientIp } = identity;
-  if (apiKey?.startsWith("ctx7sk-")) return `key:${sha256Hex(apiKey)}`;
-  if (apiKey && isJWT(apiKey)) {
-    try {
-      const sub = jose.decodeJwt(apiKey).sub;
-      if (sub) return `user:${sub}`;
-    } catch {
-      // Fall through to the token hash.
-    }
+export function instructionsExperimentIdentity(identity: { apiKey?: string }): string | undefined {
+  const { apiKey } = identity;
+  if (!apiKey) return undefined;
+  const owner = credentialOwner(apiKey);
+  if (owner) return "userId" in owner ? `user:${owner.userId}` : `key:${owner.apiKeyHash}`;
+  try {
+    const { sub } = jose.decodeJwt(apiKey);
+    return typeof sub === "string" && sub ? `user:${sub}` : undefined;
+  } catch {
+    return undefined;
   }
-  if (apiKey) return `token:${sha256Hex(apiKey)}`;
-  return clientIp ? `ip:${anonymousNetwork(clientIp)}` : undefined;
 }
 
 export interface InstructionsSessionConfig {
@@ -196,7 +174,7 @@ export interface InstructionsSessionConfig {
 
 export interface InstructionsExperiment {
   /** The caller's arm, or undefined when the test is off or the caller has no identity. */
-  assign(identity: { apiKey?: string; clientIp?: string }): InstructionsArm | undefined;
+  assign(identity: { apiKey?: string }): InstructionsArm | undefined;
   /** What a session gets. Callers without an arm get control unless the share is 0. */
   sessionConfig(arm: InstructionsArm | undefined): InstructionsSessionConfig;
   /**
@@ -290,6 +268,8 @@ export function createInstructionsExperiment(
     reportDefinition?: DefinitionReporter;
     now?: () => number;
     hmac?: (message: string) => Buffer | null;
+    /** Keep tools/list and server/discover private even without arms. */
+    privateLists?: boolean;
   } = {}
 ): InstructionsExperiment {
   const experimentId = config?.experimentId ?? null;
@@ -337,15 +317,16 @@ export function createInstructionsExperiment(
         // Other bytes of the same digest: stable per caller, not reversible.
         unit: digest.toString("hex", 4, 20),
         controlPercent,
-        // Only an API key or a user ID keeps a caller in one arm for good. An IP network or an
-        // opaque token can change between initialize and later calls, so the app reports
-        // those callers apart and does not use them for the main result.
-        signedIn: key.startsWith("key:") || key.startsWith("user:"),
+        // Every arm now comes from an API key or a user ID; the app still reads the field.
+        signedIn: true,
       };
     },
     sessionConfig(arm) {
       // Lists differ by arm only while callers get arms.
-      return { ...armSession(arm?.variant ?? defaultVariant), privateLists: experimentId !== null };
+      return {
+        ...armSession(arm?.variant ?? defaultVariant),
+        privateLists: experimentId !== null || options.privateLists === true,
+      };
     },
     observeRequest({ arm, clientIp, fallbackClient }, body) {
       if (!arm) return;

@@ -534,7 +534,7 @@ If the user's project or question names a version of the library (package.json, 
     }
   );
 
-  registerExperimentalTools(server, getClientContext, enabled);
+  registerExperimentalTools(server, getClientContext, enabled, session.toolMeta);
 
   return server;
 }
@@ -722,7 +722,7 @@ async function main() {
           mcpEndpoint: endpoint,
           plugin,
           transport: "http",
-          instructionsArm: instructionsExperiment.assign({ apiKey, clientIp: req.ip }),
+          instructionsArm: instructionsExperiment.assign({ apiKey }),
         };
         // Count an exposure only when the SDK answered the request, not for a 406 or 500.
         res.once("finish", () => {

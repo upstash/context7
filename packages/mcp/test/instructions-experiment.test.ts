@@ -7,9 +7,15 @@ vi.mock("../src/lib/telemetry-runtime.js", async (importOriginal) => ({
   recordInstructionRequest,
 }));
 
+// Opaque OAuth tokens map to their user through the cached auth check.
+vi.mock("../src/lib/oauth-token-validation.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/oauth-token-validation.js")>()),
+  validatedOpaqueOAuthTokenUserId: (token: string) =>
+    token.startsWith("oat_checked") ? "user_abc" : undefined,
+}));
+
 import { ALWAYS_LOAD_META } from "../src/lib/constants.js";
 import {
-  anonymousNetwork,
   createInstructionsExperiment,
   instructionsExperimentIdentity,
   LEGACY_SERVER_INSTRUCTIONS,
@@ -154,6 +160,8 @@ describe("loadInstructionsExperiment", () => {
     expect(e.sessionConfig(undefined)).toMatchObject({
       instructions: LEGACY_SERVER_INSTRUCTIONS,
       toolMeta: undefined,
+      // Other pods may run the test, so a shared cache must not keep this pod's lists.
+      privateLists: true,
     });
     expect(error).toHaveBeenCalled();
     error.mockRestore();
@@ -170,15 +178,15 @@ describe("loadInstructionsExperiment", () => {
 });
 
 describe("instructionsExperimentIdentity", () => {
-  const unsignedJwt = (payload: Record<string, unknown>) =>
-    [{ alg: "none", typ: "JWT" }, payload]
+  const unsignedJwt = (payload: Record<string, unknown>, typ = "JWT") =>
+    [{ alg: "none", typ }, payload]
       .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
       .join(".") + ".sig";
 
   test("uses the SHA-256 hex that context7app stores for API keys", () => {
     const apiKey = "ctx7sk-1234";
     const appHash = createHash("sha256").update(apiKey).digest("hex");
-    expect(instructionsExperimentIdentity({ apiKey, clientIp: "10.0.0.1" })).toBe(`key:${appHash}`);
+    expect(instructionsExperimentIdentity({ apiKey })).toBe(`key:${appHash}`);
   });
 
   test("uses the JWT subject, so a refreshed token keeps its arm", () => {
@@ -190,25 +198,15 @@ describe("instructionsExperimentIdentity", () => {
     ).toBe("user:user_abc");
   });
 
-  test("hashes other tokens and falls back to the client network", () => {
-    expect(instructionsExperimentIdentity({ apiKey: "oat_opaque" })).toMatch(
-      /^token:[0-9a-f]{64}$/
-    );
-    expect(instructionsExperimentIdentity({ apiKey: unsignedJwt({ exp: 1 }) })).toMatch(/^token:/);
-    expect(instructionsExperimentIdentity({ clientIp: "10.0.0.9" })).toBe("ip:10.0.0.9");
-    expect(instructionsExperimentIdentity({})).toBeUndefined();
+  test("uses an opaque OAuth token's user, so each refresh keeps the arm of that user", () => {
+    expect(instructionsExperimentIdentity({ apiKey: "oat_checked_1" })).toBe("user:user_abc");
+    expect(instructionsExperimentIdentity({ apiKey: "oat_checked_2" })).toBe("user:user_abc");
   });
-});
 
-describe("anonymousNetwork", () => {
-  test("keeps IPv4 and groups IPv6 by /64", () => {
-    expect(anonymousNetwork("203.0.113.7")).toBe("203.0.113.7");
-    expect(anonymousNetwork("::ffff:203.0.113.7")).toBe("203.0.113.7");
-    expect(anonymousNetwork("2001:db8:85a3:12::8a2e:370:7334")).toBe("2001:db8:85a3:12::/64");
-    expect(anonymousNetwork("2001:0DB8:85A3:0012:aaaa:bbbb:cccc:dddd")).toBe(
-      "2001:db8:85a3:12::/64"
-    );
-    expect(anonymousNetwork("2001:db8::1")).toBe("2001:db8:0:0::/64");
+  test("gives no identity to anonymous callers, unchecked tokens, or JWTs without a subject", () => {
+    expect(instructionsExperimentIdentity({})).toBeUndefined();
+    expect(instructionsExperimentIdentity({ apiKey: "oat_unchecked" })).toBeUndefined();
+    expect(instructionsExperimentIdentity({ apiKey: unsignedJwt({ exp: 1 }) })).toBeUndefined();
   });
 });
 
@@ -235,25 +233,16 @@ describe("assign", () => {
     );
   });
 
-  test("marks IP and opaque-token callers as not signed in, and keeps one IPv6 /64 in one unit", () => {
+  test("keeps one user in one arm across API-key-less credentials", () => {
     const half = experiment(50);
-    const a = half.assign({ clientIp: "2001:db8:1:2::aaaa" })!;
-    const b = half.assign({ clientIp: "2001:db8:1:2::bbbb" })!;
-    expect(a.signedIn).toBe(false);
-    expect(b.unit).toBe(a.unit);
-    // An opaque OAuth token changes when it refreshes, so its arm is not stable either.
-    expect(half.assign({ apiKey: "oat_opaque" })!.signedIn).toBe(false);
-    expect(half.assign({ apiKey: "ctx7sk-a" })!.signedIn).toBe(true);
+    const fromOpaque = half.assign({ apiKey: "oat_checked_1" })!;
+    expect(fromOpaque.signedIn).toBe(true);
+    expect(half.assign({ apiKey: "oat_checked_2" })).toEqual(fromOpaque);
   });
 
-  test("uses the API key before the client IP", () => {
-    const half = experiment(50);
-    const units = new Set(
-      ["10.0.0.1", "10.0.0.2", "10.0.0.3"].map(
-        (clientIp) => half.assign({ apiKey: "ctx7sk-roaming", clientIp })!.unit
-      )
-    );
-    expect(units.size).toBe(1);
+  test("gives anonymous callers no arm, so they keep the default text", () => {
+    expect(experiment(50).assign({})).toBeUndefined();
+    expect(experiment(50).sessionConfig(undefined).instructions).toBe(LEGACY_SERVER_INSTRUCTIONS);
   });
 
   test("splits callers close to the control share", () => {
@@ -271,7 +260,7 @@ describe("assign", () => {
   test("puts every caller in control at 100", () => {
     const all = experiment(100);
     for (let i = 0; i < 200; i++) {
-      expect(all.assign({ clientIp: `10.1.0.${i}` })!.variant).toBe("control");
+      expect(all.assign({ apiKey: `ctx7sk-all-${i}` })!.variant).toBe("control");
     }
   });
 });
