@@ -71,7 +71,7 @@ The prompt includes the invite link, the teamspace to select at sign-in, and the
 If your team signs in to Context7 through enterprise SSO, owners and admins can add members with the [management API](/api-reference/teamspaces/list-teamspaces) instead of inviting them. The member gets no invitation email and does not need to accept anything.
 
 ```bash
-curl -X POST "https://context7.com/api/v2/teamspaces/<teamspace-id>/members/add" \
+curl -X POST "https://context7.com/api/v2/teamspaces/<teamspaceId>/members/add" \
   -H "Authorization: Bearer <api-key>" \
   -H "Content-Type: application/json" \
   -d '{"email": "dev@example.com", "role": "developer"}'
