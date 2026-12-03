@@ -203,7 +203,7 @@ Set `ENCRYPTION_KEY` to the new key and `ENCRYPTION_KEY_PREVIOUS` to the old key
 Stop all replicas, then start them with the new values. On boot, Context7 re-encrypts every stored credential with the new key and logs the result:
 
 ```
-[crypto] Re-encrypted 4 stored setting(s) with the current ENCRYPTION_KEY. Remove ENCRYPTION_KEY_PREVIOUS once every replica runs with the new key.
+[crypto] Re-encrypted 4 stored setting(s) with the current ENCRYPTION_KEY. Keep ENCRYPTION_KEY_PREVIOUS until a restart after every replica runs with the new key reports that no setting uses it.
 ```
 
 Do not use a rolling restart. A replica that still runs with the old key cannot read the credentials that a new replica has re-encrypted.
@@ -214,7 +214,15 @@ All users must sign in again, because the new key invalidates the existing brows
 
 <Step title="Remove the previous key">
 
-When all replicas run with the new key, remove `ENCRYPTION_KEY_PREVIOUS` and destroy the old key.
+Restart the replicas once more, still with both keys. When the log shows the line below, remove `ENCRYPTION_KEY_PREVIOUS`:
+
+```
+[crypto] No stored setting uses ENCRYPTION_KEY_PREVIOUS. You can remove it.
+```
+
+<Warning>
+A [backup](/enterprise/backup-restore) restores only with the key that was active when the backup was made. Before you destroy the old key, take a new backup. Keep the old key for as long as you keep backups that were made with it.
+</Warning>
 
 </Step>
 
@@ -222,7 +230,7 @@ When all replicas run with the new key, remove `ENCRYPTION_KEY_PREVIOUS` and des
 
 A single-container deployment without `ENCRYPTION_KEY` keeps its key in `/data/.encryption-key`. To move to a key in your secret manager, set `ENCRYPTION_KEY` and restart. Context7 uses the key file as the previous key and re-encrypts the credentials.
 
-If Context7 cannot decrypt a credential with any key, it logs the setting name, treats the credential as not set and shows the setup as incomplete. Enter that credential again in **Workspace Settings**.
+If Context7 cannot decrypt a credential with any key, it logs the setting name and treats the credential as not set. Enter that credential again in **Workspace Settings**. For the SAML signing key, generate a new SP certificate in the SAML settings and give the new metadata to your identity provider.
 
 ## Docker Compose
 

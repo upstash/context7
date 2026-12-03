@@ -30,9 +30,9 @@ docker login ghcr.io -u x-access-token -p "$TOKEN"
 ECR=<account-id>.dkr.ecr.<region>.amazonaws.com
 aws ecr get-login-password | docker login --username AWS --password-stdin "$ECR"
 
-docker pull --platform linux/amd64 ghcr.io/context7/enterprise:2.0.5
-docker tag ghcr.io/context7/enterprise:2.0.5 "$ECR/context7-enterprise:2.0.5"
-docker push "$ECR/context7-enterprise:2.0.5"
+docker pull --platform linux/amd64 ghcr.io/context7/enterprise:2.0.6
+docker tag ghcr.io/context7/enterprise:2.0.6 "$ECR/context7-enterprise:2.0.6"
+docker push "$ECR/context7-enterprise:2.0.6"
 ```
 
 Use a fixed version tag, not `latest`, so that all tasks run the same version. Repeat this step for each upgrade.
@@ -71,7 +71,7 @@ ECS reads the secret when it starts a task and passes the values as environment 
   "containerDefinitions": [
     {
       "name": "context7",
-      "image": "<account-id>.dkr.ecr.<region>.amazonaws.com/context7-enterprise:2.0.5",
+      "image": "<account-id>.dkr.ecr.<region>.amazonaws.com/context7-enterprise:2.0.6",
       "essential": true,
       "portMappings": [{ "containerPort": 3000, "protocol": "tcp" }],
       "environment": [{ "name": "AWS_REGION", "value": "<region>" }],
@@ -109,7 +109,19 @@ ECS reads the secret when it starts a task and passes the values as environment 
 1. Create a target group with target type `ip`, protocol HTTP and port `3000`. Set the health check path to `/api/ready`.
 2. Add an HTTPS listener on the load balancer that forwards to the target group.
 3. Create the service with two or more tasks, in private subnets, attached to the target group.
-4. Allow the task security group to reach RDS on port 5432, and to reach Bedrock. Without internet access, create the `com.amazonaws.<region>.bedrock-runtime` VPC endpoint.
+4. Allow the task security group to reach RDS on port 5432, and to reach Bedrock.
+
+Without a NAT gateway, the tasks need VPC endpoints for these AWS services:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `com.amazonaws.<region>.ecr.api` and `com.amazonaws.<region>.ecr.dkr` | Pull the image |
+| `com.amazonaws.<region>.s3` (gateway) | Pull the image layers |
+| `com.amazonaws.<region>.secretsmanager` | Read the secret |
+| `com.amazonaws.<region>.logs` | Send the logs |
+| `com.amazonaws.<region>.bedrock-runtime` | Call the models |
+
+Without internet access, also use an offline license. See [Outbound connections](/enterprise/security/outbound-connections).
 
 `/api/ready` returns `200` only when the task can reach the database, so the load balancer sends traffic only to ready tasks. The tasks accept each other's sessions, so you do not need sticky sessions.
 
