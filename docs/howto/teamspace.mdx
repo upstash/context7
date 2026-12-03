@@ -66,6 +66,24 @@ The prompt includes the invite link, the teamspace to select at sign-in, and the
 
 <Note>Every sign-in asks which teamspace to use. If a member selects the personal teamspace, they get none of the teamspace's private libraries and see no error.</Note>
 
+## Adding SSO Members with the API
+
+If your team signs in to Context7 through enterprise SSO, owners and admins can add members with the [management API](/api-reference/teamspaces/list-teamspaces) instead of inviting them. The member gets no invitation email and does not need to accept anything.
+
+```bash
+curl -X POST "https://context7.com/api/v2/teamspaces/<teamspace-id>/members/add" \
+  -H "Authorization: Bearer <api-key>" \
+  -H "Content-Type: application/json" \
+  -d '{"email": "dev@example.com", "role": "developer"}'
+```
+
+The key must have [Write access](/howto/api-keys#write-access). The `status` in the response says when the member joins:
+
+- `added`: the person has already signed in through SSO with this email and is now a member.
+- `pending`: the person joins the next time they sign in through SSO. Until then, the entry is listed with the pending invitations and counts toward the member limit.
+
+<Note>Only a sign-in through an active SSO connection that verifies the email adds the member. If the person signs in with the same email in another way, they see an ordinary invitation and accept it from the banner on their dashboard.</Note>
+
 ## Teamspace Settings
 
 If you are the owner of the teamspace, you can rename or delete the teamspace in the [Context7 dashboard](https://context7.com/dashboard?tab=settings).
