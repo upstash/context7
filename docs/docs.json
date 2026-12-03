@@ -16,11 +16,27 @@
     },
     {
       "source": "/enterprise/azure-apim",
+      "destination": "/enterprise/enterprise-managed-auth/entra-apim"
+    },
+    {
+      "source": "/enterprise/enterprise-managed-auth/entra-sso",
       "destination": "/enterprise/enterprise-managed-auth/entra"
     },
     {
       "source": "/agentic-tools/overview",
       "destination": "/agentic-tools"
+    },
+    {
+      "source": "/ask/overview",
+      "destination": "/overview"
+    },
+    {
+      "source": "/ask/quickstart",
+      "destination": "/overview"
+    },
+    {
+      "source": "/ask/dashboard",
+      "destination": "/overview"
     }
   ],
   "colors": {
@@ -51,13 +67,9 @@
                   "adding-libraries",
                   "library-updates",
                   "howto/claiming-libraries", "howto/verification", "howto/chat-widget",
-                  "howto/rules", "howto/private-sources", "howto/automatic-refresh", "howto/experimental-tools"
+                  "howto/rules", "howto/private-sources", "howto/automatic-refresh", "howto/gitops", "howto/experimental-tools",
+                  "howto/skills-over-mcp"
                 ]
-              },
-              {
-                "group": "Ask",
-                "expanded": false,
-                "pages": ["ask/overview", "ask/quickstart", "ask/dashboard"]
               },
               {
                 "group": "Account",
@@ -85,10 +97,15 @@
                       {
                         "group": "Microsoft Entra ID",
                         "pages": [
-                          "enterprise/enterprise-managed-auth/entra-sso",
                           "enterprise/enterprise-managed-auth/entra",
-                          "enterprise/enterprise-managed-auth/mcp-gateway-entra",
-                          "enterprise/enterprise-managed-auth/entra-scim"
+                          "enterprise/enterprise-managed-auth/entra-scim",
+                          {
+                            "group": "MCP gateways (optional)",
+                            "pages": [
+                              "enterprise/enterprise-managed-auth/entra-apim",
+                              "enterprise/enterprise-managed-auth/mcp-gateway-entra"
+                            ]
+                          }
                         ]
                       },
                       "enterprise/enterprise-managed-auth/okta"
@@ -120,7 +137,8 @@
                           "enterprise/security/oidc-sso",
                           "enterprise/security/saml-sso",
                           "enterprise/security/library-access",
-                          "enterprise/security/mcp-oauth"
+                          "enterprise/security/mcp-oauth",
+                          "enterprise/security/outbound-connections"
                         ]
                       },
                       {

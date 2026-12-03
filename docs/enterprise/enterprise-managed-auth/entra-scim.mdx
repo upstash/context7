@@ -4,7 +4,7 @@ sidebarTitle: "SCIM provisioning"
 description: "Let the Microsoft Entra ID provisioning service add and remove the members of a Context7 teamspace."
 ---
 
-SCIM provisioning keeps a Context7 teamspace in step with the users you assign to an Entra enterprise application. When you assign a user in Entra, the Entra provisioning service adds them to the teamspace in its next cycle. When you unassign, disable or delete the user, it removes their access.
+SCIM provisioning keeps a Context7 teamspace in step with the users you assign to an Entra enterprise application. You can use the same application that you created for [SSO](/enterprise/enterprise-managed-auth/entra). SCIM needs no Azure subscription or gateway. When you assign a user in Entra, the Entra provisioning service adds them to the teamspace in its next cycle. When you unassign, disable or delete the user, it removes their access.
 
 SCIM provisioning is available on the Enterprise plan and during an Enterprise trial. Only teamspace owners and admins can set it up.
 
@@ -12,10 +12,12 @@ SCIM provisioning is available on the Enterprise plan and during an Enterprise t
 
 | In Entra | In Context7 |
 |---|---|
-| Assign a user to the application | The user becomes a `developer` member of the teamspace. If the teamspace has an [Entra tenant](/enterprise/enterprise-managed-auth/entra) configured, their object ID is added to the **Microsoft Entra ID users** list with a **SCIM** badge, so they can sign in through your MCP gateway. |
+| Assign a user to the application | The user becomes a `developer` member of the teamspace. |
 | Change the user's name or email | Context7 updates the user. A new email moves the membership to the Context7 account for that email. |
 | Unassign, disable or delete the user | A `developer` leaves the teamspace and loses their API keys. Their **SCIM** entry in the Entra users list is removed. |
 | Delete the user for good (30 days after a soft delete) | Context7 deletes the provisioning record. |
+
+If you also use an [MCP gateway with Entra ID](/enterprise/enterprise-managed-auth/entra-apim), Context7 adds each provisioned user's object ID to the **Microsoft Entra ID users** list with a **SCIM** badge, so they can sign in through the gateway. Without a gateway, you can ignore that list.
 
 Owners and admins keep their role when Entra deactivates them. A user who is also on the list as a manual or group sync entry keeps the membership that entry grants. Provisioning changes only its own entries.
 
@@ -28,6 +30,8 @@ Owners and admins keep their role when Entra deactivates them. A user who is als
 5. Copy the **Tenant URL**. It has the form `https://context7.com/api/scim/v2/teamspaces/<teamspace-id>`.
 
 ## Step 2: Create the enterprise application in Entra
+
+If you already created the Context7 application for [SSO](/enterprise/enterprise-managed-auth/entra), open it and go to step 3.
 
 1. In the [Microsoft Entra admin center](https://entra.microsoft.com), open **Enterprise applications** and click **New application**.
 2. Click **Create your own application**.
@@ -81,7 +85,7 @@ The **SCIM provisioning** card in Context7 shows when Entra last called. The pro
 
 ## Use with the other provisioning methods
 
-SCIM provisioning works next to the manual **Add user** list and the [Entra security group sync](/enterprise/enterprise-managed-auth/entra#step-3-auto-provision-from-an-entra-security-group-optional). Each method adds and removes only its own entries. Use one method for a group of users, so that two methods do not disagree about the same person.
+SCIM provisioning works next to the manual **Add user** list and the [Entra security group sync](/enterprise/enterprise-managed-auth/entra-apim#step-3-auto-provision-from-an-entra-security-group-optional). Each method adds and removes only its own entries. Use one method for a group of users, so that two methods do not disagree about the same person.
 
 ## Troubleshooting
 
@@ -93,7 +97,7 @@ SCIM provisioning works next to the manual **Add user** list and the [Entra secu
 | Provisioning logs show `409` "already exists" | Another user in this application has the same `userName`. | Make `userPrincipalName` unique, or remove the duplicate assignment. |
 | Provisioning logs show `409` "No Context7 account has verified" | A Context7 account holds the user's email, but no account has verified it. | Ask the user to verify the address in Context7, or remove it from the other account, then retry with **Provision on demand**. |
 | Provisioning logs show `409` "belongs to another Entra tenant" | The Context7 account with this email was provisioned from another Entra tenant. | Contact [context7@upstash.com](mailto:context7@upstash.com). |
-| A user joined but cannot sign in through the MCP gateway | `externalId` is mapped to `mailNickname`, or the teamspace has no Entra tenant. | Map `externalId` to `objectId` (Step 4) and configure the [Entra tenant](/enterprise/enterprise-managed-auth/entra). Then use **Provision on demand** for the user. |
+| A user joined but cannot sign in through the MCP gateway | `externalId` is mapped to `mailNickname`, or the teamspace has no Entra tenant. | Map `externalId` to `objectId` (Step 4) and configure the [Entra tenant](/enterprise/enterprise-managed-auth/entra-apim). Then use **Provision on demand** for the user. |
 | Provisioning logs show `429` or `503` | Context7 limits each teamspace to 1,500 requests per minute, and a group sync can run at the same time. | No action is needed. Entra retries the request. |
 
 ## Test with the Microsoft SCIM Validator
@@ -104,4 +108,4 @@ You can check the connection with the [Microsoft SCIM Validator](https://scimval
 
 - **Groups.** Context7 does not create group objects. Assign a group in Entra to provision its members.
 - **Okta.** SCIM provisioning is tested with Microsoft Entra ID only. Contact [context7@upstash.com](mailto:context7@upstash.com) for other identity providers.
-- **Sign-in.** Provisioning controls who is a member. To let members sign in to Context7 with Entra, set up [Microsoft Entra ID SSO](/enterprise/enterprise-managed-auth/entra-sso).
+- **Sign-in.** Provisioning controls who is a member. To let members sign in to Context7 with Entra, set up [Microsoft Entra ID SSO](/enterprise/enterprise-managed-auth/entra).

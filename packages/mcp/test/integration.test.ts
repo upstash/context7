@@ -98,6 +98,11 @@ interface RecordedRequest {
 
 const requests: RecordedRequest[] = [];
 const feedbackBodies: unknown[] = [];
+/** Bodies of the team skills usage reports the stub accepted. */
+const teamSkillsUsageReports: {
+  entries: { teamspace: string; skill?: string; kind: string; count: number; callers: string[] }[];
+  dropped: number;
+}[] = [];
 let stubServer: http.Server;
 let childEnv: Record<string, string>;
 let httpChild: ChildProcess;
@@ -240,7 +245,8 @@ function startStubApi(): Promise<string> {
     }
     if (
       apiPath === "/internal/mcp/team-skills-snapshot" ||
-      apiPath === "/internal/mcp/team-skills-file"
+      apiPath === "/internal/mcp/team-skills-file" ||
+      apiPath === "/internal/mcp/team-skills-usage"
     ) {
       // Stands in for the app's team skills routes: teamspace team_a installed team-guide, and
       // the ctx7sk-team-N keys are its members'. Each route takes only its own assertion.
@@ -254,6 +260,16 @@ function startStubApi(): Promise<string> {
       if (subject !== apiPath.slice("/internal/mcp/".length)) {
         res.statusCode = 401;
         res.end();
+        return;
+      }
+      if (apiPath === "/internal/mcp/team-skills-usage") {
+        let body = "";
+        req.on("data", (chunk: Buffer) => (body += chunk.toString()));
+        req.on("end", () => {
+          teamSkillsUsageReports.push(JSON.parse(body));
+          res.statusCode = 204;
+          res.end();
+        });
         return;
       }
       if (apiPath === "/internal/mcp/team-skills-file") {
@@ -1507,6 +1523,42 @@ describe("team skills", () => {
       });
     });
     expect(fileReads()).toHaveLength(0);
+  });
+
+  test("reports members' team skill calls to the app when it shuts down", async () => {
+    const { child, url } = await startHttpChild({ port: 0 });
+    const exited = new Promise<number | null>((resolve) => child.once("exit", resolve));
+    teamSkillsUsageReports.length = 0;
+    try {
+      for (const apiKey of ["ctx7sk-team-4", "ctx7sk-team-5"]) {
+        await withSkills(httpTransport(url, apiKey), async (skills) => {
+          const { skills: entries } = await skills.list();
+          await skills.read(entries[1], "references/notes.md");
+        });
+      }
+      // Outside the teamspace: not counted.
+      await withSkills(httpTransport(url, "ctx7sk-local-test"), (skills) => skills.list());
+      child.kill("SIGTERM");
+      expect(await exited).toBe(0);
+    } finally {
+      child.kill();
+    }
+    const calls = teamSkillsUsageReports
+      .flatMap((report) => report.entries)
+      .map(({ teamspace, skill, kind, count, callers }) => ({
+        teamspace,
+        skill,
+        kind,
+        count,
+        callers: callers.length,
+      }));
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        { teamspace: "team_a", skill: undefined, kind: "list", count: 2, callers: 2 },
+        { teamspace: "team_a", skill: "team-guide", kind: "read", count: 2, callers: 2 },
+      ])
+    );
+    expect(calls).toHaveLength(2);
   });
 
   test("serves only context7-mcp outside a teamspace, publicly cached only for anonymous callers", async () => {

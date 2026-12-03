@@ -203,6 +203,18 @@ describe("getCodeTask", () => {
     expect((await poll(180)).status).toBe("working");
   });
 
+  test("completes with a stored final answer, such as a failed index, instead of waiting", async () => {
+    fetchMock.mockResolvedValue(
+      Response.json(
+        { error: "index_failed", message: "The source could not be indexed." },
+        { status: 503, headers: created({ "X-Context7-Task-Stored": "1" }) }
+      )
+    );
+    const view = await poll(60);
+    expect(view.status).toBe("completed");
+    expect(JSON.stringify(view.result)).toContain("could not be indexed");
+  });
+
   test("ends after the 30 minute wait with the answer the call gives without a task", async () => {
     fetchMock.mockResolvedValue(indexing202());
     const view = await poll(CODE_TASK_WAIT_MS / 1000);

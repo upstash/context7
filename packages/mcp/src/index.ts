@@ -48,11 +48,7 @@ import { registerExperimentalTools } from "./lib/experimental-tools.js";
 import { serverInstructions } from "./lib/server-instructions.js";
 import { TASKS_EXTENSION } from "./lib/code-task.js";
 import { installProcessShutdown } from "./lib/process-shutdown.js";
-import {
-  isSnapshotEnabled,
-  snapshotExperimentalTools,
-  startExperimentalToolsSnapshot,
-} from "./lib/experimental-tools-snapshot.js";
+import { isSnapshotEnabled, snapshotExperimentalTools } from "./lib/experimental-tools-snapshot.js";
 import {
   forceFlushTelemetry,
   initializeTelemetry,
@@ -81,9 +77,11 @@ import { mcpRouteFromUrl } from "./lib/mcp-route.js";
 import { attachSkills } from "./lib/skills.js";
 import {
   isTeamSkillsSnapshotEnabled,
-  startTeamSkillsSnapshot,
-  teamspaceOf,
+  teamMemberOf,
+  type TeamMember,
 } from "./lib/team-skills-snapshot.js";
+import { flushTeamSkillsUsage } from "./lib/team-skills-usage.js";
+import { startAppSync } from "./lib/app-sync.js";
 import { parseOAuthAudienceEnforcement } from "./lib/oauth-audience.js";
 
 /** Default HTTP server port */
@@ -289,13 +287,13 @@ function filterBatchSelfCancellations(body: unknown): {
 /**
  * Builds the server for one request (HTTP) or one connection (stdio). `experimentalTools` are
  * the experimental tools to list; `signedIn` says the caller sent a credential, whose dashboard
- * choice can change the list; `teamspaceId` is the caller's teamspace, whose skills it serves.
+ * choice can change the list; `teamMember` is the caller in its teamspace, whose skills it serves.
  */
 function createMcpServer(
   mcpContext: McpRequestContext,
   experimentalTools: readonly ExperimentalTool[],
   signedIn: boolean,
-  teamspaceId?: string
+  teamMember?: TeamMember
 ) {
   const enabled: ReadonlySet<ExperimentalTool> = new Set(experimentalTools);
   const session = instructionsExperiment.sessionConfig(requestContext.getStore()?.instructionsArm);
@@ -351,7 +349,7 @@ function createMcpServer(
   // short private hint. Elsewhere (stdio, no assertion key) everyone gets the public one.
   attachSkills(
     server,
-    teamspaceId,
+    teamMember,
     signedIn && isTeamSkillsSnapshotEnabled() ? PRIVATE_CACHE_HINT : STATIC_CACHE_HINT
   );
 
@@ -632,7 +630,7 @@ async function main() {
           mcpContext,
           context?.experimentalTools ?? [],
           !!context?.apiKey,
-          context?.teamspaceId
+          context?.teamMember
         );
       },
       {
@@ -748,7 +746,7 @@ async function main() {
               : await fetchExperimentalTools(context);
         // The caller's teamspace, from the in-memory snapshot: its skills are listed next to
         // context7-mcp. Over stdio, or without the snapshot, there is none.
-        context.teamspaceId = req.method === "POST" ? teamspaceOf(apiKey) : undefined;
+        context.teamMember = req.method === "POST" ? teamMemberOf(apiKey) : undefined;
 
         const oauthClientRegistration = classifyOAuthClientRegistration(apiKey);
         observeCredentialedInitialize(res, req.body, {
@@ -913,7 +911,16 @@ async function main() {
         },
       },
       {
-        flush: forceFlushTelemetry,
+        // Calls answered while the server closed are reported before the process exits, even
+        // when the telemetry flush fails (the usage flush never throws).
+        flush: async () => {
+          const usage = flushTeamSkillsUsage();
+          try {
+            await forceFlushTelemetry();
+          } finally {
+            await usage;
+          }
+        },
         onerror: (error) => console.error("Failed to close MCP HTTP server:", error),
       }
     );
@@ -946,18 +953,7 @@ async function main() {
       });
     };
 
-    // At most one 5 s request each; a failed first read starts with nothing on.
-    await Promise.all([startExperimentalToolsSnapshot(), startTeamSkillsSnapshot()]);
-    if (!isSnapshotEnabled()) {
-      console.warn(
-        "[Context7] Experimental tools snapshot off (no MCP_CLIENT_IP_ASSERTION_KEY): dashboard choices are looked up through the Context7 API, once per credential every 5 minutes"
-      );
-    }
-    if (!isTeamSkillsSnapshotEnabled()) {
-      console.warn(
-        "[Context7] Team skills snapshot off (no MCP_CLIENT_IP_ASSERTION_KEY): only the context7-mcp skill is served"
-      );
-    }
+    await startAppSync();
     startServer(initialPort);
   } else {
     const keySources = [cliOptions.apiKey, process.env.CONTEXT7_API_KEY];

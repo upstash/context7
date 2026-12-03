@@ -265,6 +265,8 @@ Context7 requires outbound connectivity to the following:
 
 An offline license (`ctx7off.` prefix) is checked locally and makes no calls to `context7.com`. Per-user usage always stays on the instance.
 
+For the complete list of destinations and what each one receives, see [Outbound connections](/enterprise/security/outbound-connections).
+
 To send these calls through an egress mirror, set `CONTEXT7_API_URL` (default `https://context7.com/api`).
 
 To route this egress through a forward proxy, set `HTTPS_PROXY`, `HTTP_PROXY`, and `NO_PROXY` on the container. See [Egress proxy](/enterprise/deployment/docker#egress-proxy) for what goes through the proxy and what connects directly.
