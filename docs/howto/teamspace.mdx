@@ -77,12 +77,12 @@ curl -X POST "https://context7.com/api/v2/teamspaces/<teamspace-id>/members/add"
   -d '{"email": "dev@example.com", "role": "developer"}'
 ```
 
-The key must have [Write access](/howto/api-keys#write-access). The `status` in the response says when the member joins:
+The key must have [Write access](/howto/api-keys#write-access), and its owner must have signed in to Context7 through your company's SSO. You can add only addresses on that SSO connection's domain; other addresses get `403` with the error `sso_connection_required`. The `status` in the response says when the member joins:
 
 - `added`: the person has already signed in through SSO with this email and is now a member.
 - `pending`: the person joins the next time they sign in through SSO. Until then, the entry is listed with the pending invitations and counts toward the member limit.
 
-<Note>Only a sign-in through an active SSO connection that verifies the email adds the member. If the person signs in with the same email in another way, they see an ordinary invitation and accept it from the banner on their dashboard.</Note>
+<Note>Only a sign-in through the same SSO connection, with that email, adds the member. If the person signs in with the same email in another way, they see an ordinary invitation and accept it from the banner on their dashboard.</Note>
 
 ## Teamspace Settings
 
