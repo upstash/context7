@@ -60,15 +60,15 @@ An agent reads the list first. If a shipped request covers the need, the agent f
 
 ## Manage requests
 
-The Library Owners page does not show feature requests. Use the `docs7_manage_feature_requests` tool of the [Admin MCP server](/howto/admin-mcp) to list them and change them:
+Open the library's **Docs7** tab in [Library Owners](/library-owners). The **Feature requests** card is below **Activity**. It shows once the site has its first request, with **Requested** and **Shipped** lists and the vote count of each request. Only owners and admins can change requests:
 
 | Action | Result |
 | --- | --- |
-| `ship` | Moves the request to **Shipped**. You can add the URL of the page that documents the feature. Readers and agents that ask for it again get that link. |
-| `reopen` | Moves a shipped request back to **Requested**. |
-| `delete` | Removes the request and its votes. You cannot undo this. |
+| **Ship** | Moves the request to **Shipped**. You can add the URL of the page that documents the feature. Readers and agents that ask for it again get that link. |
+| **Reopen** | Moves a shipped request back to **Requested**. |
+| **Delete** | Removes the request and its votes. Use it for spam. You cannot undo this. |
 
-The tool needs an Admin MCP sign-in, or an API key with **Write access**, also to list requests. See [Authentication](/howto/admin-mcp#authentication).
+You can also use the `docs7_manage_feature_requests` tool of the [Admin MCP server](/howto/admin-mcp), with the same actions. The tool needs an Admin MCP sign-in, or an API key with **Write access**, also to list requests. See [Authentication](/howto/admin-mcp#authentication).
 
 <Note>
 A deleted request can come back if a reader or an agent asks for the feature again.
