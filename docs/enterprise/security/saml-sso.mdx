@@ -59,6 +59,8 @@ When you create the application in your IdP:
   </Accordion>
   <Accordion title="ADFS">
     Add a relying party trust and import its data from the Context7 metadata URL or file. Add claim rules that send the user's email, display name and group membership, and a rule that sends a persistent identifier or the email address as the NameID. Then use `https://<your-adfs-host>/FederationMetadata/2007-06/FederationMetadata.xml` as the metadata URL in Context7.
+
+    For the step-by-step ADFS setup, see [ADFS SSO](/enterprise/security/adfs-sso).
   </Accordion>
   <Accordion title="Keycloak">
     In your realm, open **Clients** and import a client from the Context7 metadata file. Set the **Name ID format** to `persistent`. Add a **Group list** mapper with the attribute name `groups` and **Full group path** turned off, and user property mappers for `email`, `firstName` and `lastName`. Then use `https://<your-keycloak-host>/realms/<realm>/protocol/saml/descriptor` as the metadata URL in Context7.
