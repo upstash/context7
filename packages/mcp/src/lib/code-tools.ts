@@ -4,6 +4,7 @@ import { fetchLibraryCode } from "./api.js";
 import { clientDeclaresTasks, createCodeTask, registerCodeTaskHandlers } from "./code-task.js";
 import { maybeElicitAuthSignIn } from "./auth/auth-prompt.js";
 import { recordToolCallTelemetry } from "./auth-lifecycle-telemetry.js";
+import { guardToolOutput } from "./output-guard.js";
 import { aliasArgs, QUERY_DOCS_ALIASES, type AliasMap } from "./tool-args.js";
 import {
   FIND_SYMBOL_TOOL,
@@ -390,8 +391,11 @@ export function symbolRequest(input: z.infer<typeof symbolSchema>): CodeRequest 
 
 /** The tool result for an answer of /v2/code, for the tool call and for a completed task. */
 export function codeToolResult(response: ContextResponse): CallToolResult {
+  const rewritten = rewriteCodeHints(response.data);
+  const text =
+    response.outcome === "success" ? guardToolOutput(rewritten, "code-tools") : rewritten;
   return {
-    content: [{ type: "text" as const, text: rewriteCodeHints(response.data) }],
+    content: [{ type: "text" as const, text }],
     // "Still indexing" is a normal answer: the agent answers from query-docs meanwhile.
     ...(response.outcome === "error" ? { isError: true } : {}),
   };

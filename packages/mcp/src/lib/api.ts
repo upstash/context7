@@ -39,7 +39,7 @@ const EXPIRED_SIGN_IN_MESSAGE =
   "Your Context7 sign-in expired. Retry the request so your MCP client can refresh the sign-in.";
 
 /** What an experimental tool shows the agent, and the outcome its telemetry records. */
-export type ToolAnswer = { text: string; outcome: ToolCallOutcome };
+export type ToolAnswer = { text: string; outcome: ToolCallOutcome; pending?: true };
 
 /** The response body as JSON, or undefined when it is not JSON. */
 async function readJson<T>(response: Response): Promise<T | undefined> {
@@ -547,6 +547,7 @@ export async function fetchUpgradeGuide(
             return {
               text: json?.message ? `${note}\n\n${json.message}` : note,
               outcome: "success",
+              pending: true,
             };
           }
           case 404: {
