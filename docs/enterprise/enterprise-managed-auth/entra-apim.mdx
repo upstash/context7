@@ -579,7 +579,7 @@ We use a 302 redirect on `/authorize` rather than a transparent proxy. Microsoft
 
 ### Step 3: Add WWW-Authenticate to the MCP API on 401
 
-Update the `<on-error>` block in the context7-mcp policy from Part 3 so unauthorised requests carry the discovery hint:
+Update the `<on-error>` block in the context7-mcp policy from Part 3 so unauthorized requests carry the discovery hint:
 
 ```xml
 <on-error>
@@ -611,7 +611,7 @@ curl -i -X POST "https://<your-apim-host>/context7/mcp" -d '{}' -H "Content-Type
 Expected:
 - PRM and AS metadata return the JSON documents you just defined.
 - `/authorize` returns `302 Found` with a `Location` header pointing at Entra's authorize endpoint.
-- An unauthorised POST to `/context7/mcp` returns `401` with `WWW-Authenticate: Bearer resource_metadata="https://<your-apim-host>/.well-known/oauth-protected-resource"`.
+- An unauthorized POST to `/context7/mcp` returns `401` with `WWW-Authenticate: Bearer resource_metadata="https://<your-apim-host>/.well-known/oauth-protected-resource"`.
 
 ## Part 6: Smoke test the gateway from CLI
 
@@ -683,7 +683,7 @@ Reload VS Code. The first time GitHub Copilot uses the server, the OAuth flow ru
 Trigger a Copilot Chat tool call ("use context7 to resolve the library ID for Next.js") to verify the integration.
 
 <Note>
-The manual client ID step is required because Entra ID doesn't implement RFC 7591 Dynamic Client Registration. You can document the Gateway app's client ID in your internal onboarding guide and rotate it on the normal app-registration lifecycle. Microsoft's first-party VS Code client ID (`aebc6443-996d-45c2-90f0-388ff96faa56`) can also be used by pre-authorising it on the Gateway scope, but the Gateway app's own client ID is the most consistent path because PKCE removes the need for a client secret on the user-facing side.
+The manual client ID step is required because Entra ID doesn't implement RFC 7591 Dynamic Client Registration. You can document the Gateway app's client ID in your internal onboarding guide and rotate it on the normal app-registration lifecycle. Microsoft's first-party VS Code client ID (`aebc6443-996d-45c2-90f0-388ff96faa56`) can also be used by pre-authorizing it on the Gateway scope, but the Gateway app's own client ID is the most consistent path because PKCE removes the need for a client secret on the user-facing side.
 </Note>
 
 ## End-to-end token claims
@@ -710,7 +710,7 @@ The inbound token failed `validate-azure-ad-token`. Decode it at [jwt.io](https:
 
 ### OBO exchange returns `AADSTS50013` or `AADSTS65001`
 
-The APIM Gateway app is not authorised to call the MCP API on a user's behalf. In the APIM Gateway app, verify the **API permissions** tab lists `Context7 MCP API → mcp.access (Delegated)` with **Granted for `<your tenant>`**. If admin consent has not been granted, run **Grant admin consent**.
+The APIM Gateway app is not authorized to call the MCP API on a user's behalf. In the APIM Gateway app, verify the **API permissions** tab lists `Context7 MCP API → mcp.access (Delegated)` with **Granted for `<your tenant>`**. If admin consent has not been granted, run **Grant admin consent**.
 
 ### OBO exchange returns `AADSTS70011: Invalid scope`
 
@@ -758,4 +758,4 @@ A specific redirect URI was sent that the Gateway app doesn't have on its list. 
 
 - **On-premise MCP server.** This guide proxies the hosted `mcp.context7.com`. For air-gapped or compliance scenarios where MCP traffic cannot leave your network, contact [context7@upstash.com](mailto:context7@upstash.com).
 - **Dynamic Client Registration.** Entra does not implement RFC 7591. Each approved MCP client must be pre-registered (or use a Microsoft first-party client ID) and pre-authorized on the APIM Gateway app's scope.
-- **Group-based authorization at Context7.** Context7 resolves the `oid` claim to a user record and authorises against teamspace membership. Group-based policies inside Context7 (for example, restricting which Entra group can use which libraries) are not configured by this guide; reach out if your team needs that level of control.
+- **Group-based authorization at Context7.** Context7 resolves the `oid` claim to a user record and authorizes against teamspace membership. Group-based policies inside Context7 (for example, restricting which Entra group can use which libraries) are not configured by this guide; reach out if your team needs that level of control.
