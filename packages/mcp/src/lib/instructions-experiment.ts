@@ -227,8 +227,11 @@ export const reportExposureBatch: ExposureBatchReporter = async (batch) => {
  * request a minute instead of one per initialize.
  */
 const EXPOSURE_FLUSH_MS = 60_000;
-/** Exposures in one batch: about 100 bytes each, well under the route's 10,000 and 2.5 MB. */
-const MAX_BATCH_EXPOSURES = 5_000;
+/**
+ * Exposures in one batch: the route's limit (`MAX_EXPOSURE_BATCH_SIZE`), which keeps the largest
+ * sealed batch, with client names of up to 100 characters, under Vercel's 4.5 MB body limit.
+ */
+const MAX_BATCH_EXPOSURES = 2_000;
 /**
  * The (unit, client) pairs a pod remembers for the day, about 100 bytes each. Past it the pod
  * forgets them and sends repeats, which the app's sets absorb.

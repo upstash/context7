@@ -433,12 +433,12 @@ describe("observeRequest", () => {
     vi.useFakeTimers();
     try {
       const half = experiment(50);
-      for (let i = 0; i < 5_001; i++) {
+      for (let i = 0; i < 2_001; i++) {
         half.observeRequest({ arm: { ...arm, unit: `u${i}` } }, initialize("cursor"));
       }
-      expect(batches().map((batch) => batch.exposures.length)).toEqual([5_000]);
+      expect(batches().map((batch) => batch.exposures.length)).toEqual([2_000]);
       await vi.advanceTimersByTimeAsync(60_000);
-      expect(batches().map((batch) => batch.exposures.length)).toEqual([5_000, 1]);
+      expect(batches().map((batch) => batch.exposures.length)).toEqual([2_000, 1]);
     } finally {
       vi.useRealTimers();
     }
