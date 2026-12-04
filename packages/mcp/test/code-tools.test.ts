@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { indexingAnswer, isEmptyCodeResult } from "../src/lib/api.js";
-import { grepRequest, repoLibraryId, rewriteCodeHints } from "../src/lib/code-tools.js";
+import { grepRequest, repoTarget, rewriteCodeHints } from "../src/lib/code-tools.js";
 
 const HEADER =
   "Library: /colinhacks/zod at v3.24.2 (commit 0123456789ab, the commit the docs were built from) | License: MIT";
@@ -114,14 +114,34 @@ describe("rewriteCodeHints", () => {
   });
 });
 
-describe("repoLibraryId", () => {
-  test("reads a GitHub URL as /owner/repo and keeps other forms", () => {
-    expect(repoLibraryId("https://github.com/pydantic/pydantic-core.git")).toBe(
+describe("repoTarget", () => {
+  const id = (repo: string, version?: string) => repoTarget(repo, version);
+  test("reads any GitHub or Context7 URL as /owner/repo, and a bare owner/repo with its slash", () => {
+    expect(id("https://github.com/pydantic/pydantic-core.git").libraryId).toBe(
       "/pydantic/pydantic-core"
     );
-    expect(repoLibraryId("github.com/vercel/next.js/tree/canary/packages")).toBe("/vercel/next.js");
-    expect(repoLibraryId(" colinhacks/zod ")).toBe("colinhacks/zod");
-    expect(repoLibraryId("/vercel/next.js/v15.1.0")).toBe("/vercel/next.js/v15.1.0");
+    expect(id("https://github.com/a/b/pull/12/files").libraryId).toBe("/a/b");
+    expect(id("github.com/a/b/commit/abc123").libraryId).toBe("/a/b");
+    expect(id("https://context7.com/vercel/next.js").libraryId).toBe("/vercel/next.js");
+    expect(id("https://context7.com/vercel/next.js/v15.1.0?tab=code").libraryId).toBe(
+      "/vercel/next.js/v15.1.0"
+    );
+    expect(id(" colinhacks/zod ").libraryId).toBe("/colinhacks/zod");
+    expect(id("/vercel/next.js/v15.1.0").libraryId).toBe("/vercel/next.js/v15.1.0");
+    expect(id("websites/react_dev").libraryId).toBe("/websites/react_dev");
+  });
+
+  test("keeps a URL's tree or blob ref as the version, unless one was passed", () => {
+    expect(id("github.com/vercel/next.js/tree/canary/packages")).toEqual({
+      libraryId: "/vercel/next.js",
+      version: "canary",
+    });
+    expect(id("https://github.com/a/b/blob/release%401.0/x.ts#L3")).toEqual({
+      libraryId: "/a/b",
+      version: "release@1.0",
+    });
+    expect(id("https://github.com/a/b/tree/main", "v2.0.0").version).toBe("v2.0.0");
+    expect(id("https://github.com/a/b").version).toBeUndefined();
   });
 });
 

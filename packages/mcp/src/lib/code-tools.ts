@@ -87,15 +87,37 @@ const libraryFields = {
 };
 
 /**
- * The library ID the API reads for a `repo` argument: a GitHub URL becomes `/owner/repo`, so
- * the API's usage and logs name the repository the same way however the agent wrote it.
+ * The library ID and version the API reads for a `repo` argument. A GitHub or Context7 URL
+ * becomes `/owner/repo`, and a bare `owner/repo` gets its leading slash, so the API's usage and
+ * logs name the repository the same way however the agent wrote it. The ref of a GitHub
+ * `/tree/<ref>` or `/blob/<ref>` URL is the version, unless the agent passed one.
  */
-export function repoLibraryId(repo: string): string {
-  const match =
-    /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/(?:tree|blob)\/.*)?\/?(?:[?#].*)?$/i.exec(
-      repo.trim()
+export function repoTarget(
+  repo: string,
+  version: string | undefined
+): { libraryId: string; version: string | undefined } {
+  const input = repo.trim();
+  const github =
+    /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/(tree|blob)\/([^/?#]+))?(?:[/?#].*)?$/i.exec(
+      input
     );
-  return match ? `/${match[1]}/${match[2]}` : repo.trim();
+  if (github) {
+    const ref = github[4] ? safeDecode(github[4]) : undefined;
+    return { libraryId: `/${github[1]}/${github[2]}`, version: version ?? ref };
+  }
+  const context7 =
+    /^(?:https?:\/\/)?(?:www\.)?context7\.com(\/[\w.-]+\/[^?#]*?)\/?(?:[?#].*)?$/i.exec(input);
+  if (context7) return { libraryId: context7[1], version };
+  if (/^[\w.-]+\/[\w.-]+$/.test(input)) return { libraryId: `/${input}`, version };
+  return { libraryId: input, version };
+}
+
+function safeDecode(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
 }
 
 /**
@@ -349,8 +371,7 @@ export function grepRequest(input: z.infer<typeof grepSchema>): CodeRequest | st
     return `Pass glob or type, not both: put the file type into the glob, e.g. "src/**/*.ts".`;
   const glob = [...(input.glob ? [input.glob] : []), ...(typeGlobs ?? [])];
   return {
-    libraryId: repoLibraryId(input.repo),
-    version: input.version,
+    ...repoTarget(input.repo, input.version),
     operation: "grep",
     pattern: input.pattern,
     path: input.path,
@@ -370,8 +391,7 @@ export function grepRequest(input: z.infer<typeof grepSchema>): CodeRequest | st
 
 export function globRequest(input: z.infer<typeof globSchema>): CodeRequest {
   return {
-    libraryId: repoLibraryId(input.repo),
-    version: input.version,
+    ...repoTarget(input.repo, input.version),
     operation: "list",
     path: input.path,
     ...(input.pattern ? { glob: [input.pattern] } : {}),
@@ -388,15 +408,14 @@ export function readRequest(input: z.infer<typeof readSchema>): CodeRequest {
     const count = Math.min(input.limit ?? MAX_READ_LINES, MAX_READ_LINES);
     path = `${path}#L${start}-L${start + count - 1}`;
   }
-  return { libraryId: repoLibraryId(input.repo), version: input.version, operation: "read", path };
+  return { ...repoTarget(input.repo, input.version), operation: "read", path };
 }
 
 export function symbolRequest(input: z.infer<typeof symbolSchema>): CodeRequest | string {
   if (input.operation !== "outline" && !input.symbol?.trim())
     return `${FIND_SYMBOL_TOOL} with operation "${input.operation}" needs a symbol.`;
   return {
-    libraryId: repoLibraryId(input.repo),
-    version: input.version,
+    ...repoTarget(input.repo, input.version),
     operation: input.operation,
     pattern: input.operation === "outline" ? undefined : input.symbol?.trim(),
     path: input.path,
@@ -449,7 +468,7 @@ export function registerCodeTools(
   server.registerTool(
     GREP_CODE_TOOL,
     {
-      title: "Grep Library Source Code",
+      title: "Grep Repository Source Code",
       description: `Searches the contents of a repository's source files at one version (by default the one its Context7 docs describe, or the default branch head), like ripgrep on a checkout of that version. Use it when the docs do not answer an exact question: a signature or type, a default value, an option name, where an error message comes from, or how something works inside. Use query-docs for how-to and setup questions.
 
 - Full regex syntax (RE2: no lookaround or backreferences), e.g. "log.*Error" or "function\\\\s+\\\\w+". Escape literal braces and parentheses, or set -F
@@ -478,7 +497,7 @@ export function registerCodeTools(
   server.registerTool(
     GLOB_CODE_TOOL,
     {
-      title: "Glob Library Source Files",
+      title: "Glob Repository Source Files",
       description: `Finds files in a repository's source by name at one version (by default the one its Context7 docs describe, or the default branch head), like rg --files -g on a checkout of that version.
 
 - Glob patterns like "**/*.js" or "src/**/*.ts"
@@ -504,7 +523,7 @@ export function registerCodeTools(
   server.registerTool(
     READ_CODE_TOOL,
     {
-      title: "Read Library Source File",
+      title: "Read Repository Source File",
       description: `Reads a file from a repository's source at one version (by default the one its Context7 docs describe, or the default branch head).
 
 - file_path is relative to the repository root, e.g. "src/client.ts", as ${GREP_CODE_TOOL} and ${GLOB_CODE_TOOL} print it
@@ -529,7 +548,7 @@ export function registerCodeTools(
   server.registerTool(
     FIND_SYMBOL_TOOL,
     {
-      title: "Find Library Symbol",
+      title: "Find Repository Symbol",
       description: `Code navigation by symbol name in a repository's source at one version (by default the one its Context7 docs describe, or the default branch head), like an editor's go-to-definition on a checkout of that version.
 
 operation:
