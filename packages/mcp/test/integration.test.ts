@@ -10,12 +10,9 @@ import { createDecipheriv, createHash, createHmac } from "node:crypto";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import {
-  createInstructionsExperiment,
-  LEGACY_SERVER_INSTRUCTIONS,
-} from "../src/lib/instructions-experiment.js";
+import { createInstructionsExperiment } from "../src/lib/instructions-experiment.js";
 import type { InstructionsVariant } from "../src/lib/types.js";
-import { serverInstructions } from "../src/lib/server-instructions.js";
+import { SERVER_INSTRUCTIONS, serverInstructions } from "../src/lib/server-instructions.js";
 import { QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL } from "../src/lib/tool-names.js";
 
 // End-to-end tests: the real built binary (dist/index.js) is exercised over
@@ -883,26 +880,26 @@ describe("experimental tools", () => {
     ).toBe("private");
   });
 
-  test("serves the control text over HTTP and stdio without a test, with the experimental sections only when those tools are on", async () => {
+  test("serves the production text over HTTP and stdio without a test, with the experimental sections only when those tools are on", async () => {
     const instructions = (transport: StreamableHTTPClientTransport | StdioClientTransport) =>
       withTransport(transport, async (client) => client.getInstructions() ?? "");
     const httpText = await instructions(httpTransport(httpUrl));
-    expect(httpText).toBe(serverInstructions({ base: LEGACY_SERVER_INSTRUCTIONS }));
+    expect(httpText).toBe(serverInstructions({ base: SERVER_INSTRUCTIONS }));
     expect(await instructions(stdioTransport(childEnv))).toBe(httpText);
 
     expect(await instructions(httpTransport(`${httpUrl}?experimental=1`))).toBe(
       serverInstructions({
-        base: LEGACY_SERVER_INSTRUCTIONS,
+        base: SERVER_INSTRUCTIONS,
         codeTools: true,
         feedbackRequest: true,
       })
     );
   });
 
-  test("does not ask clients to load the docs tools up front without a test", async () => {
+  test("asks clients to load the docs tools up front without a test", async () => {
     const tools = await withClient(httpUrl, async (client) => (await client.listTools()).tools);
     for (const name of [RESOLVE_LIBRARY_ID_TOOL, QUERY_DOCS_TOOL]) {
-      expect(tools.find((t) => t.name === name)?._meta?.["anthropic/alwaysLoad"]).toBeUndefined();
+      expect(tools.find((t) => t.name === name)?._meta?.["anthropic/alwaysLoad"]).toBe(true);
     }
   });
 
@@ -960,9 +957,7 @@ describe("experimental tools", () => {
           const { tools } = await client.listTools();
           for (const name of ["resolve-library-id", "query-docs"]) {
             const tool = tools.find((t) => t.name === name);
-            expect(tool?._meta?.["anthropic/alwaysLoad"]).toBe(
-              arm === "treatment" ? true : undefined
-            );
+            expect(tool?._meta?.["anthropic/alwaysLoad"]).toBe(true);
           }
           requests.length = 0;
           await client.callTool({
@@ -987,7 +982,7 @@ describe("experimental tools", () => {
       "gives submit-docs-feedback the %s arm's up-front loading hint",
       async (arm) => {
         // Behind tool search, agents often skip loading the feedback tool after query-docs, so
-        // treatment loads it up front; control keeps every tool deferred.
+        // both arms load it up front.
         const transport = new StreamableHTTPClientTransport(new URL(`${abUrl}?experimental=1`), {
           requestInit: { headers: { Authorization: `Bearer ${keyFor(arm)}` } },
         });
@@ -997,7 +992,7 @@ describe("experimental tools", () => {
         );
         const alwaysLoad = (name: string) =>
           tools.find((t) => t.name === name)?._meta?.["anthropic/alwaysLoad"];
-        expect(alwaysLoad("submit-docs-feedback")).toBe(arm === "treatment" ? true : undefined);
+        expect(alwaysLoad("submit-docs-feedback")).toBe(true);
         expect(alwaysLoad("grep-code")).toBeUndefined();
       }
     );
@@ -1163,8 +1158,8 @@ describe("experimental tools", () => {
       const definition = JSON.parse(decryptClientIpAssertion(definitionBodies[0]!));
       expect(definitionBodies[0]!.startsWith("p1:")).toBe(true);
       expect(definition.arms.control).toEqual({
-        instructions: LEGACY_SERVER_INSTRUCTIONS,
-        alwaysLoad: false,
+        instructions: SERVER_INSTRUCTIONS,
+        alwaysLoad: true,
       });
       expect(definition.arms.treatment.alwaysLoad).toBe(true);
     });
@@ -1281,7 +1276,7 @@ describe("experimental tools", () => {
     await client.connect(httpTransport(httpUrl, "ctx7sk-no-tools-1"));
     try {
       const discover = client.getDiscoverResult() as { instructions?: string };
-      expect(discover.instructions).toBe(serverInstructions({ base: LEGACY_SERVER_INSTRUCTIONS }));
+      expect(discover.instructions).toBe(serverInstructions({ base: SERVER_INSTRUCTIONS }));
       expect(discover.instructions).not.toContain("grep-code");
     } finally {
       await client.close();
