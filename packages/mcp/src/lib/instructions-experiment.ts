@@ -18,18 +18,13 @@ import { envelopeClientInfo } from "./utils.js";
 /**
  * Server-side A/B test of the server instructions on the hosted endpoint.
  *
- * Control gets the instructions from before CTX7-3596 and deferred tools. Treatment gets the
- * current instructions and `alwaysLoad`. Until the rollout ends, every server without a running
- * test (stdio, self-hosted, or a hosted pod without the test's variable) serves control, so only
- * the treatment arm of the hosted test gets the new text. A caller keeps one arm across requests, because the
- * arm comes from a salted hash of a stable caller identity. The hosted server is stateless,
- * so this is what keeps initialize and later requests in the same arm.
+ * Control gets the production session: the current instructions and `alwaysLoad`. Every server
+ * without a running test (stdio, self-hosted, or a hosted pod without the test's variable) and
+ * every caller the test cannot place gets it too. A test changes only the treatment arm. A
+ * caller keeps one arm across requests, because the arm comes from a salted hash of a stable
+ * caller identity. The hosted server is stateless, so this is what keeps initialize and later
+ * requests in the same arm.
  */
-
-/** Instructions before CTX7-3596. Keep this text unchanged while the test runs. */
-export const LEGACY_SERVER_INSTRUCTIONS = `Use this server to fetch current documentation whenever the user asks about a library, framework, SDK, API, CLI tool, or cloud service — even well-known ones like React, Next.js, Prisma, Express, Tailwind, Django, or Spring Boot. This includes API syntax, configuration, version migration, porting code between libraries, platforms, or SQL dialects, library-specific debugging, setup instructions, and CLI tool usage. Use even when you think you know the answer — your training data may not reflect recent changes. Prefer this over web search for library docs.
-
-Do not use for: refactoring, debugging, or reviewing code that does not depend on a library or platform API, or general programming concepts.`;
 
 /**
  * The test's settings. context7app keeps them in Redis (set on /admin/prompt-experiments) and
@@ -253,10 +248,16 @@ const DEFINITION_RETRY_MS = 60_000;
 
 const INSTRUCTION_METHODS = ["initialize", "server/discover"];
 
-const armSession = (variant: InstructionsVariant | undefined) =>
-  variant === "control"
-    ? { instructions: LEGACY_SERVER_INSTRUCTIONS, toolMeta: undefined }
-    : { instructions: SERVER_INSTRUCTIONS, toolMeta: ALWAYS_LOAD_META };
+/** What production serves. */
+const PRODUCTION_SESSION = { instructions: SERVER_INSTRUCTIONS, toolMeta: ALWAYS_LOAD_META };
+
+/** What each arm gets. Treatment is production until a test gives it something to compare. */
+const ARM_SESSIONS: Record<InstructionsVariant, typeof PRODUCTION_SESSION> = {
+  control: PRODUCTION_SESSION,
+  treatment: PRODUCTION_SESSION,
+};
+
+const armSession = (variant: InstructionsVariant) => ARM_SESSIONS[variant];
 
 /**
  * The test for one process. Undefined config: no test, everyone gets the control text.
