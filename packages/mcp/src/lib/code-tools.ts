@@ -20,7 +20,7 @@ import {
 } from "./types.js";
 
 // The source code tools. They follow the parameters of the Grep, Glob and Read tools that coding
-// agents already have, so agents use them like their own tools, on a library's source at one
+// agents already have, so agents use them like their own tools, on a repository's source at one
 // version. find-symbol adds a lookup by symbol name. All four call GET /v2/code.
 
 /**
@@ -28,7 +28,7 @@ import {
  * tools on demand and show the agent only their names and these instructions, so without it the
  * agent searches the user's project for a library's code first.
  */
-export const CODE_TOOLS_INSTRUCTIONS = `When the docs do not answer an exact question about a library (a signature or type, a default value, an option name, where an error message comes from, or how something works inside), read the library's source with '${GREP_CODE_TOOL}', '${GLOB_CODE_TOOL}', '${READ_CODE_TOOL}' and '${FIND_SYMBOL_TOOL}'. They work like your own Grep, Glob and Read tools, but on the library's source at one version, so use them when the library's source is not in the user's project. Get the library ID from 'resolve-library-id' (one marked "Source code"), and pass the version's git tag in 'version'. If a tool says the source is being indexed, do not wait for it: answer from 'query-docs'.`;
+export const CODE_TOOLS_INSTRUCTIONS = `When the docs do not answer an exact question about a library (a signature or type, a default value, an option name, where an error message comes from, or how something works inside), read the repository's source with '${GREP_CODE_TOOL}', '${GLOB_CODE_TOOL}', '${READ_CODE_TOOL}' and '${FIND_SYMBOL_TOOL}'. They work like your own Grep, Glob and Read tools, but on the repository's source at one version, so use them when the repository's source is not in the user's project. Pass the GitHub repository in 'repo' ('owner/repo'): any public GitHub repository works, or a library ID from 'resolve-library-id' (one marked "Source code"). Pass the version's git tag in 'version'. If a tool says the source is being indexed, do not wait for it: answer from 'query-docs'.`;
 
 /** The most lines one read returns (the API's limit). */
 export const MAX_READ_LINES = 200;
@@ -64,22 +64,39 @@ const TYPE_ALIASES: Record<string, string> = {
   golang: "go",
 };
 
-const LIBRARY_ALIASES: AliasMap = { ...QUERY_DOCS_ALIASES, version: ["tag", "libraryVersion"] };
+/** `libraryId` was the field's name before `repo`; agents still send it and its docs-tool spellings. */
+const LIBRARY_ALIASES: AliasMap = {
+  repo: ["libraryId", ...QUERY_DOCS_ALIASES.libraryId, "repository", "gitRepo", "repoUrl"],
+  version: ["tag", "libraryVersion"],
+};
 
 const libraryFields = {
-  libraryId: z
+  repo: z
     .string()
+    .min(1)
     .describe(
-      "Context7 library ID that 'resolve-library-id' marks with \"Source code\", e.g. '/colinhacks/zod'."
+      "A public GitHub repository, as 'owner/repo' or its URL, e.g. 'colinhacks/zod', or a Context7 library ID that 'resolve-library-id' marks with \"Source code\". A repository not read before is indexed on first use."
     ),
   version: z
     .string()
     .max(200)
     .optional()
     .describe(
-      "A git tag of the library, e.g. 'v3.24.2', or a commit from a result header. Default: the version the latest docs describe. A tag that is not a docs version is indexed on first use."
+      "A git tag of the repository, e.g. 'v3.24.2', or a commit from a result header. Default: the version the latest docs describe, or the default branch head for a repository without Context7 docs. A tag is indexed on first use."
     ),
 };
+
+/**
+ * The library ID the API reads for a `repo` argument: a GitHub URL becomes `/owner/repo`, so
+ * the API's usage and logs name the repository the same way however the agent wrote it.
+ */
+export function repoLibraryId(repo: string): string {
+  const match =
+    /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/(?:tree|blob)\/.*)?\/?(?:[?#].*)?$/i.exec(
+      repo.trim()
+    );
+  return match ? `/${match[1]}/${match[2]}` : repo.trim();
+}
 
 /**
  * Agents often send a number as a string or out of range. The API rejects that with a 400, so
@@ -332,7 +349,7 @@ export function grepRequest(input: z.infer<typeof grepSchema>): CodeRequest | st
     return `Pass glob or type, not both: put the file type into the glob, e.g. "src/**/*.ts".`;
   const glob = [...(input.glob ? [input.glob] : []), ...(typeGlobs ?? [])];
   return {
-    libraryId: input.libraryId,
+    libraryId: repoLibraryId(input.repo),
     version: input.version,
     operation: "grep",
     pattern: input.pattern,
@@ -353,7 +370,7 @@ export function grepRequest(input: z.infer<typeof grepSchema>): CodeRequest | st
 
 export function globRequest(input: z.infer<typeof globSchema>): CodeRequest {
   return {
-    libraryId: input.libraryId,
+    libraryId: repoLibraryId(input.repo),
     version: input.version,
     operation: "list",
     path: input.path,
@@ -371,14 +388,14 @@ export function readRequest(input: z.infer<typeof readSchema>): CodeRequest {
     const count = Math.min(input.limit ?? MAX_READ_LINES, MAX_READ_LINES);
     path = `${path}#L${start}-L${start + count - 1}`;
   }
-  return { libraryId: input.libraryId, version: input.version, operation: "read", path };
+  return { libraryId: repoLibraryId(input.repo), version: input.version, operation: "read", path };
 }
 
 export function symbolRequest(input: z.infer<typeof symbolSchema>): CodeRequest | string {
   if (input.operation !== "outline" && !input.symbol?.trim())
     return `${FIND_SYMBOL_TOOL} with operation "${input.operation}" needs a symbol.`;
   return {
-    libraryId: input.libraryId,
+    libraryId: repoLibraryId(input.repo),
     version: input.version,
     operation: input.operation,
     pattern: input.operation === "outline" ? undefined : input.symbol?.trim(),
@@ -433,7 +450,7 @@ export function registerCodeTools(
     GREP_CODE_TOOL,
     {
       title: "Grep Library Source Code",
-      description: `Searches the contents of a library's source files at the version its Context7 docs describe, like ripgrep on a checkout of that version. Use it when the docs do not answer an exact question: a signature or type, a default value, an option name, where an error message comes from, or how something works inside. Use query-docs for how-to and setup questions.
+      description: `Searches the contents of a repository's source files at one version (by default the one its Context7 docs describe, or the default branch head), like ripgrep on a checkout of that version. Use it when the docs do not answer an exact question: a signature or type, a default value, an option name, where an error message comes from, or how something works inside. Use query-docs for how-to and setup questions.
 
 - Full regex syntax (RE2: no lookaround or backreferences), e.g. "log.*Error" or "function\\\\s+\\\\w+". Escape literal braces and parentheses, or set -F
 - Search one identifier or one exact phrase, not several keywords; join alternatives with |
@@ -462,7 +479,7 @@ export function registerCodeTools(
     GLOB_CODE_TOOL,
     {
       title: "Glob Library Source Files",
-      description: `Finds files in a library's source by name at the version its Context7 docs describe, like rg --files -g on a checkout of that version.
+      description: `Finds files in a repository's source by name at one version (by default the one its Context7 docs describe, or the default branch head), like rg --files -g on a checkout of that version.
 
 - Glob patterns like "**/*.js" or "src/**/*.ts"
 - With path and no pattern, it lists the files and folders of that folder
@@ -488,7 +505,7 @@ export function registerCodeTools(
     READ_CODE_TOOL,
     {
       title: "Read Library Source File",
-      description: `Reads a file from a library's source at the version its Context7 docs describe.
+      description: `Reads a file from a repository's source at one version (by default the one its Context7 docs describe, or the default branch head).
 
 - file_path is relative to the repository root, e.g. "src/client.ts", as ${GREP_CODE_TOOL} and ${GLOB_CODE_TOOL} print it
 - Lines are numbered. By default it reads from the start of the file, up to ${MAX_READ_LINES} lines
@@ -513,7 +530,7 @@ export function registerCodeTools(
     FIND_SYMBOL_TOOL,
     {
       title: "Find Library Symbol",
-      description: `Code navigation by symbol name in a library's source at the version its Context7 docs describe, like an editor's go-to-definition on a checkout of that version.
+      description: `Code navigation by symbol name in a repository's source at one version (by default the one its Context7 docs describe, or the default branch head), like an editor's go-to-definition on a checkout of that version.
 
 operation:
 - definition: where a symbol is defined, e.g. "createClient", "Client.send" or "tokio::time::timeout". Optional path: a library file that uses the symbol, to pick the right definition

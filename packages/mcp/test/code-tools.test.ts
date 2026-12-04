@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { indexingAnswer, isEmptyCodeResult } from "../src/lib/api.js";
-import { grepRequest, rewriteCodeHints } from "../src/lib/code-tools.js";
+import { grepRequest, repoLibraryId, rewriteCodeHints } from "../src/lib/code-tools.js";
 
 const HEADER =
   "Library: /colinhacks/zod at v3.24.2 (commit 0123456789ab, the commit the docs were built from) | License: MIT";
@@ -114,8 +114,19 @@ describe("rewriteCodeHints", () => {
   });
 });
 
+describe("repoLibraryId", () => {
+  test("reads a GitHub URL as /owner/repo and keeps other forms", () => {
+    expect(repoLibraryId("https://github.com/pydantic/pydantic-core.git")).toBe(
+      "/pydantic/pydantic-core"
+    );
+    expect(repoLibraryId("github.com/vercel/next.js/tree/canary/packages")).toBe("/vercel/next.js");
+    expect(repoLibraryId(" colinhacks/zod ")).toBe("colinhacks/zod");
+    expect(repoLibraryId("/vercel/next.js/v15.1.0")).toBe("/vercel/next.js/v15.1.0");
+  });
+});
+
 describe("grepRequest", () => {
-  const base = { libraryId: "/a/b", pattern: "x" };
+  const base = { repo: "/a/b", pattern: "x" };
 
   test("refuses a type with an include glob, which would widen the search", () => {
     expect(grepRequest({ ...base, type: "ts", glob: "src/**" })).toMatch(/not both/);
@@ -124,5 +135,10 @@ describe("grepRequest", () => {
   test("adds a type's globs to an exclude glob", () => {
     const request = grepRequest({ ...base, type: "py", glob: "!**/test/**" });
     expect(typeof request === "object" && request.glob).toEqual(["!**/test/**", "*.py", "*.pyi"]);
+  });
+
+  test("sends a repository URL to the API as its library ID", () => {
+    const request = grepRequest({ ...base, repo: "https://github.com/pydantic/pydantic-core" });
+    expect(typeof request === "object" && request.libraryId).toBe("/pydantic/pydantic-core");
   });
 });
