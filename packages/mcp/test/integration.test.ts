@@ -137,6 +137,8 @@ function getFreePort(): Promise<number> {
 }
 
 const definitionBodies: string[] = [];
+/** Sealed bodies of the exposure batches the stub accepted. */
+const exposureBatchBodies: string[] = [];
 const stubExperimentConfig = { experimentId: "it-test", controlPercent: 50 };
 
 function startStubApi(): Promise<string> {
@@ -151,11 +153,15 @@ function startStubApi(): Promise<string> {
       res.end(JSON.stringify(stubExperimentConfig));
       return;
     }
-    if (apiPath === "/v2/mcp/instructions-experiment") {
+    if (
+      apiPath === "/v2/mcp/instructions-experiment" ||
+      apiPath === "/v2/mcp/instructions-exposures"
+    ) {
+      const bodies = apiPath.endsWith("experiment") ? definitionBodies : exposureBatchBodies;
       let body = "";
       req.on("data", (chunk: Buffer) => (body += chunk.toString()));
       req.on("end", () => {
-        definitionBodies.push(body);
+        bodies.push(body);
         res.statusCode = 204;
         res.end();
       });
@@ -913,7 +919,7 @@ describe("experimental tools", () => {
     const experimentEnv = { CONTEXT7_INSTRUCTIONS_EXPERIMENT: "remote" };
     // The same experiment and key as the server, so the test knows each key's arm.
     const experiment = createInstructionsExperiment(stubExperimentConfig, {
-      report: () => {},
+      reportBatch: async () => true,
       hmac: (message) =>
         createHmac("sha256", Buffer.from(CLIENT_IP_ASSERTION_KEY, "hex")).update(message).digest(),
     });
@@ -931,6 +937,7 @@ describe("experimental tools", () => {
       });
 
     beforeAll(async () => {
+      exposureBatchBodies.length = 0;
       const metricsPort = await getFreePort();
       abMetricsUrl = `http://127.0.0.1:${metricsPort}/metrics`;
       ({ child: abChild, url: abUrl } = await startHttpChild({
@@ -997,70 +1004,6 @@ describe("experimental tools", () => {
         expect(alwaysLoad("grep-code")).toBeUndefined();
       }
     );
-
-    test("reports each exposure to the app without the caller's credentials", async () => {
-      requests.length = 0;
-      for (const arm of ["control", "treatment"] as const) {
-        const client = new Client({ name: "ab-test-client", version: "1.0.0" });
-        await client.connect(keyTransport(keyFor(arm)));
-        await client.close();
-      }
-      // The report is fire-and-forget, so give it a moment.
-      const deadline = Date.now() + 5_000;
-      const exposures = () => requests.filter((r) => r.path === "/v2/mcp/instructions-exposure");
-      while (exposures().length < 2 && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      const reported = exposures().map((r) => {
-        expect(r.headers.authorization).toBeUndefined();
-        expect(r.headers["x-context7-client-ide"]).toBe("ab-test-client");
-        return JSON.parse(
-          decryptClientIpAssertion(r.headers["x-context7-instructions-assertion"] as string)
-        ).variant;
-      });
-      expect(reported.sort()).toEqual(["control", "treatment"]);
-
-      // The first exposure also sends what each arm gets, once per process.
-      expect(definitionBodies).toHaveLength(1);
-      const definition = JSON.parse(decryptClientIpAssertion(definitionBodies[0]!));
-      expect(definitionBodies[0]!.startsWith("p1:")).toBe(true);
-      expect(definition.arms.control).toEqual({
-        instructions: SERVER_INSTRUCTIONS,
-        alwaysLoad: true,
-        toolSummaries: PRODUCTION_TOOL_SUMMARIES,
-      });
-      expect(definition.arms.treatment).toEqual({
-        instructions: SERVER_INSTRUCTIONS,
-        alwaysLoad: true,
-        toolSummaries: WHEN_TO_CALL_TOOL_SUMMARIES,
-      });
-    });
-
-    test("does not report an exposure for a request the SDK refused", async () => {
-      requests.length = 0;
-      const response = await fetch(abUrl, {
-        method: "POST",
-        // The SDK answers 406 without text/event-stream in Accept.
-        headers: {
-          "content-type": "application/json",
-          accept: "text/plain",
-          authorization: `Bearer ${keyFor("treatment")}`,
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "initialize",
-          params: {
-            protocolVersion: "2025-06-18",
-            capabilities: {},
-            clientInfo: { name: "ab-test-client", version: "1.0.0" },
-          },
-        }),
-      });
-      expect(response.status).toBeGreaterThanOrEqual(400);
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      expect(requests.filter((r) => r.path === "/v2/mcp/instructions-exposure")).toHaveLength(0);
-    });
 
     test("marks tools/list private while the test runs", async () => {
       expect(await toolsListCacheScope(keyTransport(keyFor("treatment")))).toBe("private");
@@ -1173,6 +1116,85 @@ describe("experimental tools", () => {
       const apiCall = requests.find((request) => request.path === "/v2/libs/search");
       expect(apiCall).toBeDefined();
       expect(apiCall?.headers["x-context7-instructions-assertion"]).toBeUndefined();
+    });
+    // Last: it stops the server, whose shutdown sends the queued exposures.
+    test("sends each unit's exposure once, in a batch, without the caller's credentials", async () => {
+      // A request the SDK refused (406 without text/event-stream in Accept) is no exposure.
+      const refused = await fetch(abUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "text/plain",
+          authorization: `Bearer ${keyFor("treatment")}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            clientInfo: { name: "refused-client", version: "1.0.0" },
+          },
+        }),
+      });
+      expect(refused.status).toBeGreaterThanOrEqual(400);
+      for (const arm of ["control", "treatment", "treatment"] as const) {
+        const client = new Client({ name: "ab-test-client", version: "1.0.0" });
+        await client.connect(keyTransport(keyFor(arm)));
+        await client.close();
+      }
+      requests.length = 0;
+      const exited = new Promise((resolve) => abChild.once("exit", resolve));
+      abChild.kill("SIGTERM");
+      await exited;
+
+      // Shutdown sent the queued batch; earlier ones came from the minute timer, if any.
+      const exposuresRequest = requests.find((r) => r.path === "/v2/mcp/instructions-exposures");
+      expect(exposuresRequest).toBeDefined();
+      expect(exposuresRequest?.headers.authorization).toBeUndefined();
+      expect(exposureBatchBodies.every((body) => body.startsWith("e1:"))).toBe(true);
+      const sent = exposureBatchBodies.map((body) => JSON.parse(decryptClientIpAssertion(body)));
+      const batch = { ...sent.at(-1), exposures: sent.flatMap((b) => b.exposures) };
+      expect(batch).toEqual({
+        experimentId: "it-test",
+        controlPercent: 50,
+        date: new Date().toISOString().slice(0, 10),
+        exposures: expect.any(Array),
+      });
+      expect(
+        batch.exposures.map((e: { variant: string; client: string }) => [e.variant, e.client])
+      ).toEqual(
+        expect.arrayContaining([
+          ["control", "ab-test-client"],
+          ["treatment", "ab-test-client"],
+        ])
+      );
+      for (const arm of ["control", "treatment"] as const) {
+        expect(
+          batch.exposures.filter(
+            (e: { unit: string; client: string }) =>
+              e.unit === experiment.assign({ apiKey: keyFor(arm) })!.unit &&
+              e.client === "ab-test-client"
+          )
+        ).toHaveLength(1);
+      }
+      expect(JSON.stringify(batch)).not.toContain("refused-client");
+
+      // The first exposure also sends what each arm gets, once per process.
+      expect(definitionBodies).toHaveLength(1);
+      const definition = JSON.parse(decryptClientIpAssertion(definitionBodies[0]!));
+      expect(definitionBodies[0]!.startsWith("p1:")).toBe(true);
+      expect(definition.arms.control).toEqual({
+        instructions: SERVER_INSTRUCTIONS,
+        alwaysLoad: true,
+        toolSummaries: PRODUCTION_TOOL_SUMMARIES,
+      });
+      expect(definition.arms.treatment).toEqual({
+        instructions: SERVER_INSTRUCTIONS,
+        alwaysLoad: true,
+        toolSummaries: WHEN_TO_CALL_TOOL_SUMMARIES,
+      });
     });
   });
 

@@ -102,6 +102,17 @@ export function createInstructionsDefinitionAssertion(
 }
 
 /**
+ * A batch of instructions A/B exposures as an assertion (tag `e1`), so the app counts only
+ * units the MCP server assigned.
+ */
+export function createInstructionsExposureBatchAssertion(
+  batch: object,
+  nowMs = Date.now()
+): string | null {
+  return sealMcpAssertion("e1", JSON.stringify(batch), nowMs);
+}
+
+/**
  * Generate headers for Context7 API requests.
  * Handles client IP encryption, authentication, and telemetry headers.
  */
