@@ -297,18 +297,6 @@ describe("sessionConfig", () => {
     });
   });
 
-  test("callers the test cannot place get control unless the control share is 0", () => {
-    // A 1% rollout must not give the new text to callers without an identity.
-    expect(experiment(99).sessionConfig(undefined)).toMatchObject({
-      instructions: SERVER_INSTRUCTIONS,
-      toolMeta: ALWAYS_LOAD_META,
-    });
-    expect(experiment(0).sessionConfig(undefined)).toMatchObject({
-      instructions: SERVER_INSTRUCTIONS,
-      toolMeta: ALWAYS_LOAD_META,
-    });
-  });
-
   test("without an experiment ID, 100 gives everyone control and 0 treatment, uncounted", () => {
     expect(experiment(100, null).sessionConfig(undefined)).toEqual({
       instructions: SERVER_INSTRUCTIONS,

@@ -874,7 +874,7 @@ describe("experimental tools", () => {
     ).toBe("private");
   });
 
-  test("serves the control text over HTTP and stdio without a test, with the experimental sections only when those tools are on", async () => {
+  test("serves the production text over HTTP and stdio without a test, with the experimental sections only when those tools are on", async () => {
     const instructions = (transport: StreamableHTTPClientTransport | StdioClientTransport) =>
       withTransport(transport, async (client) => client.getInstructions() ?? "");
     const httpText = await instructions(httpTransport(httpUrl));
