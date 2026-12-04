@@ -40,10 +40,17 @@ Claiming ownership provides several benefits:
 
     For example: `https://context7.com/vercel/next.js/admin`
 
+    <Note>
+      Once Library Owners is available to you, this URL no longer opens an admin page of its own:
+      library owners and Upstash admins land on the library in [Library Owners](/library-owners),
+      and everyone else lands on the library page. Use the **Claim** button on the library page to
+      claim an unclaimed library.
+    </Note>
+
   </Step>
 
   <Step title="Open the Claim Modal">
-    If you haven't claimed the library yet, you'll see a "Claim to manage" button in the header. Click it to open the claiming modal.
+    If you haven't claimed the library yet, you'll see a **Claim** button on the library page. Click it to open the claiming modal.
 
     <Frame>
       <img src="/images/dashboard/admin/claim-library-button.png" alt="Claim Library button" />
@@ -121,13 +128,15 @@ Claiming ownership provides several benefits:
 
 ## Admin Panel Overview
 
-After claiming your library, the admin page shows a full configuration editor with these tabs:
+After claiming your library, its configuration editor shows these tabs:
 
 - **Configuration**: Edit all library settings
 - **Chat**: Embed an AI chat assistant on your documentation site
 - **Benchmark**: Evaluation of the quality of your library's documentation
 - **Metrics**: View usage statistics
 - **Versions**: Manage different versions and tags of your library (Git repositories and websites)
+
+When [Library Owners](/library-owners) is available to you, the admin page goes away and the same settings open on the library's page in Library Owners: the **Configuration**, **Chat**, and **Versions** tabs under **Settings**, and the metrics under **Metrics**. A member of the teamspace that owns the library, or an Upstash admin, reaches it with the **Admin** button on the library page.
 
 ## Configuration Fields
 
@@ -274,7 +283,7 @@ The metrics page also includes a usage chart showing trends over time, topic que
 
 <Steps>
   <Step title="Go to the Admin Page">
-    Navigate to your library's admin page at `https://context7.com/{owner}/{repo}/admin`.
+    Open your library's configuration: the admin page at `https://context7.com/{owner}/{repo}/admin`, or, when [Library Owners](/library-owners) is available to you, the library's page in Library Owners.
   </Step>
   <Step title="Open the Ownership Menu">Click the "⋮" ownership menu in the header area.</Step>
   <Step title="Remove Ownership">Select "Remove ownership" and confirm the action.</Step>
