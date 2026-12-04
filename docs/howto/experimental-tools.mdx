@@ -162,6 +162,8 @@ A qualified symbol such as `QueuePool.__init__` is answered from the owner's own
 
 `find-symbol` with `references` names the function or method around each match, so you can tell who calls a symbol without reading each file. Its matches are grouped under a heading such as `in method Pool.recreate (lib/pool/impl.py:10-15):`, and a match no indexed symbol holds is grouped under `enclosing symbol not found (lib/pool/impl.py):`. With `ctx7 code --json`, each match carries the same symbol as an `enclosing` object with `kind`, `name`, `line` and `endLine`. This applies to both resolved references and name matches.
 
+`find-symbol` with `outline` and no `path`, or with `path` set to a folder, returns the library's exported symbols or the folder's symbols with the most important first: the main source tree (`src/` or `lib/`) before `examples/`, `test/` and `docs/` folders. Each page of 50 (`head_limit`) is printed in path order. An outline of one file is unchanged: every symbol of the file, top to bottom.
+
 `glob-code` names the files of the repository, and marks the ones that were not indexed with the reason, such as `Cargo.lock  (not indexed: generated)`. A folder shows how many of its files are not indexed. Not indexed files are in the repository, but `grep-code`, `read-code` and `find-symbol` cannot see their content. A library or version indexed before this change lists its indexed files only.
 
 These tools need `@upstash/context7-mcp` 4.7.3 or later. Earlier versions, from 4.6.0, list one `query-code` tool with an `operation` field instead.
