@@ -1128,6 +1128,7 @@ describe("experimental tools", () => {
 
       // Shutdown sent the queued batch; earlier ones came from the minute timer, if any.
       const exposuresRequest = requests.find((r) => r.path === "/v2/mcp/instructions-exposures");
+      expect(exposuresRequest).toBeDefined();
       expect(exposuresRequest?.headers.authorization).toBeUndefined();
       expect(exposureBatchBodies.every((body) => body.startsWith("e1:"))).toBe(true);
       const sent = exposureBatchBodies.map((body) => JSON.parse(decryptClientIpAssertion(body)));

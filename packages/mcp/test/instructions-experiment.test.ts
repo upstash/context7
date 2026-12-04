@@ -416,6 +416,17 @@ describe("observeRequest", () => {
     ]);
   });
 
+  test("keeps only the printable ASCII of a caller's client name", async () => {
+    const half = experiment(50);
+    half.observeRequest({ arm }, initialize("Clöde\nCode\u0000 IDE"));
+    half.observeRequest({ arm }, initialize("\u0001\u0002"));
+    await half.flushExposures();
+    expect(batches()[0]!.exposures).toEqual([
+      { variant: "treatment", unit: "u", client: "CldeCode IDE" },
+      { variant: "treatment", unit: "u" },
+    ]);
+  });
+
   test("sends a unit again after its batch was lost", async () => {
     const half = experiment(50);
     reportBatch.mockResolvedValueOnce(false);

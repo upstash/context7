@@ -201,7 +201,8 @@ export interface ExposureBatch {
 /** Sends one batch; resolves true once the app has counted it. Never rejects. */
 export type ExposureBatchReporter = (batch: ExposureBatch) => Promise<boolean>;
 
-const REPORT_TIMEOUT_MS = 10_000;
+/** Under the 5 s the shutdown gives its flush (process-shutdown.ts), so the last batch is sent. */
+const REPORT_TIMEOUT_MS = 4_000;
 
 /** Posts the batch, sealed with tag `e1`, without any caller's credentials. */
 export const reportExposureBatch: ExposureBatchReporter = async (batch) => {
@@ -357,7 +358,12 @@ export function createInstructionsExperiment(
       seen.clear();
       day = today;
     }
-    const client = clientName?.trim().slice(0, 100) || undefined;
+    // The name comes from the caller: the app keeps only known client slugs, all printable ASCII.
+    const client =
+      clientName
+        ?.replace(/[^\x20-\x7e]/g, "")
+        .trim()
+        .slice(0, 100) || undefined;
     const key = `${arm.variant}:${arm.unit}:${client ?? ""}`;
     if (seen.has(key)) return;
     if (seen.size >= MAX_SEEN_EXPOSURES) seen.clear();
