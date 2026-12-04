@@ -63,7 +63,7 @@ helm install context7 oci://ghcr.io/context7/charts/context7-enterprise \
 ```
 
 <Note>
-`encryptionKey` is the one shared secret every replica needs. It decrypts stored credentials and signs session tokens, so keep it identical across replicas and stable over time. If it changes, stored credentials can no longer be decrypted and all sessions are invalidated.
+`encryptionKey` is the one shared secret every replica needs. It decrypts stored credentials and signs session tokens, so keep it identical across replicas. To change it, follow [Rotate the encryption key](/enterprise/deployment/scaling#rotate-the-encryption-key) and set `scaling.previousEncryptionKey` to the old key during the rotation.
 </Note>
 
 With `scaling.enabled=true` the chart runs a Deployment of stateless replicas whose readiness gates on `/api/ready`, so a pod only receives traffic once it has connected to Postgres.
@@ -147,6 +147,7 @@ See [Migrating an existing deployment](/enterprise/deployment/scaling#migrating-
 | `scaling.replicas` | `3` | Replica count when scaling is enabled. |
 | `scaling.databaseUrl` | `""` | External Postgres (with pgvector). Required when scaling is enabled. |
 | `scaling.encryptionKey` | `""` | Shared secret, identical across replicas. Required when scaling is enabled. |
+| `scaling.previousEncryptionKey` | `""` | The old key, only while you [rotate the encryption key](/enterprise/deployment/scaling#rotate-the-encryption-key). Requires chart 0.3.0 or later. |
 | `persistence.storage` | `10Gi` | Volume size for the single-replica default. |
 | `persistence.storageClass` | `""` | StorageClass for the single-replica volume. |
 | `ingress.enabled` | `false` | Create an Ingress for the service. |
