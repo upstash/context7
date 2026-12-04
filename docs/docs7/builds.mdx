@@ -16,7 +16,7 @@ The folder must contain `docs.json` or `mint.json`. It can also contain MDX page
 
 ## Build settings
 
-For a GitHub site, open **Docs7**, choose a site, then open **Settings**.
+For a GitHub site, open its library in [Library Owners](https://context7.com/owners), select the **Docs7** tab, and select **Edit build settings**.
 
 | Setting | What it controls |
 | --- | --- |
@@ -32,7 +32,7 @@ Docs7 starts a production build when:
 
 1. You publish a site for the first time.
 2. You push a commit to the production branch.
-3. You click **Redeploy** in Docs7.
+3. You click **Redeploy** on the library's **Docs7** tab.
 4. You run `docs7 deploy` for a CLI site.
 
 For GitHub builds, Docs7 resolves the exact commit, checks out the repository, and reads the configured docs path. CLI builds use the uploaded local files instead. Both render the pages, build the search index, run documentation health checks, and publish the completed release.
@@ -60,15 +60,13 @@ You can also create a preview for a selected branch manually. Open a preview bui
 
 ## Inspect a build
 
-Open **Builds**, then select a row. GitHub builds record the branch, commit, trigger, status, and commit message. For CLI sites, open the overview link from the command and select a deployment. These builds show a CLI source instead of a Git branch or commit.
+On the library's **Docs7** tab, select a row in the **Builds** card. GitHub builds record the branch, commit, trigger, status, and commit message. A CLI site has no library tab until you [connect GitHub](/docs7/cli#connect-github-later); it is listed on [Sites without a library](/library-owners#docs7-and-ask-moved-here). The CLI prints the result of each build.
 
 The detail view contains:
 
 - **Log** for renderer and deployment output
 - **Files changed** for pull request builds
 - **Health** for page errors, broken internal links, unknown components, source warnings, and deployment failures
-
-For GitHub sites, the [Build Fix Agent](/docs7/agent#build-fix-agent) fixes the fixable issues from the latest production build.
 
 ## Build locally
 

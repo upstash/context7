@@ -66,7 +66,7 @@ One OAuth connection reaches every teamspace you are a member of, with your role
 
 - Library ids take `/owner/repo`, `owner/repo`, or a `context7.com` library URL.
 - Long jobs (library parse, Docs7 build, Ask crawl): call `get_library`, `docs7_get_deployment` or `ask_get_site` with `wait: true`. The server waits up to about 25 seconds for a final state.
-- The Docs7 agents run on their schedules, which `docs7_update_site` sets. This server reads their runs and does not start them.
+- The Context7 Agent runs only when someone selects **Fix** on a gap in Library Owners. This server reads its runs and does not start them.
 
 | Group     | Tools                                                                                                                                                                                                                                                                                                                                                                                                              |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -111,7 +111,7 @@ The same operations are available over the REST API at `/api/v2/teamspaces/{team
 ## Safety and limits
 
 - Remove and delete actions (`remove_library`, `manage_members` `remove`, `manage_library_versions` `remove`, `manage_rules` `delete`, `manage_owned_library` `block` and `transfer`, `docs7_manage_feature_requests` `delete`, `docs7_remove_preview`, `ask_delete_site`) are marked destructive, so your client asks you before it runs them. When the client supports form elicitation (MCP protocol 2026-07-28), the server also shows you a form where you type the exact target — the library id, email, version, rule id, request id, branch or hostname — and the agent cannot answer it for you. In other clients the agent passes the target as `confirm`: ask it to wait for your yes instead of letting it fill the value in itself.
-- Deleting a whole Docs7 site cannot be undone, so it is not in this server. Do it in [the dashboard](https://context7.com/dashboard).
+- Deleting a whole Docs7 site cannot be undone, so it is not in this server. Do it on the **Docs7** tab of the site's library in [Library Owners](https://context7.com/owners).
 - Results that hold third-party text (questions, searches, feedback, build logs, agent runs and library suggestions) are fenced in `<untrusted-data-…>` tags.
 - `docs7_get_deployment` with `include: ["origin"]` needs **Write access**, because `origin` names the GitHub account behind the build. A read-only key still gets the build and the other parts, with `origin` replaced by an `error` object.
 - Results above about 20,000 tokens are cut, with a note on how to narrow the request.
