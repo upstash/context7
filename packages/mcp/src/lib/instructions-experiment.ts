@@ -10,7 +10,7 @@ import {
 } from "./encryption.js";
 import { credentialOwner } from "./credential-owner.js";
 import { findJsonRpcMessage } from "./json-rpc.js";
-import { SERVER_INSTRUCTIONS } from "./server-instructions.js";
+import { SERVER_INSTRUCTIONS, TOOL_SUMMARIES, type ToolSummaries } from "./server-instructions.js";
 import { recordInstructionRequest } from "./telemetry-runtime.js";
 import type { InstructionsArm, InstructionsVariant } from "./types.js";
 import { envelopeClientInfo } from "./utils.js";
@@ -18,8 +18,9 @@ import { envelopeClientInfo } from "./utils.js";
 /**
  * Server-side A/B test of the server instructions on the hosted endpoint.
  *
- * Control gets the instructions from before CTX7-3596 and deferred tools. Treatment gets the
- * current instructions and `alwaysLoad`. Until the rollout ends, every server without a running
+ * Control gets the instructions from before CTX7-3596, the tool summaries from before CTX7-4300,
+ * and deferred tools. Treatment gets the current instructions, tool summaries that say when to
+ * call, and `alwaysLoad`. Until the rollout ends, every server without a running
  * test (stdio, self-hosted, or a hosted pod without the test's variable) serves control, so only
  * the treatment arm of the hosted test gets the new text. A caller keeps one arm across requests, because the
  * arm comes from a salted hash of a stable caller identity. The hosted server is stateless,
@@ -30,6 +31,14 @@ import { envelopeClientInfo } from "./utils.js";
 export const LEGACY_SERVER_INSTRUCTIONS = `Use this server to fetch current documentation whenever the user asks about a library, framework, SDK, API, CLI tool, or cloud service — even well-known ones like React, Next.js, Prisma, Express, Tailwind, Django, or Spring Boot. This includes API syntax, configuration, version migration, porting code between libraries, platforms, or SQL dialects, library-specific debugging, setup instructions, and CLI tool usage. Use even when you think you know the answer — your training data may not reflect recent changes. Prefer this over web search for library docs.
 
 Do not use for: refactoring, debugging, or reviewing code that does not depend on a library or platform API, or general programming concepts.`;
+
+/** Tool summaries before CTX7-4300. Keep them unchanged while the test runs. */
+export const LEGACY_TOOL_SUMMARIES: ToolSummaries = {
+  resolveLibraryId:
+    "Resolves a package/product name to a Context7-compatible library ID and returns matching libraries.",
+  queryDocs:
+    "Retrieves and queries up-to-date documentation and code examples from Context7 for any programming library or framework.",
+};
 
 /**
  * The test's settings. context7app keeps them in Redis (set on /admin/prompt-experiments) and
@@ -168,6 +177,8 @@ export interface InstructionsSessionConfig {
   /** Base instructions; research preview may add to them (serverInstructions). */
   instructions: string;
   toolMeta: typeof ALWAYS_LOAD_META | undefined;
+  /** First sentences of the resolve-library-id and query-docs descriptions. */
+  toolSummaries: ToolSummaries;
   /** Lists that differ by arm (tools/list, server/discover) must not share a cache. */
   privateLists: boolean;
 }
@@ -255,8 +266,16 @@ const INSTRUCTION_METHODS = ["initialize", "server/discover"];
 
 const armSession = (variant: InstructionsVariant | undefined) =>
   variant === "control"
-    ? { instructions: LEGACY_SERVER_INSTRUCTIONS, toolMeta: undefined }
-    : { instructions: SERVER_INSTRUCTIONS, toolMeta: ALWAYS_LOAD_META };
+    ? {
+        instructions: LEGACY_SERVER_INSTRUCTIONS,
+        toolMeta: undefined,
+        toolSummaries: LEGACY_TOOL_SUMMARIES,
+      }
+    : {
+        instructions: SERVER_INSTRUCTIONS,
+        toolMeta: ALWAYS_LOAD_META,
+        toolSummaries: TOOL_SUMMARIES,
+      };
 
 /**
  * The test for one process. Undefined config: no test, everyone gets the control text.

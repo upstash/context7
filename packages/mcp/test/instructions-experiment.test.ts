@@ -19,12 +19,13 @@ import {
   createInstructionsExperiment,
   instructionsExperimentIdentity,
   LEGACY_SERVER_INSTRUCTIONS,
+  LEGACY_TOOL_SUMMARIES,
   fetchInstructionsExperimentConfig,
   loadInstructionsExperiment,
   parseInstructionsExperimentConfig,
   reportExposure,
 } from "../src/lib/instructions-experiment.js";
-import { SERVER_INSTRUCTIONS } from "../src/lib/server-instructions.js";
+import { SERVER_INSTRUCTIONS, TOOL_SUMMARIES } from "../src/lib/server-instructions.js";
 import type { InstructionsArm } from "../src/lib/types.js";
 
 const report = vi.fn();
@@ -274,18 +275,20 @@ describe("sessionConfig", () => {
     signedIn: true,
   });
 
-  test("control gets the previous text, no tool meta, and private lists", () => {
+  test("control gets the previous text and tool summaries, no tool meta, and private lists", () => {
     expect(experiment(50).sessionConfig(arm("control"))).toEqual({
       instructions: LEGACY_SERVER_INSTRUCTIONS,
       toolMeta: undefined,
+      toolSummaries: LEGACY_TOOL_SUMMARIES,
       privateLists: true,
     });
   });
 
-  test("treatment gets the current text and alwaysLoad", () => {
+  test("treatment gets the current text, tool summaries, and alwaysLoad", () => {
     expect(experiment(50).sessionConfig(arm("treatment"))).toEqual({
       instructions: SERVER_INSTRUCTIONS,
       toolMeta: ALWAYS_LOAD_META,
+      toolSummaries: TOOL_SUMMARIES,
       privateLists: true,
     });
   });
@@ -294,6 +297,7 @@ describe("sessionConfig", () => {
     expect(createInstructionsExperiment(undefined).sessionConfig(undefined)).toEqual({
       instructions: LEGACY_SERVER_INSTRUCTIONS,
       toolMeta: undefined,
+      toolSummaries: LEGACY_TOOL_SUMMARIES,
       privateLists: false,
     });
   });
@@ -314,6 +318,7 @@ describe("sessionConfig", () => {
     expect(experiment(100, null).sessionConfig(undefined)).toEqual({
       instructions: LEGACY_SERVER_INSTRUCTIONS,
       toolMeta: undefined,
+      toolSummaries: LEGACY_TOOL_SUMMARIES,
       privateLists: false,
     });
     expect(experiment(0, null).sessionConfig(undefined).instructions).toBe(SERVER_INSTRUCTIONS);

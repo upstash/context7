@@ -358,7 +358,7 @@ function createMcpServer(
     {
       title: "Resolve Context7 Library ID",
       ...(session.toolMeta && { _meta: session.toolMeta }),
-      description: `Resolves a package/product name to a Context7-compatible library ID and returns matching libraries.
+      description: `${session.toolSummaries.resolveLibraryId}
 
 You MUST call this function before 'Query Documentation' tool to obtain a valid Context7-compatible library ID UNLESS the user explicitly provides a library ID in the format '/org/project' or '/org/project/version' in their query.
 
@@ -459,7 +459,7 @@ IMPORTANT: Do not call this tool more than 3 times per question. If you cannot f
     {
       title: "Query Documentation",
       ...(session.toolMeta && { _meta: session.toolMeta }),
-      description: `Retrieves and queries up-to-date documentation and code examples from Context7 for any programming library or framework.
+      description: `${session.toolSummaries.queryDocs}
 
 You must call 'Resolve Context7 Library ID' tool first to obtain the exact Context7-compatible library ID required to use this tool, UNLESS the user explicitly provides a library ID in the format '/org/project' or '/org/project/version' in their query.
 
