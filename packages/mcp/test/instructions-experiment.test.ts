@@ -22,19 +22,21 @@ import {
   fetchInstructionsExperimentConfig,
   loadInstructionsExperiment,
   parseInstructionsExperimentConfig,
-  reportExposure,
+  reportExposureBatch,
+  type ExposureBatch,
 } from "../src/lib/instructions-experiment.js";
 import { SERVER_INSTRUCTIONS } from "../src/lib/server-instructions.js";
 import type { InstructionsArm } from "../src/lib/types.js";
 
-const report = vi.fn();
+const reportBatch = vi.fn(async (_batch: ExposureBatch) => true);
 const reportDefinition = vi.fn(async () => true);
 let clock = 0;
 const experiment = (controlPercent: number, experimentId: string | null = "instructions-v1") =>
   createInstructionsExperiment(
     { experimentId, controlPercent },
-    { report, reportDefinition, now: () => clock }
+    { reportBatch, reportDefinition, now: () => clock }
   );
+const batches = () => reportBatch.mock.calls.map(([batch]) => batch);
 
 beforeAll(() => {
   // The arms are an HMAC with the assertion key.
@@ -45,7 +47,8 @@ afterAll(() => {
 });
 beforeEach(() => {
   recordInstructionRequest.mockClear();
-  report.mockClear();
+  reportBatch.mockReset();
+  reportBatch.mockResolvedValue(true);
   reportDefinition.mockReset();
   reportDefinition.mockResolvedValue(true);
   clock = 0;
@@ -334,10 +337,10 @@ describe("observeRequest", () => {
     signedIn: true,
   };
 
-  test("counts and reports initialize and server/discover with the client name", () => {
+  test("counts initialize and server/discover and sends their clients in one batch", async () => {
     const half = experiment(50);
     half.observeRequest(
-      { arm, clientIp: "203.0.113.1" },
+      { arm },
       { method: "initialize", params: { clientInfo: { name: "cursor" } } }
     );
     half.observeRequest({ arm }, [
@@ -356,19 +359,100 @@ describe("observeRequest", () => {
       ["treatment", "claude-code"],
       ["treatment", "from-user-agent"],
     ]);
-    expect(report.mock.calls.map(([exposure]) => exposure)).toEqual([
-      { arm, clientName: "cursor", clientIp: "203.0.113.1" },
-      { arm, clientName: "claude-code", clientIp: undefined },
-      { arm, clientName: "from-user-agent", clientIp: undefined },
+    expect(reportBatch).not.toHaveBeenCalled();
+    await half.flushExposures();
+    expect(batches()).toEqual([
+      {
+        experimentId: "instructions-v1",
+        controlPercent: 50,
+        date: "1970-01-01",
+        exposures: [
+          { variant: "treatment", unit: "u", client: "cursor" },
+          { variant: "treatment", unit: "u", client: "claude-code" },
+          { variant: "treatment", unit: "u", client: "from-user-agent" },
+        ],
+      },
     ]);
   });
 
-  test("ignores other requests and callers without an arm", () => {
+  test("ignores other requests and callers without an arm", async () => {
     const half = experiment(50);
     half.observeRequest({ arm }, { method: "tools/call", params: { name: "query-docs" } });
     half.observeRequest({ arm: undefined }, { method: "initialize", params: {} });
+    await half.flushExposures();
     expect(recordInstructionRequest).not.toHaveBeenCalled();
-    expect(report).not.toHaveBeenCalled();
+    expect(reportBatch).not.toHaveBeenCalled();
+  });
+
+  const initialize = (client?: string) => ({
+    method: "initialize",
+    params: client ? { clientInfo: { name: client } } : {},
+  });
+
+  test("sends each unit and client once a day", async () => {
+    const half = experiment(50);
+    for (let i = 0; i < 3; i++) half.observeRequest({ arm }, initialize("cursor"));
+    half.observeRequest({ arm: { ...arm, unit: "v" } }, initialize("cursor"));
+    half.observeRequest({ arm }, initialize());
+    await half.flushExposures();
+    half.observeRequest({ arm }, initialize("cursor"));
+    await half.flushExposures();
+    expect(batches()).toHaveLength(1);
+    expect(batches()[0]!.exposures).toEqual([
+      { variant: "treatment", unit: "u", client: "cursor" },
+      { variant: "treatment", unit: "v", client: "cursor" },
+      { variant: "treatment", unit: "u" },
+    ]);
+
+    // The next UTC day sends the unit again, and the day's first exposure sends the day before.
+    half.observeRequest({ arm: { ...arm, unit: "w" } }, initialize("cursor"));
+    clock = 86_400_000;
+    half.observeRequest({ arm }, initialize("cursor"));
+    await half.flushExposures();
+    expect(batches().map(({ date, exposures }) => [date, exposures.map((e) => e.unit)])).toEqual([
+      ["1970-01-01", ["u", "v", "u"]],
+      ["1970-01-01", ["w"]],
+      ["1970-01-02", ["u"]],
+    ]);
+  });
+
+  test("keeps only the printable ASCII of a caller's client name", async () => {
+    const half = experiment(50);
+    half.observeRequest({ arm }, initialize("Clöde\nCode\u0000 IDE"));
+    half.observeRequest({ arm }, initialize("\u0001\u0002"));
+    await half.flushExposures();
+    expect(batches()[0]!.exposures).toEqual([
+      { variant: "treatment", unit: "u", client: "CldeCode IDE" },
+      { variant: "treatment", unit: "u" },
+    ]);
+  });
+
+  test("sends a unit again after its batch was lost", async () => {
+    const half = experiment(50);
+    reportBatch.mockResolvedValueOnce(false);
+    half.observeRequest({ arm }, initialize("cursor"));
+    await half.flushExposures();
+    half.observeRequest({ arm }, initialize("cursor"));
+    await half.flushExposures();
+    expect(batches().map((batch) => batch.exposures)).toEqual([
+      [{ variant: "treatment", unit: "u", client: "cursor" }],
+      [{ variant: "treatment", unit: "u", client: "cursor" }],
+    ]);
+  });
+
+  test("sends a full batch at once and every minute", async () => {
+    vi.useFakeTimers();
+    try {
+      const half = experiment(50);
+      for (let i = 0; i < 2_001; i++) {
+        half.observeRequest({ arm: { ...arm, unit: `u${i}` } }, initialize("cursor"));
+      }
+      expect(batches().map((batch) => batch.exposures.length)).toEqual([2_000]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(batches().map((batch) => batch.exposures.length)).toEqual([2_000, 1]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -417,26 +501,44 @@ describe("definition report", () => {
   });
 });
 
-describe("reportExposure", () => {
-  test("sends a caller's client name as a printable ASCII header", () => {
+describe("reportExposureBatch", () => {
+  test("posts the batch sealed with tag e1 and no caller credentials", async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetchMock);
     try {
-      reportExposure({
-        arm: {
-          experimentId: "instructions-v1",
-          variant: "treatment",
-          unit: "u",
-          controlPercent: 50,
-          signedIn: true,
-        },
-        clientName: "Clöde\nCode\u0000 IDE",
-        clientIp: undefined,
+      const counted = await reportExposureBatch({
+        experimentId: "instructions-v1",
+        controlPercent: 50,
+        date: "2026-12-04",
+        exposures: [{ variant: "treatment", unit: "u", client: "Clöde Code" }],
       });
-      const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-      expect((init.headers as Record<string, string>)["X-Context7-Client-IDE"]).toBe(
-        "CldeCode IDE"
-      );
+      expect(counted).toBe(true);
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url).toMatch(/\/v2\/mcp\/instructions-exposures$/);
+      expect(init.body).toMatch(/^e1:\d{10}:[0-9a-f]{24}:[0-9a-f]+$/);
+      expect(init.headers).toEqual({
+        "Content-Type": "text/plain",
+        "X-Context7-Source": "mcp-server",
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("resolves false when the app does not count it", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 400 }))
+    );
+    try {
+      expect(
+        await reportExposureBatch({
+          experimentId: "instructions-v1",
+          controlPercent: 50,
+          date: "2026-12-04",
+          exposures: [{ variant: "control", unit: "u" }],
+        })
+      ).toBe(false);
     } finally {
       vi.unstubAllGlobals();
     }
