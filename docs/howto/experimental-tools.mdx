@@ -138,6 +138,8 @@ Without the MCP server, the `ctx7 get-upgrade-guide` command returns the same gu
 
 With source code search on, the server lists 4 tools: `grep-code`, `glob-code`, `read-code` and `find-symbol`. `resolve-library-id` marks the libraries whose source they can search with `Source code: searchable with grep-code, glob-code, read-code and find-symbol`. The agent uses them when the docs do not answer an exact question, such as a signature, a default value, an option name, or where an error message comes from. They search and read the library's source at the commit its docs describe. They also read any public GitHub repository that has no Context7 library, at its default branch head.
 
+A private library's source is searchable once its owner turns the code tools on for that library, and is refreshed by each parse or refresh of the library. Only the library's main version is indexed this way: a tag of a private library is not.
+
 The first three take the parameters of the Grep, Glob and Read tools that coding agents already have, so agents use them like their own tools. Each also takes `repo` and `version`:
 
 | Field | Description |
