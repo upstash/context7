@@ -41,7 +41,7 @@ export interface ToolSummaries {
  * tools search them. The "Skip it" sentences keep GPT-based agents from calling on near-miss
  * and pasted-docs questions.
  */
-export const TOOL_SUMMARIES: ToolSummaries = {
+export const WHEN_TO_CALL_TOOL_SUMMARIES: ToolSummaries = {
   resolveLibraryId:
     "Call this first when the user asks about a library, framework, SDK, API, CLI tool, or cloud service, or when you write code that uses one, so you answer from current docs instead of memory. Skip it when the user pasted the docs or the task needs no library API. Resolves the name to a Context7-compatible library ID and returns matching libraries.",
   queryDocs:

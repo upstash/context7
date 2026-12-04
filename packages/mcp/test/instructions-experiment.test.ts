@@ -18,14 +18,16 @@ import { ALWAYS_LOAD_META } from "../src/lib/constants.js";
 import {
   createInstructionsExperiment,
   instructionsExperimentIdentity,
-  LEGACY_SERVER_INSTRUCTIONS,
-  LEGACY_TOOL_SUMMARIES,
+  PRODUCTION_TOOL_SUMMARIES,
   fetchInstructionsExperimentConfig,
   loadInstructionsExperiment,
   parseInstructionsExperimentConfig,
   reportExposure,
 } from "../src/lib/instructions-experiment.js";
-import { SERVER_INSTRUCTIONS, TOOL_SUMMARIES } from "../src/lib/server-instructions.js";
+import {
+  SERVER_INSTRUCTIONS,
+  WHEN_TO_CALL_TOOL_SUMMARIES,
+} from "../src/lib/server-instructions.js";
 import type { InstructionsArm } from "../src/lib/types.js";
 
 const report = vi.fn();
@@ -140,7 +142,7 @@ describe("loadInstructionsExperiment", () => {
     const e = await loadInstructionsExperiment({}, { fetchConfig });
     expect(fetchConfig).not.toHaveBeenCalled();
     expect(arm(e)).toBeUndefined();
-    expect(e.sessionConfig(undefined).instructions).toBe(LEGACY_SERVER_INSTRUCTIONS);
+    expect(e.sessionConfig(undefined).instructions).toBe(SERVER_INSTRUCTIONS);
   });
 
   test("uses the config the app sent", async () => {
@@ -159,8 +161,8 @@ describe("loadInstructionsExperiment", () => {
     });
     expect(arm(e)).toBeUndefined();
     expect(e.sessionConfig(undefined)).toMatchObject({
-      instructions: LEGACY_SERVER_INSTRUCTIONS,
-      toolMeta: undefined,
+      instructions: SERVER_INSTRUCTIONS,
+      toolMeta: ALWAYS_LOAD_META,
       // Other pods may run the test, so a shared cache must not keep this pod's lists.
       privateLists: true,
     });
@@ -243,7 +245,7 @@ describe("assign", () => {
 
   test("gives anonymous callers no arm, so they keep the default text", () => {
     expect(experiment(50).assign({})).toBeUndefined();
-    expect(experiment(50).sessionConfig(undefined).instructions).toBe(LEGACY_SERVER_INSTRUCTIONS);
+    expect(experiment(50).sessionConfig(undefined).instructions).toBe(SERVER_INSTRUCTIONS);
   });
 
   test("splits callers close to the control share", () => {
@@ -275,58 +277,47 @@ describe("sessionConfig", () => {
     signedIn: true,
   });
 
-  test("control gets the previous text and tool summaries, no tool meta, and private lists", () => {
+  test("control gets the production text, alwaysLoad, and private lists", () => {
     expect(experiment(50).sessionConfig(arm("control"))).toEqual({
-      instructions: LEGACY_SERVER_INSTRUCTIONS,
-      toolMeta: undefined,
-      toolSummaries: LEGACY_TOOL_SUMMARIES,
+      instructions: SERVER_INSTRUCTIONS,
+      toolMeta: ALWAYS_LOAD_META,
+      toolSummaries: PRODUCTION_TOOL_SUMMARIES,
       privateLists: true,
     });
   });
 
-  test("treatment gets the current text, tool summaries, and alwaysLoad", () => {
+  test("treatment gets the production text and alwaysLoad, with tool summaries that say when to call", () => {
     expect(experiment(50).sessionConfig(arm("treatment"))).toEqual({
       instructions: SERVER_INSTRUCTIONS,
       toolMeta: ALWAYS_LOAD_META,
-      toolSummaries: TOOL_SUMMARIES,
+      toolSummaries: WHEN_TO_CALL_TOOL_SUMMARIES,
       privateLists: true,
     });
   });
 
-  test("without a test, everyone gets the control text and no alwaysLoad", () => {
+  test("without a test, everyone gets the production text and alwaysLoad", () => {
     expect(createInstructionsExperiment(undefined).sessionConfig(undefined)).toEqual({
-      instructions: LEGACY_SERVER_INSTRUCTIONS,
-      toolMeta: undefined,
-      toolSummaries: LEGACY_TOOL_SUMMARIES,
+      instructions: SERVER_INSTRUCTIONS,
+      toolMeta: ALWAYS_LOAD_META,
+      toolSummaries: PRODUCTION_TOOL_SUMMARIES,
       privateLists: false,
     });
   });
 
   test("callers the test cannot place get control unless the control share is 0", () => {
     // A 1% rollout must not give the new text to callers without an identity.
-    expect(experiment(99).sessionConfig(undefined)).toMatchObject({
-      instructions: LEGACY_SERVER_INSTRUCTIONS,
-      toolMeta: undefined,
-    });
-    expect(experiment(0).sessionConfig(undefined)).toMatchObject({
-      instructions: SERVER_INSTRUCTIONS,
-      toolMeta: ALWAYS_LOAD_META,
-    });
+    expect(experiment(99).sessionConfig(undefined).toolSummaries).toBe(PRODUCTION_TOOL_SUMMARIES);
+    expect(experiment(0).sessionConfig(undefined).toolSummaries).toBe(WHEN_TO_CALL_TOOL_SUMMARIES);
   });
 
   test("without an experiment ID, 100 gives everyone control and 0 treatment, uncounted", () => {
     expect(experiment(100, null).sessionConfig(undefined)).toEqual({
-      instructions: LEGACY_SERVER_INSTRUCTIONS,
-      toolMeta: undefined,
-      toolSummaries: LEGACY_TOOL_SUMMARIES,
+      instructions: SERVER_INSTRUCTIONS,
+      toolMeta: ALWAYS_LOAD_META,
+      toolSummaries: PRODUCTION_TOOL_SUMMARIES,
       privateLists: false,
     });
     expect(experiment(0, null).sessionConfig(undefined).instructions).toBe(SERVER_INSTRUCTIONS);
-  });
-
-  test("both texts fit Claude Code's limit with room for the preview line", () => {
-    expect(LEGACY_SERVER_INSTRUCTIONS.length).toBeLessThanOrEqual(1780);
-    expect(LEGACY_SERVER_INSTRUCTIONS).not.toBe(SERVER_INSTRUCTIONS);
   });
 });
 
@@ -400,7 +391,7 @@ describe("definition report", () => {
           experimentId: "instructions-v1",
           controlPercent: 50,
           arms: {
-            control: { instructions: LEGACY_SERVER_INSTRUCTIONS, alwaysLoad: false },
+            control: { instructions: SERVER_INSTRUCTIONS, alwaysLoad: true },
             treatment: { instructions: SERVER_INSTRUCTIONS, alwaysLoad: true },
           },
         },
