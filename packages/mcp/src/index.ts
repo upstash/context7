@@ -726,11 +726,7 @@ async function main() {
         res.once("finish", () => {
           if (res.statusCode < 200 || res.statusCode >= 300) return;
           instructionsExperiment.observeRequest(
-            {
-              arm: context.instructionsArm,
-              clientIp: req.ip,
-              fallbackClient: context.clientInfo?.ide,
-            },
+            { arm: context.instructionsArm, fallbackClient: context.clientInfo?.ide },
             filteredBody.body
           );
         });
@@ -912,13 +908,14 @@ async function main() {
       },
       {
         // Calls answered while the server closed are reported before the process exits, even
-        // when the telemetry flush fails (the usage flush never throws).
+        // when the telemetry flush fails (the usage and exposure flushes never throw).
         flush: async () => {
           const usage = flushTeamSkillsUsage();
+          const exposures = instructionsExperiment.flushExposures();
           try {
             await forceFlushTelemetry();
           } finally {
-            await usage;
+            await Promise.all([usage, exposures]);
           }
         },
         onerror: (error) => console.error("Failed to close MCP HTTP server:", error),
