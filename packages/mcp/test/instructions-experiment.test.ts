@@ -18,13 +18,17 @@ import { ALWAYS_LOAD_META } from "../src/lib/constants.js";
 import {
   createInstructionsExperiment,
   instructionsExperimentIdentity,
+  PRODUCTION_TOOL_SUMMARIES,
   fetchInstructionsExperimentConfig,
   loadInstructionsExperiment,
   parseInstructionsExperimentConfig,
   reportExposureBatch,
   type ExposureBatch,
 } from "../src/lib/instructions-experiment.js";
-import { SERVER_INSTRUCTIONS } from "../src/lib/server-instructions.js";
+import {
+  SERVER_INSTRUCTIONS,
+  WHEN_TO_CALL_TOOL_SUMMARIES,
+} from "../src/lib/server-instructions.js";
 import type { InstructionsArm } from "../src/lib/types.js";
 
 const reportBatch = vi.fn(async (_batch: ExposureBatch) => true);
@@ -280,14 +284,16 @@ describe("sessionConfig", () => {
     expect(experiment(50).sessionConfig(arm("control"))).toEqual({
       instructions: SERVER_INSTRUCTIONS,
       toolMeta: ALWAYS_LOAD_META,
+      toolSummaries: PRODUCTION_TOOL_SUMMARIES,
       privateLists: true,
     });
   });
 
-  test("treatment gets the current text and alwaysLoad", () => {
+  test("treatment gets the production text and alwaysLoad, with tool summaries that say when to call", () => {
     expect(experiment(50).sessionConfig(arm("treatment"))).toEqual({
       instructions: SERVER_INSTRUCTIONS,
       toolMeta: ALWAYS_LOAD_META,
+      toolSummaries: WHEN_TO_CALL_TOOL_SUMMARIES,
       privateLists: true,
     });
   });
@@ -296,14 +302,22 @@ describe("sessionConfig", () => {
     expect(createInstructionsExperiment(undefined).sessionConfig(undefined)).toEqual({
       instructions: SERVER_INSTRUCTIONS,
       toolMeta: ALWAYS_LOAD_META,
+      toolSummaries: PRODUCTION_TOOL_SUMMARIES,
       privateLists: false,
     });
+  });
+
+  test("callers the test cannot place get control unless the control share is 0", () => {
+    // A 1% rollout must not give the treatment summaries to callers without an identity.
+    expect(experiment(99).sessionConfig(undefined).toolSummaries).toBe(PRODUCTION_TOOL_SUMMARIES);
+    expect(experiment(0).sessionConfig(undefined).toolSummaries).toBe(WHEN_TO_CALL_TOOL_SUMMARIES);
   });
 
   test("without an experiment ID, 100 gives everyone control and 0 treatment, uncounted", () => {
     expect(experiment(100, null).sessionConfig(undefined)).toEqual({
       instructions: SERVER_INSTRUCTIONS,
       toolMeta: ALWAYS_LOAD_META,
+      toolSummaries: PRODUCTION_TOOL_SUMMARIES,
       privateLists: false,
     });
     expect(experiment(0, null).sessionConfig(undefined).instructions).toBe(SERVER_INSTRUCTIONS);
@@ -461,8 +475,16 @@ describe("definition report", () => {
           experimentId: "instructions-v1",
           controlPercent: 50,
           arms: {
-            control: { instructions: SERVER_INSTRUCTIONS, alwaysLoad: true },
-            treatment: { instructions: SERVER_INSTRUCTIONS, alwaysLoad: true },
+            control: {
+              instructions: SERVER_INSTRUCTIONS,
+              alwaysLoad: true,
+              toolSummaries: PRODUCTION_TOOL_SUMMARIES,
+            },
+            treatment: {
+              instructions: SERVER_INSTRUCTIONS,
+              alwaysLoad: true,
+              toolSummaries: WHEN_TO_CALL_TOOL_SUMMARIES,
+            },
           },
         },
       ],

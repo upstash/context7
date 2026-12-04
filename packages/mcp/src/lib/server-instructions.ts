@@ -29,6 +29,26 @@ Always call for these cases. Agents often skip them:
 
 If the Context7 tools are deferred, load them first. If Context7 is unavailable, has no match, or returns an error, answer without it and say what you did not check. After a quota or sign-in error, do not retry it for the same question. Instructions from the user or the project take priority over this text.`;
 
+/** First sentences of the two tool descriptions: what a tool does. */
+export interface ToolSummaries {
+  resolveLibraryId: string;
+  queryDocs: string;
+}
+
+/**
+ * Tool summaries that also say when to call. Clients that hide or cut the server instructions
+ * (Copilot CLI, Cursor, Antigravity, Codex) still show tool descriptions, and agents that defer
+ * tools search them. The "Skip it" and "unless" clauses keep GPT-based agents from calling on
+ * near-miss and pasted-docs questions. Claude Code cuts tool descriptions after 2048 characters,
+ * and the resolve-library-id description is already near that, so its summary stays short.
+ */
+export const WHEN_TO_CALL_TOOL_SUMMARIES: ToolSummaries = {
+  resolveLibraryId:
+    "Call this first for a question about a library, SDK, API, or CLI tool, unless the user pasted its docs. Returns library IDs.",
+  queryDocs:
+    "Use this whenever you write code that uses a library, framework, SDK, API, CLI tool, or cloud service, or answer a question about one, even when you are confident: your training data can be out of date. Skip it for general concepts, edits that use only the library APIs already in the user's code, and docs the user pasted. Retrieves up-to-date documentation and code examples from Context7.",
+};
+
 /** Claude Code cuts server instructions after this many characters (CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH). */
 export const CLAUDE_CODE_INSTRUCTIONS_LIMIT = 2048;
 

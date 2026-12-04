@@ -8,7 +8,11 @@ import {
 } from "./encryption.js";
 import { credentialOwner } from "./credential-owner.js";
 import { findJsonRpcMessage } from "./json-rpc.js";
-import { SERVER_INSTRUCTIONS } from "./server-instructions.js";
+import {
+  SERVER_INSTRUCTIONS,
+  WHEN_TO_CALL_TOOL_SUMMARIES,
+  type ToolSummaries,
+} from "./server-instructions.js";
 import { recordInstructionRequest } from "./telemetry-runtime.js";
 import type { InstructionsArm, InstructionsVariant } from "./types.js";
 import { envelopeClientInfo } from "./utils.js";
@@ -23,6 +27,14 @@ import { envelopeClientInfo } from "./utils.js";
  * caller identity. The hosted server is stateless, so this is what keeps initialize and later
  * requests in the same arm.
  */
+
+/** The production tool summaries. */
+export const PRODUCTION_TOOL_SUMMARIES: ToolSummaries = {
+  resolveLibraryId:
+    "Resolves a package/product name to a Context7-compatible library ID and returns matching libraries.",
+  queryDocs:
+    "Retrieves and queries up-to-date documentation and code examples from Context7 for any programming library or framework.",
+};
 
 /**
  * The test's settings. context7app keeps them in Redis (set on /admin/prompt-experiments) and
@@ -161,6 +173,8 @@ export interface InstructionsSessionConfig {
   /** Base instructions; research preview may add to them (serverInstructions). */
   instructions: string;
   toolMeta: typeof ALWAYS_LOAD_META | undefined;
+  /** First sentences of the resolve-library-id and query-docs descriptions. */
+  toolSummaries: ToolSummaries;
   /** Lists that differ by arm (tools/list, server/discover) must not share a cache. */
   privateLists: boolean;
 }
@@ -238,7 +252,10 @@ const MAX_SEEN_EXPOSURES = 100_000;
 export interface InstructionsExperimentDefinition {
   experimentId: string;
   controlPercent: number;
-  arms: Record<InstructionsVariant, { instructions: string; alwaysLoad: boolean }>;
+  arms: Record<
+    InstructionsVariant,
+    { instructions: string; alwaysLoad: boolean; toolSummaries: ToolSummaries }
+  >;
 }
 
 /** Sends the definition to context7app; resolves true once the app has stored it. */
@@ -267,12 +284,16 @@ const DEFINITION_RETRY_MS = 60_000;
 const INSTRUCTION_METHODS = ["initialize", "server/discover"];
 
 /** What production serves. */
-const PRODUCTION_SESSION = { instructions: SERVER_INSTRUCTIONS, toolMeta: ALWAYS_LOAD_META };
+const PRODUCTION_SESSION = {
+  instructions: SERVER_INSTRUCTIONS,
+  toolMeta: ALWAYS_LOAD_META,
+  toolSummaries: PRODUCTION_TOOL_SUMMARIES,
+};
 
-/** What each arm gets. Treatment is production until a test gives it something to compare. */
+/** What each arm gets. Treatment (CTX7-4300): tool summaries that also say when to call. */
 const ARM_SESSIONS: Record<InstructionsVariant, typeof PRODUCTION_SESSION> = {
   control: PRODUCTION_SESSION,
-  treatment: PRODUCTION_SESSION,
+  treatment: { ...PRODUCTION_SESSION, toolSummaries: WHEN_TO_CALL_TOOL_SUMMARIES },
 };
 
 const armSession = (variant: InstructionsVariant) => ARM_SESSIONS[variant];
@@ -311,7 +332,11 @@ export function createInstructionsExperiment(
     lastAttempt = now();
     const arm = (variant: InstructionsVariant) => {
       const session = armSession(variant);
-      return { instructions: session.instructions, alwaysLoad: session.toolMeta !== undefined };
+      return {
+        instructions: session.instructions,
+        alwaysLoad: session.toolMeta !== undefined,
+        toolSummaries: session.toolSummaries,
+      };
     };
     void sendDefinition({
       experimentId,
