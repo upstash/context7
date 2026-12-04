@@ -142,8 +142,8 @@ The first three take the parameters of the Grep, Glob and Read tools that coding
 
 | Field | Description |
 | --- | --- |
-| `libraryId` | A library built from a Git repository, such as `/colinhacks/zod`. `/websites/...` and `/llmstxt/...` libraries have no source. A library ID that was redirected is followed to the library it now points to |
-| `version` | A git tag, such as `v3.24.2`, optional. Without it, or with `latest`, the library's newest release, or the commit the docs were built from when the library has no such release. A tag that is not a docs version is indexed on first use |
+| `libraryId` | A library built from a Git repository, such as `/colinhacks/zod`, or any public GitHub repository, such as `/pydantic/pydantic-core`, even one with no Context7 library. A GitHub URL works too, for example `https://github.com/pydantic/pydantic-core`: a `/tree/<ref>` or `/blob/<ref>/<path>` URL keeps its ref as the version. `/websites/...` and `/llmstxt/...` libraries have no source. A library ID that was redirected is followed to the library it now points to. A repository with no Context7 library that is private or does not exist answers `404`. When two signed-in callers read such a repository, Context7 parses its documentation in the background; until then, `resolve-library-id` and `query-docs` do not find it |
+| `version` | A git tag, such as `v3.24.2`, optional. Without it, or with `latest`, the library's newest release, or the commit the docs were built from when the library has no such release. A repository with no Context7 library is read at its default branch head. A tag that is not a docs version is indexed on first use |
 
 | Tool | What it does | Fields |
 | --- | --- | --- |
