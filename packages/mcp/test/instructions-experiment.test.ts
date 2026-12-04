@@ -305,7 +305,7 @@ describe("sessionConfig", () => {
   });
 
   test("callers the test cannot place get control unless the control share is 0", () => {
-    // A 1% rollout must not give the new text to callers without an identity.
+    // A 1% rollout must not give the treatment summaries to callers without an identity.
     expect(experiment(99).sessionConfig(undefined).toolSummaries).toBe(PRODUCTION_TOOL_SUMMARIES);
     expect(experiment(0).sessionConfig(undefined).toolSummaries).toBe(WHEN_TO_CALL_TOOL_SUMMARIES);
   });

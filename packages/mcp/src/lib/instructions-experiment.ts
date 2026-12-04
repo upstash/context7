@@ -109,10 +109,10 @@ export async function fetchInstructionsExperimentConfig(
 
 /**
  * The hosted server's test, from `CONTEXT7_INSTRUCTIONS_EXPERIMENT=remote`. Without that
- * variable (stdio, self-hosted servers) there is no test and everyone gets the control text.
- * With it, the server reads the config from the app once. When the app has none, sends an
- * invalid one, or cannot be reached, everyone gets the production text, so a failure never
- * rolls the new text out. The arms need `MCP_CLIENT_IP_ASSERTION_KEY`: without it this throws,
+ * variable (stdio, self-hosted servers) there is no test and everyone gets the production
+ * session. With it, the server reads the config from the app once. When the app has none, sends
+ * an invalid one, or cannot be reached, everyone also gets the production session, so a failure
+ * never rolls out the treatment arm. The arms need `MCP_CLIENT_IP_ASSERTION_KEY`: without it this throws,
  * so the deploy fails instead.
  */
 export async function loadInstructionsExperiment(
@@ -281,7 +281,7 @@ const ARM_SESSIONS: Record<InstructionsVariant, typeof PRODUCTION_SESSION> = {
 const armSession = (variant: InstructionsVariant) => ARM_SESSIONS[variant];
 
 /**
- * The test for one process. Undefined config: no test, everyone gets the control text.
+ * The test for one process. Undefined config: no test, everyone gets the production session.
  */
 export function createInstructionsExperiment(
   config: InstructionsExperimentConfig | undefined,
@@ -298,7 +298,7 @@ export function createInstructionsExperiment(
   const controlPercent = config?.controlPercent ?? 100;
   // Callers without an arm get control, so a small treatment share never reaches callers the
   // test cannot place. Without an experiment ID nobody gets an arm, and a share of 0 is how the
-  // app gives everyone the treatment text.
+  // app gives everyone the treatment arm.
   const defaultVariant: InstructionsVariant = controlPercent === 0 ? "treatment" : "control";
   const hmac = options.hmac ?? assertionKeyHmac;
   const report = options.report ?? reportExposure;
