@@ -38,12 +38,13 @@ export interface ToolSummaries {
 /**
  * Tool summaries that also say when to call. Clients that hide or cut the server instructions
  * (Copilot CLI, Cursor, Antigravity, Codex) still show tool descriptions, and agents that defer
- * tools search them. The "Skip it" sentences keep GPT-based agents from calling on near-miss
- * and pasted-docs questions.
+ * tools search them. The "Skip it" and "unless" clauses keep GPT-based agents from calling on
+ * near-miss and pasted-docs questions. Claude Code cuts tool descriptions after 2048 characters,
+ * and the resolve-library-id description is already near that, so its summary stays short.
  */
 export const WHEN_TO_CALL_TOOL_SUMMARIES: ToolSummaries = {
   resolveLibraryId:
-    "Call this first when the user asks about a library, framework, SDK, API, CLI tool, or cloud service, or when you write code that uses one, so you answer from current docs instead of memory. Skip it when the user pasted the docs or the task needs no library API. Resolves the name to a Context7-compatible library ID and returns matching libraries.",
+    "Call this first for a question about a library, SDK, API, or CLI tool, unless the user pasted its docs. Returns library IDs.",
   queryDocs:
     "Use this whenever you write code that uses a library, framework, SDK, API, CLI tool, or cloud service, or answer a question about one, even when you are confident: your training data can be out of date. Skip it for general concepts, edits that use only the library APIs already in the user's code, and docs the user pasted. Retrieves up-to-date documentation and code examples from Context7.",
 };

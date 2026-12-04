@@ -234,7 +234,10 @@ export const reportExposure: ExposureReporter = ({ arm, clientName, clientIp }) 
 export interface InstructionsExperimentDefinition {
   experimentId: string;
   controlPercent: number;
-  arms: Record<InstructionsVariant, { instructions: string; alwaysLoad: boolean }>;
+  arms: Record<
+    InstructionsVariant,
+    { instructions: string; alwaysLoad: boolean; toolSummaries: ToolSummaries }
+  >;
 }
 
 /** Sends the definition to context7app; resolves true once the app has stored it. */
@@ -311,7 +314,11 @@ export function createInstructionsExperiment(
     lastAttempt = now();
     const arm = (variant: InstructionsVariant) => {
       const session = armSession(variant);
-      return { instructions: session.instructions, alwaysLoad: session.toolMeta !== undefined };
+      return {
+        instructions: session.instructions,
+        alwaysLoad: session.toolMeta !== undefined,
+        toolSummaries: session.toolSummaries,
+      };
     };
     void sendDefinition({
       experimentId,

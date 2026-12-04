@@ -391,8 +391,16 @@ describe("definition report", () => {
           experimentId: "instructions-v1",
           controlPercent: 50,
           arms: {
-            control: { instructions: SERVER_INSTRUCTIONS, alwaysLoad: true },
-            treatment: { instructions: SERVER_INSTRUCTIONS, alwaysLoad: true },
+            control: {
+              instructions: SERVER_INSTRUCTIONS,
+              alwaysLoad: true,
+              toolSummaries: PRODUCTION_TOOL_SUMMARIES,
+            },
+            treatment: {
+              instructions: SERVER_INSTRUCTIONS,
+              alwaysLoad: true,
+              toolSummaries: WHEN_TO_CALL_TOOL_SUMMARIES,
+            },
           },
         },
       ],
