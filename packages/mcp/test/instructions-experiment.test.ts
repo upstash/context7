@@ -27,6 +27,7 @@ import {
 } from "../src/lib/instructions-experiment.js";
 import {
   SERVER_INSTRUCTIONS,
+  TREATMENT_INSTRUCTIONS,
   WHEN_TO_CALL_TOOL_SUMMARIES,
 } from "../src/lib/server-instructions.js";
 import type { InstructionsArm } from "../src/lib/types.js";
@@ -289,9 +290,9 @@ describe("sessionConfig", () => {
     });
   });
 
-  test("treatment gets the production text and alwaysLoad, with tool summaries that say when to call", () => {
+  test("treatment gets the directive first line, alwaysLoad, and tool summaries that say when to call", () => {
     expect(experiment(50).sessionConfig(arm("treatment"))).toEqual({
-      instructions: SERVER_INSTRUCTIONS,
+      instructions: TREATMENT_INSTRUCTIONS,
       toolMeta: ALWAYS_LOAD_META,
       toolSummaries: WHEN_TO_CALL_TOOL_SUMMARIES,
       privateLists: true,
@@ -320,7 +321,7 @@ describe("sessionConfig", () => {
       toolSummaries: PRODUCTION_TOOL_SUMMARIES,
       privateLists: false,
     });
-    expect(experiment(0, null).sessionConfig(undefined).instructions).toBe(SERVER_INSTRUCTIONS);
+    expect(experiment(0, null).sessionConfig(undefined).instructions).toBe(TREATMENT_INSTRUCTIONS);
   });
 });
 
@@ -481,7 +482,7 @@ describe("definition report", () => {
               toolSummaries: PRODUCTION_TOOL_SUMMARIES,
             },
             treatment: {
-              instructions: SERVER_INSTRUCTIONS,
+              instructions: TREATMENT_INSTRUCTIONS,
               alwaysLoad: true,
               toolSummaries: WHEN_TO_CALL_TOOL_SUMMARIES,
             },

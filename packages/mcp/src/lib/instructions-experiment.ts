@@ -10,6 +10,7 @@ import { credentialOwner } from "./credential-owner.js";
 import { findJsonRpcMessage } from "./json-rpc.js";
 import {
   SERVER_INSTRUCTIONS,
+  TREATMENT_INSTRUCTIONS,
   WHEN_TO_CALL_TOOL_SUMMARIES,
   type ToolSummaries,
 } from "./server-instructions.js";
@@ -290,10 +291,17 @@ const PRODUCTION_SESSION = {
   toolSummaries: PRODUCTION_TOOL_SUMMARIES,
 };
 
-/** What each arm gets. Treatment (CTX7-4300): tool summaries that also say when to call. */
+/**
+ * What each arm gets. Treatment: tool summaries that also say when to call (CTX7-4300), and a
+ * first line that says when to call (CTX7-4333).
+ */
 const ARM_SESSIONS: Record<InstructionsVariant, typeof PRODUCTION_SESSION> = {
   control: PRODUCTION_SESSION,
-  treatment: { ...PRODUCTION_SESSION, toolSummaries: WHEN_TO_CALL_TOOL_SUMMARIES },
+  treatment: {
+    ...PRODUCTION_SESSION,
+    instructions: TREATMENT_INSTRUCTIONS,
+    toolSummaries: WHEN_TO_CALL_TOOL_SUMMARIES,
+  },
 };
 
 const armSession = (variant: InstructionsVariant) => ARM_SESSIONS[variant];
