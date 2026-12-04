@@ -3,10 +3,8 @@ import { ALWAYS_LOAD_META, CONTEXT7_API_BASE_URL } from "./constants.js";
 import {
   assertionKeyHmac,
   hasMcpAssertionKey,
-  createClientIpAssertion,
-  createInstructionsArmAssertion,
   createInstructionsDefinitionAssertion,
-  INSTRUCTIONS_ARM_HEADER,
+  createInstructionsExposureBatchAssertion,
 } from "./encryption.js";
 import { credentialOwner } from "./credential-owner.js";
 import { findJsonRpcMessage } from "./json-rpc.js";
@@ -179,47 +177,63 @@ export interface InstructionsExperiment {
   sessionConfig(arm: InstructionsArm | undefined): InstructionsSessionConfig;
   /**
    * For a request that asks for the instructions (initialize or server/discover): counts it
-   * and reports the exposure to context7app, which counts exposed units per arm and client.
+   * and queues the exposure for context7app, which counts exposed units per arm and client.
    */
   observeRequest(
-    request: { arm: InstructionsArm | undefined; clientIp?: string; fallbackClient?: string },
+    request: { arm: InstructionsArm | undefined; fallbackClient?: string },
     body: unknown
   ): void;
+  /** Sends the queued exposures now and waits for every batch in flight. Never throws. */
+  flushExposures(): Promise<void>;
 }
 
-/** Sends one exposure to context7app; never throws and never delays the MCP response. */
-export type ExposureReporter = (exposure: {
-  arm: InstructionsArm;
-  clientName: string | undefined;
-  clientIp: string | undefined;
-}) => void;
+/**
+ * One batch of exposures for context7app `POST /api/v2/mcp/instructions-exposures`: the units
+ * that got the instructions on the pod's UTC `date`, each (unit, client) once.
+ */
+export interface ExposureBatch {
+  experimentId: string;
+  controlPercent: number;
+  date: string;
+  exposures: { variant: InstructionsVariant; unit: string; client?: string }[];
+}
 
-const EXPOSURE_TIMEOUT_MS = 3_000;
+/** Sends one batch; resolves true once the app has counted it. Never rejects. */
+export type ExposureBatchReporter = (batch: ExposureBatch) => Promise<boolean>;
 
-/** Posts the exposure to /v2/mcp/instructions-exposure without the caller's credentials. */
-export const reportExposure: ExposureReporter = ({ arm, clientName, clientIp }) => {
-  const armAssertion = createInstructionsArmAssertion(arm);
-  if (!armAssertion) return;
-  const headers: Record<string, string> = {
-    "X-Context7-Source": "mcp-server",
-    [INSTRUCTIONS_ARM_HEADER]: armAssertion,
-  };
-  const ipAssertion = clientIp && createClientIpAssertion(clientIp);
-  if (ipAssertion) headers["mcp-client-ip-assertion"] = ipAssertion;
-  // The name comes from the caller: a header must be printable ASCII, or fetch rejects it.
-  const client = clientName
-    ?.replace(/[^\x20-\x7e]/g, "")
-    .trim()
-    .slice(0, 100);
-  if (client) headers["X-Context7-Client-IDE"] = client;
-  void fetch(`${CONTEXT7_API_BASE_URL}/v2/mcp/instructions-exposure`, {
-    method: "POST",
-    headers,
-    signal: AbortSignal.timeout(EXPOSURE_TIMEOUT_MS),
-  }).catch(() => {
-    // Exposure reporting is best effort; a missing exposure only lowers the counts.
-  });
+const REPORT_TIMEOUT_MS = 10_000;
+
+/** Posts the batch, sealed with tag `e1`, without any caller's credentials. */
+export const reportExposureBatch: ExposureBatchReporter = async (batch) => {
+  const assertion = createInstructionsExposureBatchAssertion(batch);
+  if (!assertion) return false;
+  try {
+    const response = await fetch(`${CONTEXT7_API_BASE_URL}/v2/mcp/instructions-exposures`, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain", "X-Context7-Source": "mcp-server" },
+      body: assertion,
+      signal: AbortSignal.timeout(REPORT_TIMEOUT_MS),
+    });
+    await response.body?.cancel();
+    return response.ok;
+  } catch {
+    return false;
+  }
 };
+
+/**
+ * How often a pod sends its exposures. The report counts units (HyperLogLogs and weekly sets),
+ * not requests, so a pod sends each (UTC day, unit, client) once and batches them: about one
+ * request a minute instead of one per initialize.
+ */
+const EXPOSURE_FLUSH_MS = 60_000;
+/** Exposures in one batch: about 100 bytes each, well under the route's 10,000 and 2.5 MB. */
+const MAX_BATCH_EXPOSURES = 5_000;
+/**
+ * The (unit, client) pairs a pod remembers for the day, about 100 bytes each. Past it the pod
+ * forgets them and sends repeats, which the app's sets absorb.
+ */
+const MAX_SEEN_EXPOSURES = 100_000;
 
 /** What each arm gets, for the admin page in context7app. */
 export interface InstructionsExperimentDefinition {
@@ -240,7 +254,7 @@ export const reportDefinition: DefinitionReporter = async (definition) => {
       method: "POST",
       headers: { "Content-Type": "text/plain", "X-Context7-Source": "mcp-server" },
       body: assertion,
-      signal: AbortSignal.timeout(EXPOSURE_TIMEOUT_MS),
+      signal: AbortSignal.timeout(REPORT_TIMEOUT_MS),
     });
     return response.ok;
   } catch {
@@ -264,7 +278,7 @@ const armSession = (variant: InstructionsVariant | undefined) =>
 export function createInstructionsExperiment(
   config: InstructionsExperimentConfig | undefined,
   options: {
-    report?: ExposureReporter;
+    reportBatch?: ExposureBatchReporter;
     reportDefinition?: DefinitionReporter;
     now?: () => number;
     hmac?: (message: string) => Buffer | null;
@@ -279,7 +293,7 @@ export function createInstructionsExperiment(
   // app gives everyone the treatment text.
   const defaultVariant: InstructionsVariant = controlPercent === 0 ? "treatment" : "control";
   const hmac = options.hmac ?? assertionKeyHmac;
-  const report = options.report ?? reportExposure;
+  const reportBatch = options.reportBatch ?? reportExposureBatch;
   const sendDefinition = options.reportDefinition ?? reportDefinition;
   const now = options.now ?? Date.now;
   // The definition goes once per process, with the first exposure; a failure retries later.
@@ -303,6 +317,55 @@ export function createInstructionsExperiment(
       .then((stored) => {
         definition = stored ? "sent" : "unsent";
       });
+  };
+  // Exposures: each (unit, client) once per UTC day, sent in batches.
+  let day = "";
+  const seen = new Set<string>();
+  let pending = new Map<string, ExposureBatch["exposures"][number]>();
+  let pendingDay = "";
+  let sending = Promise.resolve();
+  let timer: ReturnType<typeof setInterval> | undefined;
+  function flushExposures(): Promise<void> {
+    if (experimentId && pending.size > 0) {
+      const sent = pending;
+      const sentDay = pendingDay;
+      pending = new Map();
+      const batch: ExposureBatch = {
+        experimentId,
+        controlPercent,
+        date: sentDay,
+        exposures: [...sent.values()],
+      };
+      const send = reportBatch(batch)
+        .catch(() => false)
+        .then((counted) => {
+          // A lost batch is not retried: its units are sent again at their next initialize.
+          if (!counted && sentDay === day) for (const key of sent.keys()) seen.delete(key);
+        });
+      // Sent next to a batch still in flight, so a shutdown flush is never queued behind it.
+      sending = Promise.all([sending, send]).then(() => undefined);
+    }
+    return sending;
+  }
+  const queueExposure = (arm: InstructionsArm, clientName: string | undefined) => {
+    const today = new Date(now()).toISOString().slice(0, 10);
+    if (today !== day) {
+      void flushExposures();
+      seen.clear();
+      day = today;
+    }
+    const client = clientName?.trim().slice(0, 100) || undefined;
+    const key = `${arm.variant}:${arm.unit}:${client ?? ""}`;
+    if (seen.has(key)) return;
+    if (seen.size >= MAX_SEEN_EXPOSURES) seen.clear();
+    seen.add(key);
+    pendingDay = day;
+    pending.set(key, { variant: arm.variant, unit: arm.unit, ...(client ? { client } : {}) });
+    if (pending.size >= MAX_BATCH_EXPOSURES) void flushExposures();
+    if (!timer) {
+      timer = setInterval(() => void flushExposures(), EXPOSURE_FLUSH_MS);
+      timer.unref?.();
+    }
   };
   return {
     assign(identity) {
@@ -328,7 +391,7 @@ export function createInstructionsExperiment(
         privateLists: experimentId !== null || options.privateLists === true,
       };
     },
-    observeRequest({ arm, clientIp, fallbackClient }, body) {
+    observeRequest({ arm, fallbackClient }, body) {
       if (!arm) return;
       const message = findJsonRpcMessage(body, INSTRUCTION_METHODS);
       if (!message) return;
@@ -339,7 +402,8 @@ export function createInstructionsExperiment(
         fallbackClient;
       recordInstructionRequest(arm.variant, clientName);
       ensureDefinition();
-      report({ arm, clientName, clientIp });
+      queueExposure(arm, clientName);
     },
+    flushExposures,
   };
 }
