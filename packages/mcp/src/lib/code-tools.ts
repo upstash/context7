@@ -5,6 +5,7 @@ import { clientDeclaresTasks, createCodeTask, registerCodeTaskHandlers } from ".
 import { maybeElicitAuthSignIn } from "./auth/auth-prompt.js";
 import { recordToolCallTelemetry } from "./auth-lifecycle-telemetry.js";
 import { aliasArgs, QUERY_DOCS_ALIASES, type AliasMap } from "./tool-args.js";
+import { safeDecode } from "./skill-uri.js";
 import {
   FIND_SYMBOL_TOOL,
   GLOB_CODE_TOOL,
@@ -110,14 +111,6 @@ export function repoTarget(
   if (context7) return { libraryId: context7[1], version };
   if (/^[\w.-]+\/[\w.-]+$/.test(input)) return { libraryId: `/${input}`, version };
   return { libraryId: input, version };
-}
-
-function safeDecode(text: string): string {
-  try {
-    return decodeURIComponent(text);
-  } catch {
-    return text;
-  }
 }
 
 /**
