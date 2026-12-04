@@ -1262,7 +1262,7 @@ describe("experimental tools", () => {
       const discover = client.getDiscoverResult() as { cacheScope?: string; instructions?: string };
       expect(discover.cacheScope).toBe("private");
       expect(discover.instructions).toContain("submit-docs-feedback");
-      expect(discover.instructions).toContain("read the library's source with 'grep-code'");
+      expect(discover.instructions).toContain("read the repository's source with 'grep-code'");
     } finally {
       await client.close();
     }
@@ -2635,30 +2635,30 @@ describe("code tools", () => {
         "-w",
         "glob",
         "head_limit",
-        "libraryId",
         "multiline",
         "offset",
         "output_mode",
         "path",
         "pattern",
+        "repo",
         "type",
         "version",
       ]);
       expect(fields("glob-code")).toEqual([
         "head_limit",
-        "libraryId",
         "offset",
         "path",
         "pattern",
+        "repo",
         "version",
       ]);
-      expect(fields("read-code")).toEqual(["file_path", "libraryId", "limit", "offset", "version"]);
+      expect(fields("read-code")).toEqual(["file_path", "limit", "offset", "repo", "version"]);
       expect(fields("find-symbol")).toEqual([
         "head_limit",
-        "libraryId",
         "offset",
         "operation",
         "path",
+        "repo",
         "symbol",
         "version",
       ]);
