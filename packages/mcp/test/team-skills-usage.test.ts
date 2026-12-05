@@ -32,9 +32,9 @@ const GUIDE = await skillEntry("team-guide", {
   "SKILL.md": GUIDE_MD,
   "references/notes.md": NOTES_MD,
 });
-const NOTES = (GUIDE.resources as { uri: string; digest: string }[]).find((file) =>
-  file.uri.endsWith("/notes.md")
-)!;
+const GUIDE_FILES = GUIDE.resources as { uri: string; digest: string }[];
+const SKILL_MD = GUIDE_FILES.find((file) => file.uri === GUIDE.uri)!;
+const NOTES = GUIDE_FILES.find((file) => file.uri.endsWith("/notes.md"))!;
 
 /** Opens the assertion the way the app does (`openMcpAssertion("s1", …)`). */
 function openAssertion(assertion: string): string | null {
@@ -62,7 +62,10 @@ function fakeApp() {
     reports: [] as Report[],
     usageStatus: 204,
     usageDelayMs: 0,
-    files: new Map<string, string>([[NOTES.digest, NOTES_MD]]),
+    files: new Map<string, string>([
+      [SKILL_MD.digest, GUIDE_MD],
+      [NOTES.digest, NOTES_MD],
+    ]),
   };
   const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(String(url));
@@ -143,16 +146,18 @@ describe("team skills usage", () => {
     await alice.list({}, CTX);
     await alice.list({}, CTX);
     await bob.list({}, CTX);
-    await alice.get(GUIDE.uri, CTX);
+    // Loading the skill is reading its SKILL.md.
+    await alice.read(GUIDE.uri, CTX);
     await alice.read(NOTES.uri, CTX);
     await bob.read(NOTES.uri, CTX);
     await skillSource(member(TEAM_B)).list({}, CTX);
-    // Not counted: no teamspace, the built-in skill, a miss, a directory read.
+    // Not counted: no teamspace, the built-in skill, a miss, a directory read, a skills/get.
     await skillSource(undefined).list({}, CTX);
     await alice.get("skill://context7-mcp/SKILL.md", CTX);
     await alice.read("skill://context7-mcp/SKILL.md", CTX);
     await alice.get("skill://missing/SKILL.md", CTX);
     await alice.readDirectory!("skill://team-guide", {}, CTX);
+    await alice.get(GUIDE.uri, CTX);
 
     await flushTeamSkillsUsage();
     expect(state.reports).toHaveLength(1);

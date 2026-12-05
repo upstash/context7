@@ -225,9 +225,9 @@ export function skillSource(member: TeamMember | undefined): SkillSource {
       // The SDK checks the entry against the URI as sent, so only its exact canonical form matches.
       if (key === undefined || key !== uri) return undefined;
       if (key === CONTEXT7_MCP.uri) return CONTEXT7_MCP;
-      const entry = team()?.entries.get(key);
-      if (entry) use({ kind: "get", skill: entry.frontmatter.name });
-      return entry;
+      // Not counted: an entry is not the skill's instructions, and hosts take entries from
+      // skills/list. A skill is loaded when its SKILL.md is read (read below).
+      return team()?.entries.get(key);
     },
     async read(uri) {
       const key = canonicalSkillUri(uri, { dropFragment: true });
@@ -237,8 +237,9 @@ export function skillSource(member: TeamMember | undefined): SkillSource {
       const file = current?.files.get(key);
       if (!current || !file) return undefined;
       const result = readResult(key, await teamFile(current.teamspaceId, key, file));
-      // A skill's files are under skill://<name>/, so the URI's host is the skill's name.
-      use({ kind: "read", skill: new URL(key).host });
+      // A skill's files are under skill://<name>/, so the URI's host is the skill's name. Reading
+      // its SKILL.md (the key of its entry) is how a host loads the skill.
+      use({ kind: current.entries.has(key) ? "get" : "read", skill: new URL(key).host });
       return result;
     },
     async readDirectory(uri) {

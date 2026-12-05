@@ -1583,6 +1583,7 @@ describe("team skills", () => {
       for (const apiKey of ["ctx7sk-team-4", "ctx7sk-team-5"]) {
         await withSkills(httpTransport(url, apiKey), async (skills) => {
           const { skills: entries } = await skills.list();
+          await skills.read(entries[1]);
           await skills.read(entries[1], "references/notes.md");
         });
       }
@@ -1605,10 +1606,12 @@ describe("team skills", () => {
     expect(calls).toEqual(
       expect.arrayContaining([
         { teamspace: "team_a", skill: undefined, kind: "list", count: 2, callers: 2 },
+        // Reading SKILL.md is the skill's load; other files are reads.
+        { teamspace: "team_a", skill: "team-guide", kind: "get", count: 2, callers: 2 },
         { teamspace: "team_a", skill: "team-guide", kind: "read", count: 2, callers: 2 },
       ])
     );
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
   });
 
   test("serves only context7-mcp outside a teamspace, publicly cached only for anonymous callers", async () => {
