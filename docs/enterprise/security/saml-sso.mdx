@@ -181,7 +181,7 @@ Users who have signed in appear on the **Members** page in Workspace Settings, w
   <img src="/images/enterprise/saml-sso/05-users-tab.png" alt="Members page listing SAML-provisioned users next to the password admin" />
 </Frame>
 
-Roles follow group membership in your IdP and update at each sign-in. To remove someone's access, remove them from the mapped groups or disable them in your IdP. You can also choose **Disable sign-in** in their row menu on the **Members** page. SSO members can be disabled, but not removed. If your IdP supports single logout, signing them out there also ends their Context7 sessions right away.
+Roles follow group membership in your IdP and update at each sign-in. Removing someone from the mapped groups, or disabling them in your IdP, stops their next sign-in. It does not end access they already have: browser sessions stay valid for up to 7 days, and MCP client authorizations and personal API keys keep working. To end all of it at once, also choose **Disable sign-in** in their row menu on the **Members** page. SSO members can be disabled, but not removed. If your IdP supports single logout, signing them out there also ends their Context7 browser sessions right away.
 
 ## Troubleshooting
 
