@@ -10,9 +10,17 @@ import { createDecipheriv, createHash, createHmac } from "node:crypto";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { createInstructionsExperiment } from "../src/lib/instructions-experiment.js";
+import {
+  createInstructionsExperiment,
+  PRODUCTION_TOOL_SUMMARIES,
+} from "../src/lib/instructions-experiment.js";
 import type { InstructionsVariant } from "../src/lib/types.js";
-import { SERVER_INSTRUCTIONS, serverInstructions } from "../src/lib/server-instructions.js";
+import {
+  CLAUDE_CODE_INSTRUCTIONS_LIMIT,
+  SERVER_INSTRUCTIONS,
+  serverInstructions,
+  WHEN_TO_CALL_TOOL_SUMMARIES,
+} from "../src/lib/server-instructions.js";
 import { QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL } from "../src/lib/tool-names.js";
 
 // End-to-end tests: the real built binary (dist/index.js) is exercised over
@@ -1048,6 +1056,26 @@ describe("experimental tools", () => {
       }
     });
 
+    test.each(["control", "treatment"] as const)(
+      "keeps every %s tool description within Claude Code's limit, with code tools on and off",
+      async (arm) => {
+        for (const query of ["", "?experimental=1"]) {
+          const transport = new StreamableHTTPClientTransport(new URL(`${abUrl}${query}`), {
+            requestInit: { headers: { Authorization: `Bearer ${keyFor(arm)}` } },
+          });
+          const tools = await withTransport(
+            transport,
+            async (client) => (await client.listTools()).tools
+          );
+          for (const tool of tools) {
+            expect(tool.description?.length ?? 0, `${tool.name}${query}`).toBeLessThanOrEqual(
+              CLAUDE_CODE_INSTRUCTIONS_LIMIT
+            );
+          }
+        }
+      }
+    );
+
     test("counts instruction requests per arm and client, and tool calls per arm", async () => {
       const lines = (await (await fetch(abMetricsUrl)).text()).split("\n");
       const count = (metric: string, labels: string[]) =>
@@ -1160,8 +1188,13 @@ describe("experimental tools", () => {
       expect(definition.arms.control).toEqual({
         instructions: SERVER_INSTRUCTIONS,
         alwaysLoad: true,
+        toolSummaries: PRODUCTION_TOOL_SUMMARIES,
       });
-      expect(definition.arms.treatment.alwaysLoad).toBe(true);
+      expect(definition.arms.treatment).toEqual({
+        instructions: SERVER_INSTRUCTIONS,
+        alwaysLoad: true,
+        toolSummaries: WHEN_TO_CALL_TOOL_SUMMARIES,
+      });
     });
   });
 
