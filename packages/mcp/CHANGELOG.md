@@ -1,5 +1,12 @@
 # @upstash/context7-mcp
 
+## 4.9.5
+
+### Patch Changes
+
+- 67e9334: The hosted HTTP server counts a team skill as loaded (`load`) when an agent reads its `SKILL.md`, which is how hosts load a listed skill. Reads of the skill's other files are still file reads (`read`), and `skills/get` calls are still counted as `get`.
+- 12a2f20: The treatment arm of the hosted instructions A/B test also gets new first sentences in the `resolve-library-id` and `query-docs` descriptions. They say when to call the tool and when to skip it, so clients that hide the server instructions (Copilot CLI, Cursor, Antigravity) still see when to call. The control arm, stdio and self-hosted servers keep the current descriptions.
+
 ## 4.9.4
 
 ### Patch Changes
