@@ -151,22 +151,23 @@ describe("team skills usage", () => {
     await alice.read(NOTES.uri, CTX);
     await bob.read(NOTES.uri, CTX);
     await skillSource(member(TEAM_B)).list({}, CTX);
-    // Not counted: no teamspace, the built-in skill, a miss, a directory read, a skills/get.
+    await alice.get(GUIDE.uri, CTX);
+    // Not counted: no teamspace, the built-in skill, a miss, a directory read.
     await skillSource(undefined).list({}, CTX);
     await alice.get("skill://context7-mcp/SKILL.md", CTX);
     await alice.read("skill://context7-mcp/SKILL.md", CTX);
     await alice.get("skill://missing/SKILL.md", CTX);
     await alice.readDirectory!("skill://team-guide", {}, CTX);
-    await alice.get(GUIDE.uri, CTX);
 
     await flushTeamSkillsUsage();
     expect(state.reports).toHaveLength(1);
     expect(state.reports[0].dropped).toBe(0);
     expect(sorted(state.reports[0])).toEqual([
       { teamspace: TEAM_A, kind: "list", count: 3, callers: [ALICE, BOB] },
-      { teamspace: TEAM_A, skill: "team-guide", kind: "get", count: 1, callers: [ALICE] },
+      { teamspace: TEAM_A, skill: "team-guide", kind: "load", count: 1, callers: [ALICE] },
       { teamspace: TEAM_A, skill: "team-guide", kind: "read", count: 2, callers: [ALICE, BOB] },
       { teamspace: TEAM_B, kind: "list", count: 1, callers: [ALICE] },
+      { teamspace: TEAM_A, skill: "team-guide", kind: "get", count: 1, callers: [ALICE] },
     ]);
 
     // Nothing new: nothing is posted.

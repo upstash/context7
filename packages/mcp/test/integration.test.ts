@@ -1607,7 +1607,7 @@ describe("team skills", () => {
       expect.arrayContaining([
         { teamspace: "team_a", skill: undefined, kind: "list", count: 2, callers: 2 },
         // Reading SKILL.md is the skill's load; other files are reads.
-        { teamspace: "team_a", skill: "team-guide", kind: "get", count: 2, callers: 2 },
+        { teamspace: "team_a", skill: "team-guide", kind: "load", count: 2, callers: 2 },
         { teamspace: "team_a", skill: "team-guide", kind: "read", count: 2, callers: 2 },
       ])
     );
