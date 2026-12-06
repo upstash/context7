@@ -1847,6 +1847,9 @@ describe.each([
 
     // The z.preprocess wrapper must not break JSON Schema derivation.
     const resolve = tools.find((t) => t.name === "resolve-library-id")!;
+    expect(resolve.description).toContain("/org/project/version");
+    expect(resolve.description).toContain("Do not call this tool more than 3 times");
+    expect(resolve.description?.length ?? Infinity).toBeLessThan(1000);
     expect(Object.keys(resolve.inputSchema.properties ?? {}).sort()).toEqual([
       "libraryName",
       "query",
