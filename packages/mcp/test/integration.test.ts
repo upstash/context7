@@ -19,6 +19,7 @@ import {
   CLAUDE_CODE_INSTRUCTIONS_LIMIT,
   SERVER_INSTRUCTIONS,
   serverInstructions,
+  TREATMENT_INSTRUCTIONS,
   WHEN_TO_CALL_TOOL_SUMMARIES,
 } from "../src/lib/server-instructions.js";
 import { QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL } from "../src/lib/tool-names.js";
@@ -1191,7 +1192,7 @@ describe("experimental tools", () => {
         toolSummaries: PRODUCTION_TOOL_SUMMARIES,
       });
       expect(definition.arms.treatment).toEqual({
-        instructions: SERVER_INSTRUCTIONS,
+        instructions: TREATMENT_INSTRUCTIONS,
         alwaysLoad: true,
         toolSummaries: WHEN_TO_CALL_TOOL_SUMMARIES,
       });
