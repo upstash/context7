@@ -3,8 +3,9 @@ import { SearchLibraryCommand } from "./index";
 import { Context7Error } from "@error";
 import { requesterWith } from "@utils/test-utils";
 import type { Requester } from "@http";
+import type { ApiSearchResponse } from "./types";
 
-const apiResult = {
+const apiResult: ApiSearchResponse = {
   results: [
     {
       id: "/facebook/react",
@@ -44,6 +45,18 @@ describe("SearchLibraryCommand", () => {
 
     expect(result).toContain("Context7-compatible library ID: /facebook/react");
     expect(result).toContain("Source Reputation: High");
+  });
+
+  test("labels a missing trust score as Unknown", async () => {
+    const unscored = { ...apiResult.results[0] };
+    delete unscored.trustScore;
+    const command = new SearchLibraryCommand("I need to build a UI", "react", {
+      type: "txt",
+    });
+
+    const result = await command.exec(requesterWith({ results: [unscored] }));
+
+    expect(result).toContain("Source Reputation: Unknown");
   });
 
   test("throws a Context7 error when the response has no result", async () => {
