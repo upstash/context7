@@ -1,5 +1,11 @@
 # @upstash/context7-mcp
 
+## 4.9.6
+
+### Patch Changes
+
+- 25091db: The instructions A/B test's treatment arm now starts with a first line that says when to call Context7 and when to skip it, which Codex shows for deferred tools.
+
 ## 4.9.5
 
 ### Patch Changes
