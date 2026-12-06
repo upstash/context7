@@ -85,22 +85,18 @@ docs7 deploy
 
 The login command shows a one-time code and an approval link. Press Enter to open the browser, then approve access with your Context7 account.
 
-`docs7 deploy` publishes to production without a GitHub repository. It shows the site overview link and prints the public URL when the build is ready.
+`docs7 deploy` publishes to production without a GitHub repository. It prints the public URL when the build is ready.
 
 Run `docs7 deploy` again after you edit your docs to update the same site. Keep `.docs7/project.json`, which stores the site link. See the [CLI reference](/docs7/cli) for login options, previews, and upload exclusions.
+
+A CLI site has no library. Move it onto a library with [Connect GitHub](/docs7/cli#connect-github-later) before the [deadline](/library-owners#docs7-and-ask-moved-here).
 
 ### With GitHub
 
 1. Push the project to GitHub.
-2. Open the **Docs7** tab in your Context7 teamspace.
-3. Choose **Add new repository** in the site menu. The page opens on **Coding agent**; choose **Form**.
-4. Choose the repository and production branch.
-5. Set the folder that contains `docs.json`.
-6. Click **Add**.
-
-<Frame>
-<img src="/images/docs7/publish-a-site.png" alt="Publish a site in Docs7"></img>
-</Frame>
+2. Open [Library Owners](https://context7.com/owners) and select the repository's library. If your teamspace has not claimed it yet, select **Claim library** first. See [Claim Your Library](/howto/claiming-libraries).
+3. Select the **Docs7** tab. Docs7 shows the repository, the production branch, and the folder where it found `docs.json`.
+4. Select **Create site**. To choose another branch or folder, select **Host on Docs7** at the top of the library's **Overview** instead.
 
 Every push to the production branch creates a new deployment. Pull requests get a preview site.
 

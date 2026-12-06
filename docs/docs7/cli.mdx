@@ -71,15 +71,15 @@ Or pass the folder:
 docs7 deploy ./docs
 ```
 
-No GitHub repository is required. The CLI uploads your local files, shows the site overview and deployment links, and waits for the build. It prints the public URL when the site is ready.
+No GitHub repository is required. The CLI uploads your local files and waits for the build. It prints the public URL when the site is ready.
 
 The first deployment creates a site using the required `name` in `docs.json` or `mint.json`. The name must be nonempty. Docs7 assigns an available `*.docs7.io` address from the name.
 
 The CLI saves the site ID in `.docs7/project.json` inside the documentation folder. Keep this file. Later runs update that same site, even if the assigned address differs from the name. They do not create another site or use another site slot.
 
 <Note>
-  Free teamspaces can have three sites. Updating an existing site does not count
-  as adding a site.
+  A teamspace can have three Docs7 sites, GitHub and CLI sites together. Updating
+  an existing site does not count as adding a site.
 </Note>
 
 ### Deploy options
@@ -114,14 +114,10 @@ The upload does not use `.gitignore` rules. This lets you deploy generated docs 
 
 ### Connect GitHub later
 
-Open the overview link from the CLI and select **Connect GitHub**. The site keeps its address and deployment history.
+A CLI site has no repository, so it has no library in [Library Owners](/library-owners). The links that the CLI prints open [Sites without a library](https://context7.com/owners/unlinked), where the site's row has **Connect GitHub**. Select it and choose the repository. The site keeps its address and deployment history. Then claim the repository's library, and the site moves to the library's **Docs7** tab.
 
 After connection, GitHub becomes the source. Push to the connected production branch to update the site. The CLI will no longer deploy to it. See [Builds](/docs7/builds) for automatic deployments and pull request previews.
 
-Until you connect GitHub, use `docs7 deploy` for updates. Automatic GitHub deployments, pull request previews, and Docs7 agents are not available.
+Until you connect GitHub, use `docs7 deploy` for updates. Automatic GitHub deployments, pull request previews, and the [Context7 Agent](/docs7/agent) are not available.
 
-### Downgrade to Free
-
-When you downgrade from Pro to Free, you can keep up to three sites, including your CLI sites. Each CLI site that you keep keeps its address, deployment history, and saved link in `.docs7/project.json`. Continue to update it with `docs7 deploy`.
-
-The current published build stays online. Free-plan branding applies on the next deployment. Sites you do not select are removed.
+Move the site onto a library before the [deadline](/library-owners#docs7-and-ask-moved-here): connect GitHub, then claim the repository's library.
