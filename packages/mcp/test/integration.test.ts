@@ -136,7 +136,18 @@ function getFreePort(): Promise<number> {
 const definitionBodies: string[] = [];
 /** Sealed bodies of the exposure batches the stub accepted. */
 const exposureBatchBodies: string[] = [];
-const stubExperimentConfig = { experimentId: "it-test", controlPercent: 50 };
+// The treatment text comes from the config, as on the hosted server.
+const stubExperimentConfig = {
+  experimentId: "it-test",
+  controlPercent: 50,
+  treatment: {
+    instructions: "Remote treatment first line.\n\nRemote treatment rules.",
+    toolSummaries: {
+      resolveLibraryId: "Remote resolve summary.",
+      queryDocs: "Remote query-docs summary.",
+    },
+  },
+};
 
 function startStubApi(): Promise<string> {
   stubServer = http.createServer((req, res) => {
@@ -959,10 +970,18 @@ describe("experimental tools", () => {
         await client.connect(keyTransport(apiKey));
         try {
           expect(client.getInstructions()).toBe(instructionsFor(arm));
+          expect(client.getInstructions()?.startsWith("Remote treatment")).toBe(
+            arm === "treatment"
+          );
           const { tools } = await client.listTools();
-          for (const name of ["resolve-library-id", "query-docs"]) {
+          const { toolSummaries } = experiment.sessionConfig(experiment.assign({ apiKey }));
+          for (const [name, summary] of [
+            ["resolve-library-id", toolSummaries.resolveLibraryId],
+            ["query-docs", toolSummaries.queryDocs],
+          ] as const) {
             const tool = tools.find((t) => t.name === name);
             expect(tool?._meta?.["anthropic/alwaysLoad"]).toBe(true);
+            expect(tool?.description?.startsWith(`${summary}\n\n`)).toBe(true);
           }
           requests.length = 0;
           await client.callTool({
@@ -1182,13 +1201,15 @@ describe("experimental tools", () => {
       expect(definitionBodies).toHaveLength(1);
       const definition = JSON.parse(decryptClientIpAssertion(definitionBodies[0]!));
       expect(definitionBodies[0]!.startsWith("p1:")).toBe(true);
-      for (const arm of ["control", "treatment"] as const) {
-        expect(definition.arms[arm]).toEqual({
-          instructions: SERVER_INSTRUCTIONS,
-          alwaysLoad: true,
-          toolSummaries: TOOL_SUMMARIES,
-        });
-      }
+      expect(definition.arms.control).toEqual({
+        instructions: SERVER_INSTRUCTIONS,
+        alwaysLoad: true,
+        toolSummaries: TOOL_SUMMARIES,
+      });
+      expect(definition.arms.treatment).toEqual({
+        ...stubExperimentConfig.treatment,
+        alwaysLoad: true,
+      });
     });
   });
 

@@ -24,7 +24,11 @@ import {
   reportExposureBatch,
   type ExposureBatch,
 } from "../src/lib/instructions-experiment.js";
-import { SERVER_INSTRUCTIONS, TOOL_SUMMARIES } from "../src/lib/server-instructions.js";
+import {
+  CODEX_FIRST_LINE_LIMIT,
+  SERVER_INSTRUCTIONS,
+  TOOL_SUMMARIES,
+} from "../src/lib/server-instructions.js";
 import type { InstructionsArm } from "../src/lib/types.js";
 
 const reportBatch = vi.fn(async (_batch: ExposureBatch) => true);
@@ -83,6 +87,97 @@ describe("parseInstructionsExperimentConfig", () => {
   });
 });
 
+describe("treatment text in the config", () => {
+  const instructions = "Call Context7 first.\n\nThe rest of the rules.";
+  const toolSummaries = { resolveLibraryId: "Resolve first.", queryDocs: "Query the docs." };
+  const parse = (treatment: unknown) =>
+    parseInstructionsExperimentConfig({
+      experimentId: "instructions-v1",
+      controlPercent: 50,
+      treatment,
+    });
+
+  test("reads the instructions, the tool summaries, or both", () => {
+    expect(parse({ instructions })).toEqual({
+      experimentId: "instructions-v1",
+      controlPercent: 50,
+      treatment: { instructions },
+    });
+    expect(parse({ toolSummaries })?.treatment).toEqual({ toolSummaries });
+    expect(parse({ instructions, toolSummaries })?.treatment).toEqual({
+      instructions,
+      toolSummaries,
+    });
+  });
+
+  test("keeps the production text when the treatment has no parts", () => {
+    for (const treatment of [null, {}, { instructions: null }]) {
+      expect(parse(treatment)).toEqual({ experimentId: "instructions-v1", controlPercent: 50 });
+    }
+  });
+
+  test("refuses the whole config when the text breaks a client limit", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const treatment of [
+      "text",
+      { instructions: "  " },
+      { instructions: "x".repeat(CODEX_FIRST_LINE_LIMIT + 1) },
+      { instructions: "\nCall Context7 first." },
+      { instructions: `First line.\n\n${"x".repeat(2_000)}` },
+      { toolSummaries: { resolveLibraryId: "Resolve first." } },
+      { toolSummaries: { ...toolSummaries, resolveLibraryId: "x".repeat(300) } },
+      { toolSummaries: { ...toolSummaries, queryDocs: "x".repeat(2_000) } },
+    ]) {
+      expect(parse(treatment)).toBeUndefined();
+    }
+    expect(errors).toHaveBeenCalledTimes(8);
+    errors.mockRestore();
+  });
+
+  test("gives the treatment arm the config's text and control the production text", () => {
+    const remote = createInstructionsExperiment(
+      { experimentId: "instructions-v1", controlPercent: 50, treatment: { instructions } },
+      { reportBatch, reportDefinition, now: () => clock }
+    );
+    const arm = (variant: "control" | "treatment") => ({
+      experimentId: "instructions-v1",
+      variant,
+      unit: "u",
+      controlPercent: 50,
+      signedIn: true,
+    });
+    expect(remote.sessionConfig(arm("treatment"))).toMatchObject({
+      instructions,
+      toolSummaries: TOOL_SUMMARIES,
+    });
+    expect(remote.sessionConfig(arm("control"))).toMatchObject({
+      instructions: SERVER_INSTRUCTIONS,
+      toolSummaries: TOOL_SUMMARIES,
+    });
+    // Callers without an arm get control while control has a share.
+    expect(remote.sessionConfig(undefined).instructions).toBe(SERVER_INSTRUCTIONS);
+  });
+
+  test("gives everyone the config's text at a control share of 0 without an experiment ID", () => {
+    const everyone = createInstructionsExperiment({
+      experimentId: null,
+      controlPercent: 0,
+      treatment: { toolSummaries },
+    });
+    expect(everyone.sessionConfig(undefined)).toMatchObject({
+      instructions: SERVER_INSTRUCTIONS,
+      toolSummaries,
+    });
+    // The config's text can change on a restart, so the lists are not cached for an hour.
+    expect(everyone.sessionConfig(undefined).privateLists).toBe(true);
+    expect(
+      createInstructionsExperiment({ experimentId: null, controlPercent: 0 }).sessionConfig(
+        undefined
+      ).privateLists
+    ).toBe(false);
+  });
+});
+
 describe("fetchInstructionsExperimentConfig", () => {
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -106,6 +201,8 @@ describe("fetchInstructionsExperimentConfig", () => {
     expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toMatch(
       /\/v2\/mcp\/instructions-experiment$/
     );
+    // The config's text becomes the server instructions, so a redirect elsewhere is refused.
+    expect((fetchMock.mock.calls[0] as unknown[])[1]).toMatchObject({ redirect: "error" });
   });
 
   test("retries a failed request, but not a 404 (no experiment configured)", async () => {
