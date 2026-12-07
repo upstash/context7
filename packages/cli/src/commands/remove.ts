@@ -205,6 +205,20 @@ async function entryExists(path: string): Promise<boolean> {
   }
 }
 
+/** True when the MCP config at `mcpPath` has a Context7 entry. Throws when it cannot be parsed. */
+async function hasContext7Entry(agentName: SetupAgent, mcpPath: string): Promise<boolean> {
+  if (mcpPath.endsWith(".toml")) {
+    return readTomlServerExists(mcpPath, "context7");
+  }
+
+  const existing = await readJsonConfig(mcpPath);
+  if (agentName === "opencode") return hasOpenCodeServer(existing);
+  const section = existing[getAgent(agentName).mcp.configKey];
+  return (
+    !!section && typeof section === "object" && !Array.isArray(section) && "context7" in section
+  );
+}
+
 async function hasMcpConfig(agentName: SetupAgent, scope: Scope): Promise<boolean> {
   const agent = getAgent(agentName);
   // Agents with no project-level MCP (e.g. Antigravity) only have a global
@@ -216,24 +230,14 @@ async function hasMcpConfig(agentName: SetupAgent, scope: Scope): Promise<boolea
       : agent.mcp.projectPaths.map((path) => join(process.cwd(), path));
   const mcpPath = await resolveMcpPath(candidates);
 
-  if (mcpPath.endsWith(".toml")) {
-    return readTomlServerExists(mcpPath, "context7");
-  }
-
-  let existing: Record<string, unknown>;
   try {
-    existing = await readJsonConfig(mcpPath);
+    return await hasContext7Entry(agentName, mcpPath);
   } catch (err) {
     log.warn(
       `Skipped ${mcpPath}: could not parse (${err instanceof Error ? err.message : String(err)})`
     );
     return false;
   }
-  if (agentName === "opencode") return hasOpenCodeServer(existing);
-  const section = existing[agent.mcp.configKey];
-  return (
-    !!section && typeof section === "object" && !Array.isArray(section) && "context7" in section
-  );
 }
 
 async function hasRule(agentName: SetupAgent, scope: Scope): Promise<boolean> {
@@ -346,27 +350,24 @@ async function uninstallMcp(agentName: SetupAgent, scope: Scope): Promise<Cleanu
   try {
     // The path is checked only once there is an entry to remove: a config with
     // no Context7 entry is "not found", wherever its folder leads.
+    if (!(await hasContext7Entry(agentName, mcpPath))) {
+      return { status: "not found", path: mcpPath };
+    }
+    await assertScopedPath(scope, mcpPath);
+
     if (mcpPath.endsWith(".toml")) {
-      if (!(await readTomlServerExists(mcpPath, "context7"))) {
-        return { status: "not found", path: mcpPath };
-      }
-      await assertScopedPath(scope, mcpPath);
       const { removed } = await removeTomlServer(mcpPath, "context7");
       return { status: removed ? "removed" : "not found", path: mcpPath };
     }
 
-    const existing = await readJsonConfig(mcpPath);
-
     if (agentName === "opencode") {
-      if (!hasOpenCodeServer(existing)) return { status: "not found", path: mcpPath };
-      await assertScopedPath(scope, mcpPath);
       const removed = await removeOpenCodeServer(mcpPath);
       return { status: removed ? "removed" : "not found", path: mcpPath };
     }
 
+    const existing = await readJsonConfig(mcpPath);
     const { config, removed } = removeServerEntry(existing, agent.mcp.configKey, "context7");
     if (removed) {
-      await assertScopedPath(scope, mcpPath);
       // Removing the last server drops the now-empty section, the same shape
       // `removeServerEntry` produces, but through an in-place edit so the rest
       // of the user's JSONC file (comments, layout) survives untouched.
