@@ -284,7 +284,7 @@ export function clientLabel(name: string | undefined): string {
     .exec(name ?? "")?.[0]
     .trim()
     .toLowerCase();
-  return product ? product.replace(/\s+/g, "-") : "unknown";
+  return product ? product.replace(/[\s-]*\s[\s-]*/g, "-") : "unknown";
 }
 
 /**

@@ -62,6 +62,10 @@ describe("MCP telemetry cardinality", () => {
     expect(clientLabel("claude-code/2.1")).toBe("claude-code");
     expect(clientLabel("Visual Studio Code/1.107.0")).toBe("visual-studio-code");
     expect(clientLabel("Visual Studio Code")).toBe("visual-studio-code");
+    expect(clientLabel("Visual Studio Code - Insiders/1.108.0")).toBe(
+      "visual-studio-code-insiders"
+    );
+    expect(clientLabel("python-httpx/0.27")).toBe("python-httpx");
     expect(clientLabel(undefined)).toBe("unknown");
     expect(clientLabel("/1.0")).toBe("unknown");
   });
