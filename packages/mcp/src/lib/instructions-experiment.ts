@@ -501,10 +501,12 @@ export function createInstructionsExperiment(
       };
     },
     sessionConfig(arm) {
-      // Lists differ by arm only while callers get arms.
+      // Lists differ by arm while callers get arms, and change on a pod restart, not only on a
+      // deploy, while they carry the config's text.
       return {
         ...armSession(arm?.variant ?? defaultVariant),
-        privateLists: experimentId !== null || options.privateLists === true,
+        privateLists:
+          experimentId !== null || config?.treatment !== undefined || options.privateLists === true,
       };
     },
     observeRequest({ arm, fallbackClient }, body) {

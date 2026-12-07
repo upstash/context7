@@ -168,6 +168,13 @@ describe("treatment text in the config", () => {
       instructions: SERVER_INSTRUCTIONS,
       toolSummaries,
     });
+    // The config's text can change on a restart, so the lists are not cached for an hour.
+    expect(everyone.sessionConfig(undefined).privateLists).toBe(true);
+    expect(
+      createInstructionsExperiment({ experimentId: null, controlPercent: 0 }).sessionConfig(
+        undefined
+      ).privateLists
+    ).toBe(false);
   });
 });
 
