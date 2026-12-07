@@ -125,13 +125,14 @@ export function envelopeClientInfo(
 
 /**
  * Extract client info from User-Agent header.
- * Parses formats like "Cursor/2.2.44 (darwin arm64)" or "claude-code/2.0.71"
+ * Parses formats like "Cursor/2.2.44 (darwin arm64)" or "claude-code/2.0.71". The product
+ * name may contain spaces: VS Code sends its long name ("Visual Studio Code/1.107.0").
  */
 export function extractClientInfoFromUserAgent(
   userAgent: string | undefined
 ): { ide?: string; version?: string } | undefined {
   if (!userAgent) return undefined;
-  const match = userAgent.match(/^([^\/\s]+)\/([^\s(]+)/);
+  const match = userAgent.match(/^([^\/\s][^\/]*?)\s*\/([^\s(]+)/);
   if (match) {
     return { ide: match[1], version: match[2] };
   }

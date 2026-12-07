@@ -1,6 +1,11 @@
 import { describe, expect, test } from "vitest";
 import { CLIENT_INFO_META_KEY } from "@modelcontextprotocol/server";
-import { envelopeClientInfo, formatSearchResults, hasSourceCode } from "../src/lib/utils.js";
+import {
+  envelopeClientInfo,
+  extractClientInfoFromUserAgent,
+  formatSearchResults,
+  hasSourceCode,
+} from "../src/lib/utils.js";
 import type { SearchResult } from "../src/lib/types.js";
 
 const searchResult: SearchResult = {
@@ -61,5 +66,34 @@ describe("hasSourceCode", () => {
     expect(hasSourceCode({ id: "/colinhacks/zod", branch: "main" })).toBe(true);
     expect(hasSourceCode({ id: "/websites/zod_dev", branch: "_contextdev_" })).toBe(false);
     expect(hasSourceCode({ id: "/llmstxt/zod_dev_llms_txt", branch: "_llmstxt_" })).toBe(false);
+  });
+});
+
+describe("extractClientInfoFromUserAgent", () => {
+  test("reads a product name with spaces, as VS Code sends its long name", () => {
+    expect(extractClientInfoFromUserAgent("Visual Studio Code/1.107.0")).toEqual({
+      ide: "Visual Studio Code",
+      version: "1.107.0",
+    });
+    expect(extractClientInfoFromUserAgent("Visual Studio Code - Insiders/1.108.0-insider")).toEqual(
+      { ide: "Visual Studio Code - Insiders", version: "1.108.0-insider" }
+    );
+  });
+
+  test("reads single-word names as before", () => {
+    expect(extractClientInfoFromUserAgent("Cursor/2.2.44 (darwin arm64)")).toEqual({
+      ide: "Cursor",
+      version: "2.2.44",
+    });
+    expect(extractClientInfoFromUserAgent("claude-code/2.0.71")).toEqual({
+      ide: "claude-code",
+      version: "2.0.71",
+    });
+  });
+
+  test("returns undefined without a name and version", () => {
+    expect(extractClientInfoFromUserAgent(undefined)).toBeUndefined();
+    expect(extractClientInfoFromUserAgent("node")).toBeUndefined();
+    expect(extractClientInfoFromUserAgent("/1.0")).toBeUndefined();
   });
 });
