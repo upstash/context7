@@ -1,5 +1,12 @@
 # @upstash/context7-mcp
 
+## 4.9.7
+
+### Patch Changes
+
+- 605fce7: Make the directive first line and the "when to call" tool descriptions the default for every server, including stdio and self-hosted installs, so Codex and other agents call Context7 more often before they write library code.
+- 54d76b9: The hosted server can take the instructions A/B treatment text from the experiment config at startup, so a new prompt can be tested without a release. Stdio and self-hosted servers are not affected.
+
 ## 4.9.6
 
 ### Patch Changes
