@@ -19,6 +19,7 @@ vi.mock("ora", () => ({
 import { registerSetupCommand } from "../commands/setup.js";
 import { registerRemoveCommand } from "../commands/remove.js";
 import { assertInsideProject } from "../utils/project-path.js";
+import { installSkillFiles } from "../utils/installer.js";
 
 const CONTEXT7_ENTRY = { url: "https://mcp.context7.com/mcp" };
 const KEPT = "kept\n";
@@ -119,6 +120,22 @@ describe("assertInsideProject", () => {
     ).resolves.toBeUndefined();
   });
 
+  test("accepts a dangling link whose target would be created inside the project", async () => {
+    await symlink("CLAUDE.md", join(project, "AGENTS.md"));
+    await mkdir(join(project, "config"), { recursive: true });
+    await symlink(join("config", "missing", "rule.md"), join(project, "nested"));
+
+    await expect(assertInsideProject(join(project, "AGENTS.md"))).resolves.toBeUndefined();
+    await expect(assertInsideProject(join(project, "nested"))).resolves.toBeUndefined();
+  });
+
+  test("refuses links that point at each other", async () => {
+    await symlink("b", join(project, "a"));
+    await symlink("a", join(project, "b"));
+
+    await expect(assertInsideProject(join(project, "a"))).rejects.toThrow("cannot be resolved");
+  });
+
   test("refuses a file link, a folder link and a dangling link that lead outside", async () => {
     await write(join(outside, "target.txt"), KEPT);
     await symlink(join(outside, "target.txt"), join(project, "file-link"));
@@ -136,7 +153,7 @@ describe("assertInsideProject", () => {
       assertInsideProject(join(project, ".claude", "skills", "find-docs"), "delete")
     ).rejects.toThrow("leads outside this project");
     await expect(assertInsideProject(join(project, "dangling"))).rejects.toThrow(
-      "cannot be resolved"
+      "leads outside this project"
     );
   });
 
@@ -207,6 +224,37 @@ describe("setup --project", () => {
     expect(output()).toContain("leads outside this project");
   });
 
+  test("leaves no file of a skill behind when one of its files is refused", async () => {
+    await mkdir(join(outside, "elsewhere"), { recursive: true });
+    const skillDir = join(project, ".claude", "skills", "find-docs");
+    await mkdir(skillDir, { recursive: true });
+    await symlink(join(outside, "elsewhere"), join(skillDir, "references"));
+
+    await expect(
+      installSkillFiles(
+        "find-docs",
+        [
+          { path: "SKILL.md", content: "skill" },
+          { path: "references/usage.md", content: "usage" },
+        ],
+        join(project, ".claude", "skills"),
+        "project"
+      )
+    ).rejects.toThrow("leads outside this project");
+
+    expect(await exists(join(skillDir, "SKILL.md"))).toBe(false);
+    expect(await exists(join(outside, "elsewhere", "usage.md"))).toBe(false);
+  });
+
+  test("creates the target of a dangling link that stays inside the project", async () => {
+    await symlink("CLAUDE.md", join(project, "AGENTS.md"));
+
+    await run("setup", "--codex", "--mcp", "--oauth", "--project", "--yes");
+
+    expect(await readFile(join(project, "CLAUDE.md"), "utf-8")).toContain("<!-- context7 -->");
+    expect(output()).not.toContain("Refusing to change");
+  });
+
   test("still follows a link that stays inside the project", async () => {
     await write(join(project, "CLAUDE.md"), "# Notes\n");
     await symlink("CLAUDE.md", join(project, "AGENTS.md"));
@@ -247,6 +295,19 @@ describe("remove --project", () => {
     });
     expect(output()).toContain("leads outside this project");
     expect(output()).not.toContain("Rule removed");
+  });
+
+  test("reports nothing to remove as not found, also behind a folder link", async () => {
+    await write(join(outside, ".claude", "settings.json"), KEPT);
+    await write(join(outside, ".cursor", "mcp.json"), JSON.stringify({ mcpServers: {} }));
+    await symlink(join("..", "..", ".claude"), join(project, ".claude"));
+    await symlink(join("..", "..", ".cursor"), join(project, ".cursor"));
+
+    await run("remove", "--claude", "--cursor", "--all", "--project", "--yes");
+
+    expect(output()).toContain("No matching Context7 setup was found to remove.");
+    expect(output()).not.toContain("Refusing to change");
+    expect(await readFile(join(outside, ".claude", "settings.json"), "utf-8")).toBe(KEPT);
   });
 
   test("does not delete a shared skill folder behind an .agents link", async () => {

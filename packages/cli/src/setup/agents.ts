@@ -89,10 +89,13 @@ export function resolvePiAgentDir(
   return override;
 }
 
+/** Where setup and remove act: the current project, or the user's own config. */
+export type Scope = "project" | "global";
+
 export type RuleType =
   | {
       kind: "file";
-      dir: (scope: "project" | "global") => string;
+      dir: (scope: Scope) => string;
       filename: string;
       contentPrefix?: string;
     }
@@ -100,7 +103,7 @@ export type RuleType =
 
 export interface AppendRule {
   kind: "append";
-  file: (scope: "project" | "global") => string;
+  file: (scope: Scope) => string;
   sectionMarker: string;
   /**
    * For agents that load only the first context file they find in a folder: the file names they
@@ -110,22 +113,19 @@ export interface AppendRule {
   contextFileOrder?: string[];
 }
 
-function defaultAppendRuleFile(rule: AppendRule, scope: "project" | "global"): string {
+function defaultAppendRuleFile(rule: AppendRule, scope: Scope): string {
   return scope === "global" ? rule.file("global") : join(process.cwd(), rule.file("project"));
 }
 
 /** Every file that may hold an append rule, in the agent's lookup order. */
-function appendRuleCandidates(rule: AppendRule, scope: "project" | "global"): string[] {
+function appendRuleCandidates(rule: AppendRule, scope: Scope): string[] {
   const defaultFile = defaultAppendRuleFile(rule, scope);
   if (!rule.contextFileOrder) return [defaultFile];
   return rule.contextFileOrder.map((name) => join(dirname(defaultFile), name));
 }
 
 /** The file setup writes an append rule into: the first context file the agent loads. */
-export async function resolveAppendRuleFile(
-  rule: AppendRule,
-  scope: "project" | "global"
-): Promise<string> {
+export async function resolveAppendRuleFile(rule: AppendRule, scope: Scope): Promise<string> {
   for (const candidate of appendRuleCandidates(rule, scope)) {
     try {
       if ((await stat(candidate)).isFile()) return candidate;
@@ -139,7 +139,7 @@ export async function resolveAppendRuleFile(
 /** The first file, in the agent's lookup order, that holds the rule's section. */
 export async function findAppendRuleFile(
   rule: AppendRule,
-  scope: "project" | "global"
+  scope: Scope
 ): Promise<string | undefined> {
   for (const candidate of appendRuleCandidates(rule, scope)) {
     try {
@@ -174,7 +174,7 @@ export interface AgentConfig {
   rule: RuleType;
   skill: {
     name: string;
-    dir: (scope: "project" | "global") => string;
+    dir: (scope: Scope) => string;
   };
   detect: {
     projectPaths: string[];
@@ -554,7 +554,7 @@ async function pathExists(p: string): Promise<boolean> {
   }
 }
 
-export async function detectAgents(scope: "project" | "global"): Promise<SetupAgent[]> {
+export async function detectAgents(scope: Scope): Promise<SetupAgent[]> {
   const detected: SetupAgent[] = [];
 
   for (const name of LISTED_AGENT_NAMES) {

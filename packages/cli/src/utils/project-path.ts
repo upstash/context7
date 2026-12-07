@@ -1,7 +1,7 @@
-import { lstat, realpath } from "fs/promises";
-import { dirname, isAbsolute, relative, sep } from "path";
+import { lstat, readlink, realpath } from "fs/promises";
+import { dirname, isAbsolute, relative, resolve, sep } from "path";
 
-type Scope = "global" | "project";
+import type { Scope } from "../setup/agents.js";
 
 /**
  * How a path is about to be changed. A write follows a symbolic link at the
@@ -9,6 +9,9 @@ type Scope = "global" | "project";
  * the entry (a link, not what it points to), so only its folder must.
  */
 export type ProjectPathUse = "write" | "delete";
+
+/** A chain of links longer than this is treated as a loop. */
+const MAX_LINK_HOPS = 40;
 
 function isInside(root: string, path: string): boolean {
   const rel = relative(root, path);
@@ -33,32 +36,55 @@ async function closestExisting(path: string): Promise<string> {
 }
 
 /**
+ * Where a change to `path` would land: the real location of the closest part
+ * of it that exists. A write through a dangling link creates the link's
+ * target, so such a link is followed by hand to the folder that would hold
+ * it. Returns undefined when the links cannot be resolved (a loop).
+ */
+async function resolveLanding(path: string): Promise<string | undefined> {
+  let candidate = path;
+  for (let hops = 0; hops < MAX_LINK_HOPS; hops++) {
+    const existing = await closestExisting(candidate);
+    try {
+      return await realpath(existing);
+    } catch {
+      let target: string;
+      try {
+        target = await readlink(existing);
+        candidate = resolve(await realpath(dirname(existing)), target);
+      } catch {
+        return undefined;
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
  * `--project` promises to change the current project only. The project's own
  * files decide where its fixed paths (`.claude/rules/context7.md`, `.cursor`,
  * `.agents/skills/...`) lead, and a checked-out repository can ship symbolic
  * links there. Refuses a path that resolves outside the project; a link that
- * stays inside it (for example `AGENTS.md` pointing to `CLAUDE.md`) is fine.
+ * stays inside it (for example `AGENTS.md` pointing to `CLAUDE.md`, present
+ * or not) is fine.
  */
 export async function assertInsideProject(
   path: string,
   use: ProjectPathUse = "write"
 ): Promise<void> {
   const root = await realpath(process.cwd());
-  const existing = await closestExisting(use === "delete" ? dirname(path) : path);
+  const landing = await resolveLanding(use === "delete" ? dirname(path) : path);
 
-  let resolved: string;
-  try {
-    resolved = await realpath(existing);
-  } catch {
+  if (landing === undefined) {
     throw new Error(
-      `Refusing to change ${path}: ${existing} is a symbolic link that cannot be resolved. ` +
+      `Refusing to change ${path}: its symbolic links cannot be resolved. ` +
         "Remove the link and run the command again."
     );
   }
 
-  if (!isInside(root, resolved)) {
+  if (!isInside(root, landing)) {
     throw new Error(
-      `Refusing to change ${path}: it leads outside this project, to ${resolved}. ` +
+      `Refusing to change ${path}: it leads outside this project, to ${landing}. ` +
         "Remove the symbolic link and run the command again."
     );
   }

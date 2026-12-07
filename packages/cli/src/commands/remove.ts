@@ -12,6 +12,7 @@ import {
   findAppendRuleFile,
   getAgent,
   resolveAppendRuleFile,
+  type Scope,
   type SetupAgent,
 } from "../setup/agents.js";
 import {
@@ -26,9 +27,8 @@ import {
 import { hasOpenCodeServer, removeOpenCodeServer } from "../setup/opencode-editor.js";
 import { assertScopedPath } from "../utils/project-path.js";
 import { join } from "path";
-import { access, readFile, rm, writeFile } from "fs/promises";
+import { access, lstat, readFile, rm, writeFile } from "fs/promises";
 
-type Scope = "global" | "project";
 type UninstallMode = "mcp" | "cli";
 
 type UninstallOptions = Partial<Record<AgentOptionKey, boolean>> & {
@@ -194,6 +194,17 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
+/** True when something is at the path itself; a link counts, whatever it points to. */
+async function entryExists(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw err;
+  }
+}
+
 async function hasMcpConfig(agentName: SetupAgent, scope: Scope): Promise<boolean> {
   const agent = getAgent(agentName);
   // Agents with no project-level MCP (e.g. Antigravity) only have a global
@@ -333,20 +344,29 @@ async function uninstallMcp(agentName: SetupAgent, scope: Scope): Promise<Cleanu
   const mcpPath = await resolveMcpPath(mcpCandidates);
 
   try {
-    await assertScopedPath(scope, mcpPath);
+    // The path is checked only once there is an entry to remove: a config with
+    // no Context7 entry is "not found", wherever its folder leads.
     if (mcpPath.endsWith(".toml")) {
+      if (!(await readTomlServerExists(mcpPath, "context7"))) {
+        return { status: "not found", path: mcpPath };
+      }
+      await assertScopedPath(scope, mcpPath);
       const { removed } = await removeTomlServer(mcpPath, "context7");
       return { status: removed ? "removed" : "not found", path: mcpPath };
     }
 
+    const existing = await readJsonConfig(mcpPath);
+
     if (agentName === "opencode") {
+      if (!hasOpenCodeServer(existing)) return { status: "not found", path: mcpPath };
+      await assertScopedPath(scope, mcpPath);
       const removed = await removeOpenCodeServer(mcpPath);
       return { status: removed ? "removed" : "not found", path: mcpPath };
     }
 
-    const existing = await readJsonConfig(mcpPath);
     const { config, removed } = removeServerEntry(existing, agent.mcp.configKey, "context7");
     if (removed) {
+      await assertScopedPath(scope, mcpPath);
       // Removing the last server drops the now-empty section, the same shape
       // `removeServerEntry` produces, but through an in-place edit so the rest
       // of the user's JSONC file (comments, layout) survives untouched.
@@ -372,6 +392,7 @@ async function uninstallRule(agentName: SetupAgent, scope: Scope): Promise<Clean
     const targetPath = join(rulePath, rule.filename);
 
     try {
+      if (!(await entryExists(targetPath))) return { status: "not found", path: targetPath };
       await assertScopedPath(scope, targetPath, "delete");
       await rm(targetPath);
       return { status: "removed", path: targetPath };
@@ -489,6 +510,10 @@ async function uninstallSkills(
       continue;
     }
     try {
+      if (!(await entryExists(skillPath))) {
+        results.push({ name: skillName, status: "not found", path: skillPath });
+        continue;
+      }
       await assertScopedPath(scope, skillPath, "delete");
       await rm(skillPath, { recursive: true });
       results.push({ name: skillName, status: "removed", path: skillPath });

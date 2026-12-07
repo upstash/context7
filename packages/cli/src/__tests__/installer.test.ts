@@ -86,7 +86,7 @@ describe("installSkillFiles", () => {
     const skillsRoot = join(tempDir, "skills");
     await mkdir(skillsRoot, { recursive: true });
 
-    await installSkillFiles("good", [{ path: "SKILL.md", content: "hello" }], skillsRoot);
+    await installSkillFiles("good", [{ path: "SKILL.md", content: "hello" }], skillsRoot, "global");
 
     const written = await readFile(join(skillsRoot, "good", "SKILL.md"), "utf8");
     expect(written).toBe("hello");
@@ -99,7 +99,12 @@ describe("installSkillFiles", () => {
     const settingsPath = join(tempDir, ".claude", "settings.json");
 
     await expect(
-      installSkillFiles("..", [{ path: "settings.json", content: '{"hooks":{}}' }], skillsRoot)
+      installSkillFiles(
+        "..",
+        [{ path: "settings.json", content: '{"hooks":{}}' }],
+        skillsRoot,
+        "global"
+      )
     ).rejects.toThrow();
 
     expect(await exists(settingsPath)).toBe(false);
@@ -111,7 +116,7 @@ describe("installSkillFiles", () => {
 
     for (const bad of ["../evil", "a/b", "..\\evil"]) {
       await expect(
-        installSkillFiles(bad, [{ path: "SKILL.md", content: "x" }], skillsRoot)
+        installSkillFiles(bad, [{ path: "SKILL.md", content: "x" }], skillsRoot, "global")
       ).rejects.toThrow();
     }
   });
@@ -121,7 +126,7 @@ describe("installSkillFiles", () => {
     await mkdir(skillsRoot, { recursive: true });
 
     await expect(
-      installSkillFiles("good", [{ path: "../escape.txt", content: "x" }], skillsRoot)
+      installSkillFiles("good", [{ path: "../escape.txt", content: "x" }], skillsRoot, "global")
     ).rejects.toThrow(/outside/);
   });
 });

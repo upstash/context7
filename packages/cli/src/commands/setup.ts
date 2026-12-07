@@ -9,7 +9,7 @@ import { log } from "../utils/logger.js";
 import { checkboxWithHover } from "../utils/prompts.js";
 import { trackEvent } from "../utils/tracking.js";
 import { installSkillFiles } from "../utils/installer.js";
-import { assertInsideProject, assertScopedPath } from "../utils/project-path.js";
+import { assertScopedPath } from "../utils/project-path.js";
 import { performLogin } from "./auth.js";
 import { saveTokens, getValidAccessToken } from "../utils/auth.js";
 import type { SkillFile } from "../types.js";
@@ -19,6 +19,7 @@ import {
   type AuthOptions,
   type Transport,
   AUTH_MODE_LABELS,
+  type Scope,
   ALL_AGENT_NAMES,
   LISTED_AGENT_NAMES,
   agentOptionKey,
@@ -59,7 +60,6 @@ import {
 import { writeOpenCodeServer } from "../setup/opencode-editor.js";
 import { configuredBaseUrl, OAUTH_SETUP_COMMAND } from "../utils/api.js";
 
-type Scope = "global" | "project";
 type SetupMode = "mcp" | "cli";
 interface McpSkillPayload {
   files: SkillFile[];
@@ -536,12 +536,7 @@ async function setupAgent(
 
   let skillStatus: string;
   try {
-    await installSkillFiles(
-      agent.skill.name,
-      skillPayload.files,
-      skillDir,
-      scope === "project" ? assertInsideProject : undefined
-    );
+    await installSkillFiles(agent.skill.name, skillPayload.files, skillDir, scope);
     skillStatus = skillPayload.status;
   } catch (err) {
     skillStatus = `failed: ${err instanceof Error ? err.message : String(err)}`;
@@ -642,12 +637,7 @@ async function setupCliAgent(
   let skillStatus: string;
   try {
     const files = customizeSkillFilesForAgent(agentName, "find-docs", skillFiles);
-    await installSkillFiles(
-      "find-docs",
-      files,
-      skillDir,
-      scope === "project" ? assertInsideProject : undefined
-    );
+    await installSkillFiles("find-docs", files, skillDir, scope);
     skillStatus = "installed";
   } catch (err) {
     skillStatus = `failed: ${err instanceof Error ? err.message : String(err)}`;
