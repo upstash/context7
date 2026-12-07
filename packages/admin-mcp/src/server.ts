@@ -49,7 +49,9 @@ function telemetryHeaders(tool: string, ctx: ServerContext): Record<string, stri
     Record<string, { name?: string; version?: string } | undefined> | undefined;
   let { name, version } = envelope?.[CLIENT_INFO_META_KEY] ?? {};
   if (!name) {
-    const match = ctx.http?.req?.headers.get("user-agent")?.match(/^([^/\s]+)\/([^\s(]+)/);
+    const match = ctx.http?.req?.headers
+      .get("user-agent")
+      ?.match(/^([^/\s][^/\r\n]*?)\s*\/([^\s(]+)/);
     [name, version] = [match?.[1], match?.[2]];
   }
   return {

@@ -275,12 +275,24 @@ export async function observeAuthentication<T extends AuthenticationObservation>
 const MAX_CLIENT_LABELS = 50;
 
 /**
- * A client-name label for a metric: the leading product token (a User-Agent such as
- * "claude-code/2.1" gives "claude-code"). Callers choose the name, so each metric keeps at
- * most 50 distinct labels per process and counts later names as "other".
+ * A client-name label for a metric: the leading product name, spaces as hyphens (a
+ * User-Agent such as "claude-code/2.1" gives "claude-code", "Visual Studio Code/1.107.0"
+ * gives "visual-studio-code").
+ */
+export function clientLabel(name: string | undefined): string {
+  const product = /^[\w. -]{1,40}/
+    .exec(name ?? "")?.[0]
+    .trim()
+    .toLowerCase();
+  return product ? product.replace(/\s+/g, "-") : "unknown";
+}
+
+/**
+ * A client label (`clientLabel`) capped per metric: callers choose the name, so each metric
+ * keeps at most 50 distinct labels per process and counts later names as "other".
  */
 function cappedClientLabel(seen: Set<string>, name: string | undefined): string {
-  const client = /^[\w.-]{1,40}/.exec(name ?? "")?.[0].toLowerCase() ?? "unknown";
+  const client = clientLabel(name);
   if (seen.has(client)) return client;
   if (seen.size >= MAX_CLIENT_LABELS) return "other";
   seen.add(client);

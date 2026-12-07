@@ -132,7 +132,7 @@ export function extractClientInfoFromUserAgent(
   userAgent: string | undefined
 ): { ide?: string; version?: string } | undefined {
   if (!userAgent) return undefined;
-  const match = userAgent.match(/^([^\/\s][^\/]*?)\s*\/([^\s(]+)/);
+  const match = userAgent.match(/^([^\/\s][^\/\r\n]*?)\s*\/([^\s(]+)/);
   if (match) {
     return { ide: match[1], version: match[2] };
   }

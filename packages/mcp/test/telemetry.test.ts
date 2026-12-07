@@ -24,7 +24,7 @@ import {
   normalizeMcpMethodName,
   normalizeMcpToolName,
 } from "../src/lib/mcp-telemetry.js";
-import { classifyUpstreamError } from "../src/lib/telemetry.js";
+import { classifyUpstreamError, clientLabel } from "../src/lib/telemetry.js";
 import { embeddedPrometheusIsEnabled, telemetryIsDisabled } from "../src/lib/telemetry-config.js";
 
 const spanExporter = new InMemorySpanExporter();
@@ -56,6 +56,14 @@ describe("MCP telemetry cardinality", () => {
   test("collapses untrusted method names", () => {
     expect(normalizeMcpMethodName("attacker-controlled-method")).toBe("unknown");
     expect(normalizeMcpMethodName(undefined)).toBe("unknown");
+  });
+
+  test("labels a client by its product name, with spaces as hyphens", () => {
+    expect(clientLabel("claude-code/2.1")).toBe("claude-code");
+    expect(clientLabel("Visual Studio Code/1.107.0")).toBe("visual-studio-code");
+    expect(clientLabel("Visual Studio Code")).toBe("visual-studio-code");
+    expect(clientLabel(undefined)).toBe("unknown");
+    expect(clientLabel("/1.0")).toBe("unknown");
   });
 
   test("retains only registered Context7 tool names", () => {

@@ -45,7 +45,8 @@ type ElicitAnswer = { action: "accept" | "decline" | "cancel"; content?: Record<
 /** `answerForm` makes the client declare form elicitation and answer each form with it. */
 async function connect(
   era: "modern" | "legacy" = "modern",
-  answerForm?: (message: string) => ElicitAnswer
+  answerForm?: (message: string) => ElicitAnswer,
+  userAgent = "Cursor/2.2.44 (darwin)"
 ) {
   const client = new Client(
     { name: "test", version: "1.0.0" },
@@ -64,7 +65,7 @@ async function connect(
   await client.connect(
     new StreamableHTTPClientTransport(new URL("https://admin.mcp.context7.com/mcp"), {
       requestInit: {
-        headers: { Authorization: "Bearer ctx7sk-test", "User-Agent": "Cursor/2.2.44 (darwin)" },
+        headers: { Authorization: "Bearer ctx7sk-test", "User-Agent": userAgent },
       },
       fetch: async (input, init) => {
         lastResponse = await handler(new Request(input, init));
@@ -279,10 +280,11 @@ describe("telemetry", () => {
   // Modern clients name themselves in `_meta`; legacy ones only in the
   // `initialize` this stateless server does not keep, so the User-Agent counts.
   test.each([
-    ["modern", "test", "1.0.0"],
-    ["legacy", "Cursor", "2.2.44"],
-  ] as const)("API calls carry the tool and the client (%s)", async (era, ide, version) => {
-    const client = await connect(era);
+    ["modern", "test", "1.0.0", undefined],
+    ["legacy", "Cursor", "2.2.44", undefined],
+    ["legacy", "Visual Studio Code", "1.107.0", "Visual Studio Code/1.107.0"],
+  ] as const)("API calls carry the tool and the client (%s %s)", async (era, ide, version, ua) => {
+    const client = await connect(era, undefined, ua);
     await client.callTool({ name: "get_teamspace_usage", arguments: { teamspace: TS } });
 
     const headers = Object.fromEntries(apiCalls[0].headers);

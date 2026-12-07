@@ -95,5 +95,6 @@ describe("extractClientInfoFromUserAgent", () => {
     expect(extractClientInfoFromUserAgent(undefined)).toBeUndefined();
     expect(extractClientInfoFromUserAgent("node")).toBeUndefined();
     expect(extractClientInfoFromUserAgent("/1.0")).toBeUndefined();
+    expect(extractClientInfoFromUserAgent("Evil\r\nX-Injected: 1/1.0")).toBeUndefined();
   });
 });
