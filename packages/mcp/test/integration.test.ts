@@ -10,17 +10,13 @@ import { createDecipheriv, createHash, createHmac } from "node:crypto";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import {
-  createInstructionsExperiment,
-  PRODUCTION_TOOL_SUMMARIES,
-} from "../src/lib/instructions-experiment.js";
+import { createInstructionsExperiment } from "../src/lib/instructions-experiment.js";
 import type { InstructionsVariant } from "../src/lib/types.js";
 import {
   CLAUDE_CODE_INSTRUCTIONS_LIMIT,
   SERVER_INSTRUCTIONS,
   serverInstructions,
-  TREATMENT_INSTRUCTIONS,
-  WHEN_TO_CALL_TOOL_SUMMARIES,
+  TOOL_SUMMARIES,
 } from "../src/lib/server-instructions.js";
 import { QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL } from "../src/lib/tool-names.js";
 
@@ -1186,16 +1182,13 @@ describe("experimental tools", () => {
       expect(definitionBodies).toHaveLength(1);
       const definition = JSON.parse(decryptClientIpAssertion(definitionBodies[0]!));
       expect(definitionBodies[0]!.startsWith("p1:")).toBe(true);
-      expect(definition.arms.control).toEqual({
-        instructions: SERVER_INSTRUCTIONS,
-        alwaysLoad: true,
-        toolSummaries: PRODUCTION_TOOL_SUMMARIES,
-      });
-      expect(definition.arms.treatment).toEqual({
-        instructions: TREATMENT_INSTRUCTIONS,
-        alwaysLoad: true,
-        toolSummaries: WHEN_TO_CALL_TOOL_SUMMARIES,
-      });
+      for (const arm of ["control", "treatment"] as const) {
+        expect(definition.arms[arm]).toEqual({
+          instructions: SERVER_INSTRUCTIONS,
+          alwaysLoad: true,
+          toolSummaries: TOOL_SUMMARIES,
+        });
+      }
     });
   });
 

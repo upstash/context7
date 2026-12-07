@@ -8,12 +8,7 @@ import {
 } from "./encryption.js";
 import { credentialOwner } from "./credential-owner.js";
 import { findJsonRpcMessage } from "./json-rpc.js";
-import {
-  SERVER_INSTRUCTIONS,
-  TREATMENT_INSTRUCTIONS,
-  WHEN_TO_CALL_TOOL_SUMMARIES,
-  type ToolSummaries,
-} from "./server-instructions.js";
+import { SERVER_INSTRUCTIONS, TOOL_SUMMARIES, type ToolSummaries } from "./server-instructions.js";
 import { recordInstructionRequest } from "./telemetry-runtime.js";
 import type { InstructionsArm, InstructionsVariant } from "./types.js";
 import { envelopeClientInfo } from "./utils.js";
@@ -28,14 +23,6 @@ import { envelopeClientInfo } from "./utils.js";
  * caller identity. The hosted server is stateless, so this is what keeps initialize and later
  * requests in the same arm.
  */
-
-/** The production tool summaries. */
-export const PRODUCTION_TOOL_SUMMARIES: ToolSummaries = {
-  resolveLibraryId:
-    "Resolves a package/product name to a Context7-compatible library ID and returns matching libraries.",
-  queryDocs:
-    "Retrieves and queries up-to-date documentation and code examples from Context7 for any programming library or framework.",
-};
 
 /**
  * The test's settings. context7app keeps them in Redis (set on /admin/prompt-experiments) and
@@ -288,20 +275,16 @@ const INSTRUCTION_METHODS = ["initialize", "server/discover"];
 const PRODUCTION_SESSION = {
   instructions: SERVER_INSTRUCTIONS,
   toolMeta: ALWAYS_LOAD_META,
-  toolSummaries: PRODUCTION_TOOL_SUMMARIES,
+  toolSummaries: TOOL_SUMMARIES,
 };
 
 /**
- * What each arm gets. Treatment: tool summaries that also say when to call (CTX7-4300), and a
- * first line that says when to call (CTX7-4333).
+ * What each arm gets. No candidate text is under test: the last treatment (CTX7-4300, CTX7-4333)
+ * is now the production session, so both arms get it until the next test sets a treatment.
  */
 const ARM_SESSIONS: Record<InstructionsVariant, typeof PRODUCTION_SESSION> = {
   control: PRODUCTION_SESSION,
-  treatment: {
-    ...PRODUCTION_SESSION,
-    instructions: TREATMENT_INSTRUCTIONS,
-    toolSummaries: WHEN_TO_CALL_TOOL_SUMMARIES,
-  },
+  treatment: PRODUCTION_SESSION,
 };
 
 const armSession = (variant: InstructionsVariant) => ARM_SESSIONS[variant];
