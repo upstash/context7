@@ -143,7 +143,7 @@ The first three take the parameters of the Grep, Glob and Read tools that coding
 | Field | Description |
 | --- | --- |
 | `repo` | A public GitHub repository as `owner/repo` or its URL, such as `colinhacks/zod` or `https://github.com/colinhacks/zod`, or a Context7 library ID built from a Git repository. `/websites/...` and `/llmstxt/...` libraries have no source. A library ID that was redirected is followed to the library it now points to. The older name `libraryId` still works |
-| `version` | A git tag, such as `v3.24.2`, optional. Without it, or with `latest`, the library's newest release, or the commit the docs were built from when the library has no such release; for a repository with no Context7 library, its default branch head. A `/tree/<ref>` URL in `repo` gives its ref as the version. A tag that is not a docs version is indexed on first use |
+| `version` | A git tag, such as `v3.24.2`, optional. Without it, or with `latest`, the library's newest release, or the commit the docs were built from when the library has no such release; for a repository with no Context7 library, its default branch head. A `/tree/<ref>` URL in `repo` gives its ref as the version. A tag that is not a docs version is indexed on first use. A scoped package's release tag starts with `@`, such as `@biomejs/biome@2.6.10`. On a public GitHub repository, 7 to 11 digits of a commit hash, such as `5616c73`, are resolved to the full commit; a hash GitHub does not resolve, or one that names more than one commit, answers `404 version_not_found`, and when GitHub cannot be asked the tools answer `503 code_search_unavailable` |
 
 | Tool | What it does | Fields |
 | --- | --- | --- |
