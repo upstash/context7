@@ -510,7 +510,7 @@ test("a read-only key gets the build without its origin, not an error", async ()
   expect(text(result)).toContain('"origin":{"error":"write_access_required"');
 });
 
-// Docs7 agents run on their schedules only; the server reads suggestions, it starts no Box run.
+// The Context7 Agent runs on Fix in Library Owners and the other Docs7 agents on their schedules; the server reads suggestions, it starts no Box run.
 test("suggestions are read per library, and no tool starts an agent run", async () => {
   const client = await connect();
   const names = (await client.listTools()).tools.map((t) => t.name);
