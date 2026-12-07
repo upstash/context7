@@ -33,13 +33,9 @@ The agents work on the Free plan with a monthly allowance for each site. Pro has
 
 ## Context7 Agent
 
-The Context7 Agent works from suggestions. Suggestions come from the questions that AI agents ask Context7 about your docs. When its schedule comes around, the agent picks up the pending suggestions on its own.
+The Context7 Agent works from gaps. Gaps come from the questions that AI agents ask Context7 about your docs, and they are listed on the library's **Gaps** tab in Library Owners. Press **Fix** on a gap to start a run for it; there is no schedule.
 
-A run verifies each suggestion against the repository and edits only the configured docs path. Up to 10 suggestions go into one pull request. A run waits while its last pull request is still open, so unreviewed pull requests do not stack up.
-
-### Schedule
-
-New sites start with the schedule disabled. Turn the agent on and choose **Daily** or **Weekly**. Turning it on selects **Weekly** first. A scheduled run starts only when at least one suggestion is waiting.
+A run verifies the gap against the repository, edits only the configured docs path and opens one pull request. The gap shows its pull request while the pull request is open.
 
 ## Build Fix Agent
 
