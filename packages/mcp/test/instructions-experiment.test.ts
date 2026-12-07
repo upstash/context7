@@ -122,6 +122,7 @@ describe("treatment text in the config", () => {
       "text",
       { instructions: "  " },
       { instructions: "x".repeat(CODEX_FIRST_LINE_LIMIT + 1) },
+      { instructions: "\nCall Context7 first." },
       { instructions: `First line.\n\n${"x".repeat(2_000)}` },
       { toolSummaries: { resolveLibraryId: "Resolve first." } },
       { toolSummaries: { ...toolSummaries, resolveLibraryId: "x".repeat(300) } },
@@ -129,7 +130,7 @@ describe("treatment text in the config", () => {
     ]) {
       expect(parse(treatment)).toBeUndefined();
     }
-    expect(errors).toHaveBeenCalledTimes(7);
+    expect(errors).toHaveBeenCalledTimes(8);
     errors.mockRestore();
   });
 
@@ -193,6 +194,8 @@ describe("fetchInstructionsExperimentConfig", () => {
     expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toMatch(
       /\/v2\/mcp\/instructions-experiment$/
     );
+    // The config's text becomes the server instructions, so a redirect elsewhere is refused.
+    expect((fetchMock.mock.calls[0] as unknown[])[1]).toMatchObject({ redirect: "error" });
   });
 
   test("retries a failed request, but not a 404 (no experiment configured)", async () => {

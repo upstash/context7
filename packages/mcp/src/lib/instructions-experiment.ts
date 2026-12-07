@@ -100,6 +100,8 @@ export function parseTreatmentText(value: unknown): TreatmentText | undefined | 
   if (instructions !== undefined && instructions !== null) {
     if (!nonEmpty(instructions)) return "the instructions are empty";
     const firstLine = instructions.split("\n")[0]!;
+    // Codex shows only this line, so a blank one would show nothing.
+    if (!nonEmpty(firstLine)) return "the first line is empty";
     if (firstLine.length > CODEX_FIRST_LINE_LIMIT) {
       return `the first line has ${firstLine.length} characters; Codex shows ${CODEX_FIRST_LINE_LIMIT}`;
     }
@@ -145,7 +147,11 @@ export const PRODUCTION_ONLY: InstructionsExperimentConfig = {
 const CONFIG_ATTEMPTS = 3;
 const CONFIG_TIMEOUT_MS = 5_000;
 
-/** Reads the config from context7app, with retries; undefined when it cannot. */
+/**
+ * Reads the config from context7app, with retries; undefined when it cannot. The treatment
+ * text in it becomes the server instructions, so the read trusts only the API host over TLS,
+ * like the docs this server serves, and refuses redirects.
+ */
 export async function fetchInstructionsExperimentConfig(
   options: { attempts?: number; retryDelayMs?: number } = {}
 ): Promise<InstructionsExperimentConfig | undefined> {
@@ -154,6 +160,7 @@ export async function fetchInstructionsExperimentConfig(
     try {
       const response = await fetch(`${CONTEXT7_API_BASE_URL}/v2/mcp/instructions-experiment`, {
         headers: { "X-Context7-Source": "mcp-server" },
+        redirect: "error",
         signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS),
       });
       // 404: no experiment is configured, which is an answer, not an error to retry.
