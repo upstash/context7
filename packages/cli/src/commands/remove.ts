@@ -24,6 +24,7 @@ import {
   removeTomlServer,
 } from "../setup/mcp-writer.js";
 import { hasOpenCodeServer, removeOpenCodeServer } from "../setup/opencode-editor.js";
+import { assertScopedPath } from "../utils/project-path.js";
 import { join } from "path";
 import { access, readFile, rm, writeFile } from "fs/promises";
 
@@ -332,6 +333,7 @@ async function uninstallMcp(agentName: SetupAgent, scope: Scope): Promise<Cleanu
   const mcpPath = await resolveMcpPath(mcpCandidates);
 
   try {
+    await assertScopedPath(scope, mcpPath);
     if (mcpPath.endsWith(".toml")) {
       const { removed } = await removeTomlServer(mcpPath, "context7");
       return { status: removed ? "removed" : "not found", path: mcpPath };
@@ -370,6 +372,7 @@ async function uninstallRule(agentName: SetupAgent, scope: Scope): Promise<Clean
     const targetPath = join(rulePath, rule.filename);
 
     try {
+      await assertScopedPath(scope, targetPath, "delete");
       await rm(targetPath);
       return { status: "removed", path: targetPath };
     } catch (err) {
@@ -387,6 +390,7 @@ async function uninstallRule(agentName: SetupAgent, scope: Scope): Promise<Clean
     if (!existing.includes(CONTEXT7_SECTION_MARKER)) {
       return { status: "not found", path: filePath };
     }
+    await assertScopedPath(scope, filePath);
 
     const escapedMarker = CONTEXT7_SECTION_MARKER.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     // The file may have CRLF line endings (e.g. checked out by Git for Windows).
@@ -485,6 +489,7 @@ async function uninstallSkills(
       continue;
     }
     try {
+      await assertScopedPath(scope, skillPath, "delete");
       await rm(skillPath, { recursive: true });
       results.push({ name: skillName, status: "removed", path: skillPath });
     } catch (err) {

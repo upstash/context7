@@ -4,10 +4,15 @@ import { resolve, dirname } from "path";
 import type { SkillFile } from "../types.js";
 import { assertSkillNameInRoot } from "./skill-name.js";
 
+/**
+ * `checkPath` runs on each file path before anything is created for it; a
+ * project install passes the check that keeps writes inside the project.
+ */
 export async function installSkillFiles(
   skillName: string,
   files: SkillFile[],
-  skillsRoot: string
+  skillsRoot: string,
+  checkPath?: (filePath: string) => Promise<void>
 ): Promise<void> {
   const skillDir = assertSkillNameInRoot(skillsRoot, skillName);
 
@@ -22,6 +27,8 @@ export async function installSkillFiles(
     ) {
       throw new Error(`Skill file path "${file.path}" resolves outside the target directory`);
     }
+
+    await checkPath?.(filePath);
 
     const fileDir = dirname(filePath);
 

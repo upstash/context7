@@ -9,6 +9,7 @@ import { log } from "../utils/logger.js";
 import { checkboxWithHover } from "../utils/prompts.js";
 import { trackEvent } from "../utils/tracking.js";
 import { installSkillFiles } from "../utils/installer.js";
+import { assertInsideProject, assertScopedPath } from "../utils/project-path.js";
 import { performLogin } from "./auth.js";
 import { saveTokens, getValidAccessToken } from "../utils/auth.js";
 import type { SkillFile } from "../types.js";
@@ -369,12 +370,14 @@ async function installRule(
     const ruleDir =
       scope === "global" ? rule.dir("global") : join(process.cwd(), rule.dir("project"));
     const rulePath = join(ruleDir, rule.filename);
+    await assertScopedPath(scope, rulePath);
     await mkdir(dirname(rulePath), { recursive: true });
     await writeFile(rulePath, ruleContent, "utf-8");
     return { status: "installed", path: rulePath };
   }
 
   const filePath = await resolveAppendRuleFile(rule, scope);
+  await assertScopedPath(scope, filePath);
   const escapedMarker = rule.sectionMarker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const section = `${rule.sectionMarker}\n${content}${rule.sectionMarker}`;
 
@@ -457,8 +460,11 @@ async function setupAgent(
 }> {
   const agent = getAgent(agentName);
 
+  // An agent with no project-level MCP config is configured globally either way.
+  const mcpScope: Scope =
+    scope === "global" || agent.mcp.projectPaths.length === 0 ? "global" : "project";
   const mcpCandidates =
-    scope === "global" || agent.mcp.projectPaths.length === 0
+    mcpScope === "global"
       ? agent.mcp.globalPaths
       : agent.mcp.projectPaths.map((p) => join(process.cwd(), p));
   const mcpPath = await resolveMcpPath(mcpCandidates);
@@ -466,6 +472,7 @@ async function setupAgent(
   let mcpStatus: string;
   let signInCommand: string | undefined;
   try {
+    await assertScopedPath(mcpScope, mcpPath);
     let alreadyExists: boolean;
     if (mcpPath.endsWith(".toml")) {
       const apiKey = auth.mode === "api-key" ? auth.apiKey : undefined;
@@ -529,7 +536,12 @@ async function setupAgent(
 
   let skillStatus: string;
   try {
-    await installSkillFiles(agent.skill.name, skillPayload.files, skillDir);
+    await installSkillFiles(
+      agent.skill.name,
+      skillPayload.files,
+      skillDir,
+      scope === "project" ? assertInsideProject : undefined
+    );
     skillStatus = skillPayload.status;
   } catch (err) {
     skillStatus = `failed: ${err instanceof Error ? err.message : String(err)}`;
@@ -630,7 +642,12 @@ async function setupCliAgent(
   let skillStatus: string;
   try {
     const files = customizeSkillFilesForAgent(agentName, "find-docs", skillFiles);
-    await installSkillFiles("find-docs", files, skillDir);
+    await installSkillFiles(
+      "find-docs",
+      files,
+      skillDir,
+      scope === "project" ? assertInsideProject : undefined
+    );
     skillStatus = "installed";
   } catch (err) {
     skillStatus = `failed: ${err instanceof Error ? err.message : String(err)}`;
