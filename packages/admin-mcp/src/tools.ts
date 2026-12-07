@@ -1558,7 +1558,7 @@ export const TOOLS = [
     name: "docs7_get_agent_runs",
     title: "Get agent runs",
     description:
-      "Get the agent run history of a Docs7 site, newest first: `improve` (Context7 Agent and Build Fix Agent), `review` (PR Review Agent) or `watch` (Code Watch Agent). Each run has its state (running, completed, failed or superseded) and its pull request. The Context7 Agent runs when an owner presses Fix in Library Owners; the other agents run on their schedules (docs7_update_site). This server does not start them.",
+      "Get the agent run history of a Docs7 site, newest first: `improve` (Context7 Agent and Build Fix Agent), `review` (PR Review Agent) or `watch` (Code Watch Agent). Each run has its state (running, completed, failed or superseded) and its pull request. The Context7 Agent runs when an owner presses Fix in Library Owners; the other agents follow their settings (docs7_update_site). This server does not start them.",
     kind: "read",
     untrusted: true,
     args: {
