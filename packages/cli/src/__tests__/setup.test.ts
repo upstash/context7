@@ -640,7 +640,7 @@ describe("agent config integration", () => {
     test("notes that Cursor loads rule files only from a project", () => {
       const rule = agent.rule;
       if (rule.kind !== "file") throw new Error("expected a file rule");
-      expect(rule.note?.("global")).toContain("ctx7 setup --cursor --project");
+      expect(rule.note?.("global")).toContain("again with --project");
       expect(rule.note?.("project")).toBeUndefined();
     });
   });

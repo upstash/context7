@@ -349,7 +349,7 @@ const agents = {
       // are User Rules in Cursor Settings; only self-hosted cloud agents read ~/.cursor/rules.
       note: (scope) =>
         scope === "global"
-          ? "Cursor loads rule files only from a project. Run `ctx7 setup --cursor --project` in each project, or add the rule to User Rules in Cursor Settings."
+          ? "Cursor loads rule files only from a project. Run this setup again with --project in each project, or add the rule to User Rules in Cursor Settings."
           : undefined,
     },
     skill: {
@@ -518,7 +518,13 @@ const agents = {
     },
     detect: {
       projectPaths: [".agent"],
-      globalPaths: [join(homedir(), ".gemini", "antigravity"), join(homedir(), ".agent")],
+      // The app keeps its data in ~/.gemini/antigravity and the agy CLI in
+      // ~/.gemini/antigravity-cli. A project keeps Antigravity's own files in .agent;
+      // .agents is shared by many agents, so it does not identify Antigravity.
+      globalPaths: [
+        join(homedir(), ".gemini", "antigravity"),
+        join(homedir(), ".gemini", "antigravity-cli"),
+      ],
     },
   },
 
