@@ -210,48 +210,44 @@ type AgentRun = {
 };
 
 /**
- * The input kind of the retired Build Fix Agent. The improve history can still
- * hold its older runs; they are not counted.
+ * Whether a run of the improve history is a Context7 Agent run. The history can still hold older
+ * runs of the retired Build Fix Agent (input kind "health"); they are not Context7 Agent runs.
  */
-const BUILD_FIX_RUN_KIND = "health";
+function isContext7Run(run: { input?: unknown }): boolean {
+  const input = run.input as { kind?: unknown } | undefined;
+  return input?.kind !== "health";
+}
 
 /** The most runs the agent-runs route gives per history. */
 export const AGENT_HISTORY_LIMIT = 50;
 
 /**
- * This UTC month's Context7 Agent runs and the states of their pull requests,
- * read from the newest 50 runs of the improve history, as the dashboard's
- * Agents card counts them. Superseded runs are left out, as there. When the
- * newest 50 all fall inside the month, older runs of the month are not read:
- * `minimumCounts` says so.
+ * This UTC month's Context7 Agent runs, failed runs and the states of their pull requests, read
+ * from the newest 50 runs of the improve history, as the dashboard's Agents card counts them.
+ * Superseded runs are left out, as there. When the newest 50 all fall inside the month, older
+ * runs of the month are not read: `minimumCounts` is then true.
  */
 export function agentActivity(improve: AgentRun[], now = new Date()): Record<string, unknown> {
   const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
   const inMonth = (run: AgentRun) =>
     typeof run.createdAt === "string" && Date.parse(run.createdAt) >= monthStart;
   const minimumCounts = improve.length >= AGENT_HISTORY_LIMIT && improve.every(inMonth);
-  const runs: Record<string, number> = {};
-  const failedRuns: Record<string, number> = {};
-  const pullRequests: Record<string, Record<string, number>> = {};
+  let runs = 0;
+  let failedRuns = 0;
+  const pullRequests: Record<string, number> = {};
   for (const run of improve) {
-    if (run.state === "superseded" || !inMonth(run)) continue;
-    if (run.input?.kind === BUILD_FIX_RUN_KIND) continue;
-    // Results stay keyed by agent, as before the other agents were retired.
-    const agent = "context7";
-    runs[agent] = (runs[agent] ?? 0) + 1;
-    if (run.state === "failed") failedRuns[agent] = (failedRuns[agent] ?? 0) + 1;
+    if (run.state === "superseded" || !inMonth(run) || !isContext7Run(run)) continue;
+    runs += 1;
+    if (run.state === "failed") failedRuns += 1;
     const state = run.pullRequest?.state;
-    if (typeof state === "string") {
-      const counts = (pullRequests[agent] ??= {});
-      counts[state] = (counts[state] ?? 0) + 1;
-    }
+    if (typeof state === "string") pullRequests[state] = (pullRequests[state] ?? 0) + 1;
   }
   return {
     month: new Date(monthStart).toISOString().slice(0, 7),
     runs,
     failedRuns,
     pullRequests,
-    minimumCounts: minimumCounts ? ["context7"] : undefined,
+    ...(minimumCounts ? { minimumCounts: true } : {}),
   };
 }
 
@@ -1215,7 +1211,7 @@ export const TOOLS = [
     name: "docs7_get_site",
     title: "Get Docs7 site",
     description:
-      "Get one Docs7 site: settings and custom domain. For a GitHub site also: whether the Docs7 GitHub App still has the access builds and agents need (`githubAccess`), and agent usage (the plan, whether this month's agent runs are used up, this UTC month's runs, failed runs and pull request states by agent). For a site without hosting: its stage on the way to hosting (`migration`) and, with an analytics URL, whether that page serves the analytics script (`analyticsScript`).",
+      "Get one Docs7 site: settings and custom domain. For a GitHub site also: whether the Docs7 GitHub App still has the access builds and agents need (`githubAccess`), and agent usage (the plan, whether this month's agent runs are used up, this UTC month's runs, failed runs and pull request states). For a site without hosting: its stage on the way to hosting (`migration`) and, with an analytics URL, whether that page serves the analytics script (`analyticsScript`).",
     kind: "read",
     args: { site_id: siteId },
     run: async ({ teamspace, site_id }, api) => {
@@ -1496,17 +1492,15 @@ export const TOOLS = [
       limit: z.number().int().min(1).max(50).optional().describe("Newest n runs."),
     },
     run: async ({ teamspace, site_id, limit }, api) => {
+      // Read the whole page, then filter out older Build Fix runs and keep the newest `limit`,
+      // so a limit is never filled short by runs that are not Context7 Agent runs.
       const body = (await api.get(`${site(teamspace, site_id)}/agent-runs`, {
         history: "improve",
-        limit,
+        limit: AGENT_HISTORY_LIMIT,
       })) as {
         data?: Record<string, unknown>[];
       };
-      // Older Build Fix runs (kind "health") still sit in the improve history; they are not
-      // Context7 Agent runs, as in agentActivity.
-      const runs = (body?.data ?? []).filter(
-        (run) => (run.input as { kind?: unknown } | undefined)?.kind !== BUILD_FIX_RUN_KIND
-      );
+      const runs = (body?.data ?? []).filter(isContext7Run).slice(0, limit ?? AGENT_HISTORY_LIMIT);
       return { data: runs.map(runView) };
     },
   }),

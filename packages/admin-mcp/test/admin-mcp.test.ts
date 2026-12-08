@@ -715,9 +715,9 @@ test("agent usage counts this UTC month's Context7 Agent runs, without supersede
   );
   expect(usage).toEqual({
     month: "2026-10",
-    runs: { context7: 3 },
-    failedRuns: { context7: 1 },
-    pullRequests: { context7: { merged: 1, open: 1 } },
+    runs: 3,
+    failedRuns: 1,
+    pullRequests: { merged: 1, open: 1 },
   });
 });
 
@@ -744,6 +744,29 @@ test("docs7_get_agent_runs turns the summary's result blocks into fields", async
     suggestionResults: [{ suggestion: 1, status: "fixed" }],
     summary: "- **One** — done",
   });
+});
+
+test("docs7_get_agent_runs reads a full page and fills the limit with Context7 Agent runs", async () => {
+  apiReply = () => ({
+    body: {
+      data: [
+        { id: "health-1", input: { kind: "health" } },
+        { id: "fix-1", input: { kind: "suggestions" } },
+        { id: "fix-2", input: { kind: "suggestions" } },
+        { id: "fix-3", input: { kind: "suggestions" } },
+      ],
+    },
+  });
+  const result = await (
+    await connect()
+  ).callTool({
+    name: "docs7_get_agent_runs",
+    arguments: { teamspace: TS, site_id: "s-1", limit: 2 },
+  });
+  const body = JSON.parse(text(result).split("\n").slice(2, -1).join("\n"));
+  expect(body.data.map((run: { id: string }) => run.id)).toEqual(["fix-1", "fix-2"]);
+  const call = apiCalls.find((c) => c.path.includes("/agent-runs"))!;
+  expect(new URLSearchParams(call.path.split("?")[1]).get("limit")).toBe("50");
 });
 
 test("docs7_get_agent_runs leaves out older Build Fix runs", async () => {
@@ -902,7 +925,7 @@ test("agent usage says when the history may hold more runs this month", () => {
     input: { kind: "suggestions" },
   }));
   const usage = agentActivity(full, new Date("2026-10-22T00:00:00Z"));
-  expect(usage).toMatchObject({ runs: { context7: 50 }, minimumCounts: ["context7"] });
+  expect(usage).toMatchObject({ runs: 50, minimumCounts: true });
 });
 
 test("approve reads the policies first, so a rejected credential writes nothing", async () => {
