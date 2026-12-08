@@ -3,7 +3,7 @@ title: Builds
 description: Configure production builds, previews, and local builds
 ---
 
-Publish from a connected GitHub repository or upload local files with [`docs7 deploy`](/docs7/cli#deploy). For GitHub sites, Docs7 reads the configured documentation folder whenever it builds.
+Publish from a connected GitHub repository. Docs7 reads the configured documentation folder whenever it builds.
 
 The folder must contain `docs.json` or `mint.json`. It can also contain MDX pages, assets, snippets, OpenAPI files, and any other files referenced by the documentation.
 
@@ -32,10 +32,9 @@ Docs7 starts a production build when:
 
 1. You publish a site for the first time.
 2. You push a commit to the production branch.
-3. You click **Redeploy** on the library's **Docs7** tab.
-4. You run `docs7 deploy` for a CLI site.
+3. You click **Redeploy** on the [Docs7 page](https://context7.com/docs7) or the library's **Docs7** tab.
 
-For GitHub builds, Docs7 resolves the exact commit, checks out the repository, and reads the configured docs path. CLI builds use the uploaded local files instead. Both render the pages, build the search index, run documentation health checks, and publish the completed release.
+Docs7 resolves the exact commit, checks out the repository, and reads the configured docs path. It renders the pages, builds the search index, runs documentation health checks, and publishes the completed release.
 
 Publication happens only after the release is ready. If a build fails, the previous successful release stays live.
 
@@ -60,7 +59,7 @@ You can also create a preview for a selected branch manually. Open a preview bui
 
 ## Inspect a build
 
-On the library's **Docs7** tab, select a row in the **Builds** card. GitHub builds record the branch, commit, trigger, status, and commit message. A CLI site has no library tab until you [connect GitHub](/docs7/cli#connect-github-later); it is listed on [Sites without a library](/library-owners#docs7-and-ask-moved-here). The CLI prints the result of each build.
+On the [Docs7 page](https://context7.com/docs7) or the library's **Docs7** tab, select a row in the **Builds** card. Builds record the branch, commit, trigger, status, and commit message.
 
 The detail view contains:
 
@@ -85,7 +84,7 @@ docs7 dev ./docs --host 0.0.0.0
 
 Use `--port` to change the port and `--host` to bind another address. The first run downloads the Docs7 renderer and caches it for later previews.
 
-To publish local files, run `docs7 login`, then `docs7 deploy`. See the [CLI reference](/docs7/cli) for production and preview deployments.
+To publish, connect the repository on the [Docs7 page](https://context7.com/docs7). See the [CLI reference](/docs7/cli).
 
 <Warning>
 A local preview executes trusted MDX with your local user permissions. Do not run it against a documentation source you do not trust.

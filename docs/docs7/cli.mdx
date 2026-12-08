@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: Preview, sign in, and deploy documentation with the Docs7 CLI
+description: Preview documentation locally with the Docs7 CLI
 ---
 
 ## Install
@@ -11,37 +11,13 @@ Use Node.js 20.19 or newer:
 npm install -g @upstash/docs7
 ```
 
-You can also run commands without a global installation, such as `npx @upstash/docs7 deploy`.
+You can also run it without a global installation: `npx @upstash/docs7 dev`.
 
-| Command              | What it does                                      |
-| -------------------- | ------------------------------------------------- |
-| `docs7 dev [dir]`    | Preview your docs locally with live reload.       |
-| `docs7 login`        | Sign in with your Context7 account.               |
-| `docs7 whoami`       | Show your saved login status and teamspace.       |
-| `docs7 logout`       | Remove your saved Docs7 login.                    |
-| `docs7 deploy [dir]` | Upload your local docs and publish to production. |
+| Command           | What it does                                |
+| ----------------- | ------------------------------------------- |
+| `docs7 dev [dir]` | Preview your docs locally with live reload. |
 
-For `dev` and `deploy`, the directory defaults to the current folder. It must contain `docs.json` or `mint.json`.
-
-## Sign in
-
-```bash
-docs7 login
-```
-
-The CLI shows a one-time code and an approval link. Press Enter to open the browser, then approve access with your Context7 account.
-
-To open the link yourself, including on another device:
-
-```bash
-docs7 login --no-browser
-```
-
-Use `docs7 whoami` to check your login. To change accounts, run `docs7 logout`, then `docs7 login` again.
-
-Docs7 stores its login in `~/.config/docs7/credentials.json`. If `XDG_CONFIG_HOME` is an absolute path, it uses that directory instead of `~/.config`. Docs7 does not read or change credentials saved by `ctx7 login`.
-
-For deployment without browser login, set `CONTEXT7_API_KEY` in your environment, such as a CI secret. This key takes priority over the saved login for `docs7 deploy`. `docs7 logout` removes only the saved login, not the environment variable.
+The directory defaults to the current folder. It must contain `docs.json` or `mint.json`.
 
 ## Preview locally
 
@@ -57,67 +33,12 @@ The default address is `http://localhost:3000`. If that port is in use, the serv
   you trust.
 </Warning>
 
-## Deploy
+## Publish
 
-After login, run this from your documentation folder:
+Docs7 publishes sites from GitHub. Connect your repository on the [Docs7 page](https://context7.com/docs7); see [Quickstart](/docs7/quickstart#with-github). `docs7 deploy`, `docs7 login`, and `docs7 whoami` are retired.
 
-```bash
-docs7 deploy
-```
+### Sites deployed with the CLI
 
-Or pass the folder:
+Sites deployed earlier with `docs7 deploy` stay online with their address and deployment history. To update one, open it on the [Docs7 page](https://context7.com/docs7) and select **Connect GitHub**, then choose the repository. GitHub becomes the source: push to the connected production branch to update the site. See [Builds](/docs7/builds) for automatic deployments and pull request previews.
 
-```bash
-docs7 deploy ./docs
-```
-
-No GitHub repository is required. The CLI uploads your local files and waits for the build. It prints the public URL when the site is ready.
-
-The first deployment creates a site using the required `name` in `docs.json` or `mint.json`. The name must be nonempty. Docs7 assigns an available `*.docs7.io` address from the name.
-
-The CLI saves the site ID in `.docs7/project.json` inside the documentation folder. Keep this file. Later runs update that same site, even if the assigned address differs from the name. They do not create another site or use another site slot.
-
-<Note>
-  A teamspace can have three Docs7 sites, GitHub and CLI sites together. Updating
-  an existing site does not count as adding a site.
-</Note>
-
-### Deploy options
-
-| Option          | What it does                                                                               |
-| --------------- | ------------------------------------------------------------------------------------------ |
-| `--preview`     | Create a preview without replacing production.                                             |
-| `--slug <slug>` | Request the site's address when you first create it. Not available for a linked directory. |
-
-To request an address for a new site, use `docs7 deploy --slug acme-docs` on its first deployment. For later updates, run `docs7 deploy` without `--slug`.
-
-To create a preview:
-
-```bash
-docs7 deploy --preview
-```
-
-### Files in the upload
-
-Docs7 excludes common private paths, symbolic links, and build folders such as `node_modules`, `.next`, and `dist`.
-
-It also excludes all files and folders whose names start with a dot, except `.docs7ignore`, `.mintignore`, and `.gitignore` in the documentation root.
-
-Add project-specific exclusions to `.docs7ignore` or `.mintignore` in the documentation folder:
-
-```text .docs7ignore
-drafts/
-internal-notes.md
-```
-
-The upload does not use `.gitignore` rules. This lets you deploy generated docs that Git ignores. Check the folder for private files and add exclusions before you deploy.
-
-### Connect GitHub later
-
-A CLI site has no repository, so it has no library in [Library Owners](/library-owners). The links that the CLI prints open [Sites without a library](https://context7.com/owners/unlinked), where the site's row has **Connect GitHub**. Select it and choose the repository. The site keeps its address and deployment history. Then claim the repository's library, and the site moves to the library's **Docs7** tab.
-
-After connection, GitHub becomes the source. Push to the connected production branch to update the site. The CLI will no longer deploy to it. See [Builds](/docs7/builds) for automatic deployments and pull request previews.
-
-Until you connect GitHub, use `docs7 deploy` for updates. Automatic GitHub deployments, pull request previews, and the [Context7 Agent](/docs7/agent) are not available.
-
-Move the site onto a library before the [deadline](/library-owners#docs7-and-ask-moved-here): connect GitHub, then claim the repository's library.
+A CLI site has no repository, so it has no library in [Library Owners](/library-owners) and is listed on [Sites without a library](https://context7.com/owners/unlinked). After you connect GitHub, claim the repository's library, and the site shows on the library's **Docs7** tab.
