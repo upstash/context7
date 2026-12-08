@@ -1,6 +1,6 @@
-import { mkdir, readFile, writeFile } from "fs/promises";
-import { dirname } from "path";
+import { readFile } from "fs/promises";
 import { STDIO_PACKAGE } from "./agents.js";
+import { writeChecked, type CheckedPath } from "../utils/checked-path.js";
 
 interface TomlStringToken {
   value: string;
@@ -172,7 +172,7 @@ function isContext7Package(arg: string): boolean {
  * Returns false only when the requested server table is absent.
  */
 export async function patchTomlStdioApiKey(
-  filePath: string,
+  filePath: CheckedPath<"write">,
   serverName: string,
   apiKey: string | undefined
 ): Promise<boolean> {
@@ -213,8 +213,7 @@ export async function patchTomlStdioApiKey(
   }
 
   if (content !== raw) {
-    await mkdir(dirname(filePath), { recursive: true });
-    await writeFile(filePath, content, "utf-8");
+    await writeChecked(filePath, content);
   }
   return true;
 }
