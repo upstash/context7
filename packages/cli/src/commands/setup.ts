@@ -2,13 +2,14 @@ import { Command } from "commander";
 import pc from "picocolors";
 import ora from "ora";
 import { password, select } from "@inquirer/prompts";
-import { mkdir, readFile, writeFile } from "fs/promises";
+import { readFile } from "fs/promises";
 import { dirname } from "path";
 
 import { log } from "../utils/logger.js";
 import { checkboxWithHover } from "../utils/prompts.js";
 import { trackEvent } from "../utils/tracking.js";
 import { installSkillFiles } from "../utils/installer.js";
+import { writeChecked } from "../utils/checked-path.js";
 import { performLogin } from "./auth.js";
 import { saveTokens, getValidAccessToken } from "../utils/auth.js";
 import type { SkillFile } from "../types.js";
@@ -25,7 +26,9 @@ import {
   type AgentOptionKey,
   getAgent,
   detectAgents,
-  agentTargets,
+  ruleTarget,
+  setupMcpTarget,
+  skillsTarget,
   type AgentTarget,
 } from "../setup/agents.js";
 import {
@@ -365,8 +368,7 @@ async function installRule(
   const filePath = await target.checked("write");
 
   if (rule.kind === "file") {
-    await mkdir(dirname(filePath), { recursive: true });
-    await writeFile(filePath, `${rule.contentPrefix ?? ""}${content}`, "utf-8");
+    await writeChecked(filePath, `${rule.contentPrefix ?? ""}${content}`);
     return { status: "installed", path: filePath };
   }
 
@@ -388,14 +390,13 @@ async function installRule(
     const updated = existing.replace(regex, (_match, eol: string) =>
       section.replace(/\r?\n/g, eol)
     );
-    await writeFile(filePath, updated, "utf-8");
+    await writeChecked(filePath, updated);
     return { status: "updated", path: filePath };
   }
 
   const separator =
     existing.length > 0 && !existing.endsWith("\n") ? "\n\n" : existing.length > 0 ? "\n" : "";
-  await mkdir(dirname(filePath), { recursive: true });
-  await writeFile(filePath, existing + separator + section + "\n", "utf-8");
+  await writeChecked(filePath, existing + separator + section + "\n");
   return { status: "installed", path: filePath };
 }
 
@@ -451,12 +452,13 @@ async function setupAgent(
   signInCommand?: string;
 }> {
   const agent = getAgent(agentName);
-  const targets = await agentTargets(agentName, scope);
+  const mcp = await setupMcpTarget(agentName, scope);
+  const skills = skillsTarget(agentName, scope);
 
   let mcpStatus: string;
   let signInCommand: string | undefined;
   try {
-    const mcpPath = await targets.setupMcp.checked("write");
+    const mcpPath = await mcp.checked("write");
     let alreadyExists: boolean;
     if (mcpPath.endsWith(".toml")) {
       const apiKey = auth.mode === "api-key" ? auth.apiKey : undefined;
@@ -504,7 +506,7 @@ async function setupAgent(
       deployment.kind === "custom"
         ? getBundledRuleContent("mcp", agentName)
         : await getRuleContent("mcp", agentName);
-    const result = await installRule(agentName, targets.rule, ruleContent);
+    const result = await installRule(agentName, await ruleTarget(agentName, scope), ruleContent);
     ruleStatus = result.status;
     rulePath = result.path;
   } catch (err) {
@@ -512,11 +514,11 @@ async function setupAgent(
     rulePath = "";
   }
 
-  const skillPath = targets.skills.child(agent.skill.name, "SKILL.md").path;
+  const skillPath = skills.child(agent.skill.name, "SKILL.md").path;
 
   let skillStatus: string;
   try {
-    await installSkillFiles(agent.skill.name, skillPayload.files, targets.skills);
+    await installSkillFiles(agent.skill.name, skillPayload.files, skills);
     skillStatus = skillPayload.status;
   } catch (err) {
     skillStatus = `failed: ${err instanceof Error ? err.message : String(err)}`;
@@ -525,7 +527,7 @@ async function setupAgent(
   return {
     agent: agent.displayName,
     mcpStatus,
-    mcpPath: targets.setupMcp.path,
+    mcpPath: mcp.path,
     ruleStatus,
     rulePath,
     skillStatus,
@@ -608,24 +610,24 @@ async function setupCliAgent(
   scope: Scope,
   skillFiles: Array<{ path: string; content: string }>
 ): Promise<{ skillPath: string; skillStatus: string; rulePath: string; ruleStatus: string }> {
-  const targets = await agentTargets(agentName, scope);
+  const skills = skillsTarget(agentName, scope);
 
   let skillStatus: string;
   try {
     const files = customizeSkillFilesForAgent(agentName, "find-docs", skillFiles);
-    await installSkillFiles("find-docs", files, targets.skills);
+    await installSkillFiles("find-docs", files, skills);
     skillStatus = "installed";
   } catch (err) {
     skillStatus = `failed: ${err instanceof Error ? err.message : String(err)}`;
   }
-  const skillPath = targets.skills.child("find-docs").path;
+  const skillPath = skills.child("find-docs").path;
 
   let ruleStatus: string;
   let rulePath: string;
   try {
     const result = await installRule(
       agentName,
-      targets.rule,
+      await ruleTarget(agentName, scope),
       await getRuleContent("cli", agentName)
     );
     ruleStatus = result.status;

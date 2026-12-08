@@ -81,7 +81,8 @@ export async function assertInsideProject(path: string, use: ProjectPathUse): Pr
   if (!isInside(root, landing)) {
     throw new Error(
       `Refusing to change ${path}: it leads outside this project, to ${landing}. ` +
-        "Remove the symbolic link and run the command again."
+        "--project only changes files inside the current project. " +
+        "Run the command where the link points, or remove the link and run it again."
     );
   }
 }
