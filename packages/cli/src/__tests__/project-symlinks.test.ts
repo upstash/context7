@@ -351,6 +351,20 @@ describe("remove --project", () => {
     expect(output()).toContain("leads outside this project");
   });
 
+  test("does not unlink a context file that links to a section outside the project", async () => {
+    const shared = join(outside, "shared", "AGENTS.md");
+    const onlySection = "<!-- context7 -->\nUse Context7.\n<!-- context7 -->\n";
+    await write(shared, onlySection);
+    await symlink(shared, join(project, "AGENTS.md"));
+
+    await run("remove", "--codex", "--all", "--project", "--yes");
+
+    expect(await readFile(shared, "utf-8")).toBe(onlySection);
+    expect((await lstat(join(project, "AGENTS.md"))).isSymbolicLink()).toBe(true);
+    expect(output()).toContain("leads outside this project");
+    expect(output()).not.toContain("Rule removed");
+  });
+
   test("removes a planted link itself and leaves what it points to", async () => {
     const victim = join(outside, ".ssh", "authorized_keys");
     const outsideSkill = join(outside, "notes");

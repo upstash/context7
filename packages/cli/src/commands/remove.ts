@@ -387,12 +387,14 @@ async function uninstallRule(agentName: SetupAgent, scope: Scope): Promise<Clean
       ""
     );
 
-    // Each use has its own check: a delete removes the entry in its folder,
-    // a write follows a link at the path.
+    // The section was read through the path, so the path must resolve inside
+    // the project (the write check) even when the emptied file is then deleted.
+    // Deleting it also needs the check for a delete, which looks at its folder.
+    const writable = await file.checked("write");
     if (updated.length === 0) {
       await removeChecked(await file.checked("delete"));
     } else {
-      await writeChecked(await file.checked("write"), `${updated}${eol}`);
+      await writeChecked(writable, `${updated}${eol}`);
     }
 
     return { status: "removed", path: filePath };

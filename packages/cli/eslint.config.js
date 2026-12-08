@@ -8,26 +8,17 @@ const tokenStateImports = {
   message: "Use getValidAccessToken() so an expired token refreshes.",
 };
 
-const fileChangeNames = [
-  "appendFile",
-  "copyFile",
-  "cp",
-  "mkdir",
-  "rename",
-  "rm",
-  "rmdir",
-  "symlink",
-  "truncate",
-  "unlink",
-  "writeFile",
-];
+// Setup and remove code may read files with `fs`, and nothing else: every other
+// import (a write, a default or namespace import, a stream, `open`, `chmod`)
+// is reported, so a new one has to be looked at before it is allowed.
+const fileReadNames = ["access", "lstat", "readFile", "readdir", "readlink", "realpath", "stat"];
 const rawFileChangeImports = ["fs/promises", "node:fs/promises", "fs", "node:fs"].map((name) => ({
   name,
-  importNames: name.endsWith("promises")
-    ? fileChangeNames
-    : [...fileChangeNames, ...fileChangeNames.map((fn) => `${fn}Sync`), "promises", "default"],
+  allowImportNames: name.endsWith("promises")
+    ? fileReadNames
+    : [...fileReadNames, ...fileReadNames.map((fn) => `${fn}Sync`), "existsSync", "constants"],
   message:
-    "Use writeChecked() or removeChecked() from utils/checked-path.js with a path from AgentTarget.checked().",
+    "Only read with fs here. Use writeChecked() or removeChecked() from utils/checked-path.js with a path from AgentTarget.checked().",
 }));
 
 export default defineConfig(
