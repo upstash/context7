@@ -40,6 +40,18 @@ The deployment is its own OAuth 2.1 authorization server and follows the [MCP au
 
 Switching back to **Personal API keys** ends every authorization; users approve their clients again if you turn OAuth on later. If `CONTEXT7_PUBLIC_URL` is removed, **OAuth and API keys** accepts only keys, and **OAuth only** accepts only dashboard sessions. The settings card and the server log say so.
 
+## Behind an MCP gateway
+
+If clients connect to an MCP gateway that relays to `/mcp`, they send the gateway's URL as the OAuth `resource`. List that URL in `CONTEXT7_MCP_RESOURCE_ALIASES` and restart the container:
+
+```bash
+CONTEXT7_MCP_RESOURCE_ALIASES=https://mcp-gateway.yourcompany.com/servers/context7/mcp
+```
+
+Separate several URLs with commas. Each must use `https` (`http` only for `localhost`) and have no query string. Tokens stay bound to `<public URL>/mcp`, so the gateway forwards them to `/mcp` unchanged.
+
+The gateway serves its own protected-resource metadata with its URL as `resource` and `<public URL>` in `authorization_servers`. Users' browsers still sign in at the public URL, so they must reach it. **Workspace Settings › Authentication** lists the accepted aliases, and warns about entries it ignores.
+
 ## Client registration
 
 A client identifies itself in one of two ways:
@@ -116,5 +128,5 @@ After 30 days, the user signs in and approves again. Context7 on-premise has no 
 | The client never opens a browser | **MCP authentication** is off |
 | "This app cannot sign in" | An unknown client, an unregistered redirect URI, or a CIMD document the server cannot fetch or accept. The reason is in parentheses |
 | Registration answers `429` for many users | The server is behind a proxy and `CONTEXT7_TRUSTED_PROXY_HOPS` is not set |
-| `(invalid_target)` | The client sent no `resource`, or not `<public URL>/mcp`. Check that it uses the public URL |
+| `(invalid_target)` | The client sent no `resource`, or neither `<public URL>/mcp` nor an alias. Check that it uses the public URL, or add the gateway URL to [`CONTEXT7_MCP_RESOURCE_ALIASES`](#behind-an-mcp-gateway) |
 | `(invalid_request)` with "state is required" | The client did not send `state` |
