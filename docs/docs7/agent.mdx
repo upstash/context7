@@ -20,6 +20,10 @@ There are five agents:
 - **Code Watch Agent** updates the docs when a pull request merges in your code.
 - **Example Check Agent** runs the code examples in your docs against your services and fixes the ones that fail.
 
+<Note>
+  At the Library Owners launch, only the **Context7 Agent** stays: the Build Fix, PR Review, Code Watch, and Example Check agents are retired. Turning one off still works, but a request to turn one on is refused with error `agent_retired`. Until then these agents keep running where they are on.
+</Note>
+
 The **Agents** card holds each agent's settings, and the **Activity** card below it lists every run of every agent, newest first. Select a run to open its pull request on GitHub.
 
 <Frame caption="Activity lists every run, with filters for agent and state.">
