@@ -120,6 +120,7 @@ describe("repoTarget", () => {
     expect(id("https://github.com/pydantic/pydantic-core.git").libraryId).toBe(
       "/pydantic/pydantic-core"
     );
+    expect(id("pydantic/pydantic-core.git").libraryId).toBe("/pydantic/pydantic-core");
     expect(id("https://github.com/a/b/pull/12/files").libraryId).toBe("/a/b");
     expect(id("github.com/a/b/commit/abc123").libraryId).toBe("/a/b");
     expect(id("https://context7.com/vercel/next.js").libraryId).toBe("/vercel/next.js");

@@ -109,7 +109,8 @@ export function repoTarget(
   const context7 =
     /^(?:https?:\/\/)?(?:www\.)?context7\.com(\/[\w.-]+\/[^?#]*?)\/?(?:[?#].*)?$/i.exec(input);
   if (context7) return { libraryId: context7[1], version };
-  if (/^[\w.-]+\/[\w.-]+$/.test(input)) return { libraryId: `/${input}`, version };
+  const bare = /^([\w.-]+)\/([\w.-]+?)(?:\.git)?$/i.exec(input);
+  if (bare) return { libraryId: `/${bare[1]}/${bare[2]}`, version };
   return { libraryId: input, version };
 }
 
