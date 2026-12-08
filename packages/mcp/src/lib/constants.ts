@@ -91,3 +91,17 @@ export function mcpServerCard(resourceUrl = RESOURCE_URL) {
  * deferring it behind tool search. Other clients ignore the key.
  */
 export const ALWAYS_LOAD_META = { "anthropic/alwaysLoad": true } as const;
+
+/**
+ * Tool `_meta` of the treatment arm: also asks Antigravity to load the tool up front. Without
+ * it Antigravity shows the model only the tool names, and it never shows the server
+ * instructions. Move the key into ALWAYS_LOAD_META once the A/B test shows its effect, so
+ * later tests of the instructions text do not carry it in one arm only.
+ */
+export const TREATMENT_ALWAYS_LOAD_META = {
+  ...ALWAYS_LOAD_META,
+  "antigravity/alwaysLoad": true,
+} as const;
+
+/** The up-front loading hints a session's tools carry in `_meta`. */
+export type ToolMeta = Readonly<Record<string, boolean>>;

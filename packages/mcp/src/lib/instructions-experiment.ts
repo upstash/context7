@@ -1,5 +1,10 @@
 import * as jose from "jose";
-import { ALWAYS_LOAD_META, CONTEXT7_API_BASE_URL } from "./constants.js";
+import {
+  ALWAYS_LOAD_META,
+  CONTEXT7_API_BASE_URL,
+  TREATMENT_ALWAYS_LOAD_META,
+  type ToolMeta,
+} from "./constants.js";
 import {
   assertionKeyHmac,
   hasMcpAssertionKey,
@@ -249,7 +254,7 @@ export function instructionsExperimentIdentity(identity: { apiKey?: string }): s
 export interface InstructionsSessionConfig {
   /** Base instructions; research preview may add to them (serverInstructions). */
   instructions: string;
-  toolMeta: typeof ALWAYS_LOAD_META | undefined;
+  toolMeta: ToolMeta | undefined;
   /** First sentences of the resolve-library-id and query-docs descriptions. */
   toolSummaries: ToolSummaries;
   /** Lists that differ by arm (tools/list, server/discover) must not share a cache. */
@@ -361,15 +366,23 @@ const DEFINITION_RETRY_MS = 60_000;
 const INSTRUCTION_METHODS = ["initialize", "server/discover"];
 
 /** What production serves. */
-const PRODUCTION_SESSION = {
+const PRODUCTION_SESSION: {
+  instructions: string;
+  toolMeta: ToolMeta;
+  toolSummaries: ToolSummaries;
+} = {
   instructions: SERVER_INSTRUCTIONS,
   toolMeta: ALWAYS_LOAD_META,
   toolSummaries: TOOL_SUMMARIES,
 };
 
-/** The treatment session: the production one with the parts the config's text replaces. */
+/**
+ * The treatment session: the production one with the parts the config's text replaces, and
+ * tools that Antigravity also loads up front.
+ */
 const treatmentSession = (text: TreatmentText | undefined): typeof PRODUCTION_SESSION => ({
   ...PRODUCTION_SESSION,
+  toolMeta: TREATMENT_ALWAYS_LOAD_META,
   ...(text?.instructions && { instructions: text.instructions }),
   ...(text?.toolSummaries && { toolSummaries: text.toolSummaries }),
 });

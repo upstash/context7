@@ -14,7 +14,7 @@ vi.mock("../src/lib/oauth-token-validation.js", async (importOriginal) => ({
     token.startsWith("oat_checked") ? "user_abc" : undefined,
 }));
 
-import { ALWAYS_LOAD_META } from "../src/lib/constants.js";
+import { ALWAYS_LOAD_META, TREATMENT_ALWAYS_LOAD_META } from "../src/lib/constants.js";
 import {
   createInstructionsExperiment,
   instructionsExperimentIdentity,
@@ -373,15 +373,28 @@ describe("sessionConfig", () => {
     signedIn: true,
   });
 
-  test("both arms get the production text, alwaysLoad, and private lists while no treatment is set", () => {
+  test("both arms get the production text and private lists while no treatment is set", () => {
     for (const variant of ["control", "treatment"] as const) {
       expect(experiment(50).sessionConfig(arm(variant))).toEqual({
         instructions: SERVER_INSTRUCTIONS,
-        toolMeta: ALWAYS_LOAD_META,
+        toolMeta: variant === "control" ? ALWAYS_LOAD_META : TREATMENT_ALWAYS_LOAD_META,
         toolSummaries: TOOL_SUMMARIES,
         privateLists: true,
       });
     }
+  });
+
+  test("only the treatment arm asks Antigravity to load the tools up front", () => {
+    const half = experiment(50);
+    expect(half.sessionConfig(arm("control")).toolMeta).toEqual({ "anthropic/alwaysLoad": true });
+    expect(half.sessionConfig(arm("treatment")).toolMeta).toEqual({
+      "anthropic/alwaysLoad": true,
+      "antigravity/alwaysLoad": true,
+    });
+    // Share 0 without an experiment ID gives everyone the treatment arm.
+    expect(experiment(0, null).sessionConfig(undefined).toolMeta).toEqual(
+      TREATMENT_ALWAYS_LOAD_META
+    );
   });
 
   test("without a test, everyone gets the production text and alwaysLoad", () => {
