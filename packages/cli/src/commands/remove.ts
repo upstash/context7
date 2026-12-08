@@ -9,9 +9,10 @@ import {
   LISTED_AGENT_NAMES,
   agentOptionKey,
   type AgentOptionKey,
-  agentTargets,
   findInstalledRule,
   getAgent,
+  mcpTarget,
+  ruleTarget,
   skillsTarget,
   type Scope,
   type SetupAgent,
@@ -26,7 +27,8 @@ import {
 } from "../setup/mcp-writer.js";
 import { hasOpenCodeServer, removeOpenCodeServer } from "../setup/opencode-editor.js";
 import { entryExists, pathExists } from "../utils/path-exists.js";
-import { readFile, rm, writeFile } from "fs/promises";
+import { removeChecked, writeChecked } from "../utils/checked-path.js";
+import { readFile } from "fs/promises";
 
 type UninstallMode = "mcp" | "cli";
 
@@ -201,7 +203,7 @@ async function hasContext7Entry(agentName: SetupAgent, mcpPath: string): Promise
 async function hasMcpConfig(agentName: SetupAgent, scope: Scope): Promise<boolean> {
   // Agents with no project-level MCP (e.g. Antigravity) only have a global
   // config — there's nothing to detect at project scope.
-  const { mcp } = await agentTargets(agentName, scope);
+  const mcp = await mcpTarget(agentName, scope);
   if (!mcp) return false;
 
   try {
@@ -298,7 +300,7 @@ async function resolveModes(
 
 async function uninstallMcp(agentName: SetupAgent, scope: Scope): Promise<CleanupStatus> {
   const agent = getAgent(agentName);
-  const { mcp } = await agentTargets(agentName, scope);
+  const mcp = await mcpTarget(agentName, scope);
   if (!mcp) return { status: "not found", path: "" };
 
   try {
@@ -341,13 +343,13 @@ async function uninstallMcp(agentName: SetupAgent, scope: Scope): Promise<Cleanu
 }
 
 async function uninstallRule(agentName: SetupAgent, scope: Scope): Promise<CleanupStatus> {
-  const { rule } = await agentTargets(agentName, scope);
+  const rule = await ruleTarget(agentName, scope);
 
   if (getAgent(agentName).rule.kind === "file") {
     try {
       // Nothing at the path is "not found", wherever its folder leads.
       if (!(await entryExists(rule.path))) return { status: "not found", path: rule.path };
-      await rm(await rule.checked("delete"));
+      await removeChecked(await rule.checked("delete"));
       return { status: "removed", path: rule.path };
     } catch (err) {
       const error = err as NodeJS.ErrnoException;
@@ -364,7 +366,6 @@ async function uninstallRule(agentName: SetupAgent, scope: Scope): Promise<Clean
     if (!existing.includes(CONTEXT7_SECTION_MARKER)) {
       return { status: "not found", path: filePath };
     }
-    await file.checked("write");
 
     const escapedMarker = CONTEXT7_SECTION_MARKER.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     // The file may have CRLF line endings (e.g. checked out by Git for Windows).
@@ -386,10 +387,12 @@ async function uninstallRule(agentName: SetupAgent, scope: Scope): Promise<Clean
       ""
     );
 
+    // Each use has its own check: a delete removes the entry in its folder,
+    // a write follows a link at the path.
     if (updated.length === 0) {
-      await rm(filePath);
+      await removeChecked(await file.checked("delete"));
     } else {
-      await writeFile(filePath, `${updated}${eol}`, "utf-8");
+      await writeChecked(await file.checked("write"), `${updated}${eol}`);
     }
 
     return { status: "removed", path: filePath };
@@ -461,7 +464,7 @@ async function uninstallSkills(
         results.push({ name: skillName, status: "not found", path: skillPath });
         continue;
       }
-      await rm(await skill.checked("delete"), { recursive: true });
+      await removeChecked(await skill.checked("delete"), { recursive: true });
       results.push({ name: skillName, status: "removed", path: skillPath });
     } catch (err) {
       const error = err as NodeJS.ErrnoException;

@@ -194,20 +194,6 @@ describe("assertInsideProject", () => {
   });
 });
 
-describe("where project paths come from", () => {
-  // A command that joins the current folder itself gets a path with no check.
-  test.each(["commands/setup.ts", "commands/remove.ts", "utils/installer.ts"])(
-    "%s takes its paths from agent targets",
-    async (file) => {
-      const source = await readFile(new URL(`../${file}`, import.meta.url), "utf-8");
-
-      expect(source).not.toContain("process.cwd()");
-      expect(source).not.toContain("assertInsideProject");
-      expect(source).not.toMatch(/scope === "(global|project)"/);
-    }
-  );
-});
-
 describe("setup --project", () => {
   test("does not write the rule through a link to a file outside the project", async () => {
     const victim = join(outside, ".ssh", "authorized_keys");
@@ -222,6 +208,8 @@ describe("setup --project", () => {
 
     expect(await readFile(victim, "utf-8")).toBe(KEPT);
     expect(output()).toContain("leads outside this project");
+    expect(output()).toContain("--project only changes files inside the current project");
+    expect(output()).toContain("Run the command where the link points");
     // The parts of the setup that stay inside the project are still installed.
     expect(await exists(join(project, ".mcp.json"))).toBe(true);
     expect(await exists(join(project, ".claude", "skills", "context7-mcp", "SKILL.md"))).toBe(true);

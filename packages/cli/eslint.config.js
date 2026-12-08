@@ -2,6 +2,34 @@ import { defineConfig } from "eslint/config";
 import tseslint from "typescript-eslint";
 import eslintPluginPrettier from "eslint-plugin-prettier";
 
+const tokenStateImports = {
+  name: "../utils/auth.js",
+  importNames: ["loadTokens", "isTokenExpired"],
+  message: "Use getValidAccessToken() so an expired token refreshes.",
+};
+
+const fileChangeNames = [
+  "appendFile",
+  "copyFile",
+  "cp",
+  "mkdir",
+  "rename",
+  "rm",
+  "rmdir",
+  "symlink",
+  "truncate",
+  "unlink",
+  "writeFile",
+];
+const rawFileChangeImports = ["fs/promises", "node:fs/promises", "fs", "node:fs"].map((name) => ({
+  name,
+  importNames: name.endsWith("promises")
+    ? fileChangeNames
+    : [...fileChangeNames, ...fileChangeNames.map((fn) => `${fn}Sync`), "promises", "default"],
+  message:
+    "Use writeChecked() or removeChecked() from utils/checked-path.js with a path from AgentTarget.checked().",
+}));
+
 export default defineConfig(
   {
     // Base ESLint configuration
@@ -49,18 +77,22 @@ export default defineConfig(
     // skips the refresh and silently degrades to an anonymous request.
     files: ["src/commands/**/*.ts"],
     rules: {
-      "no-restricted-imports": [
-        "error",
-        {
-          paths: [
-            {
-              name: "../utils/auth.js",
-              importNames: ["loadTokens", "isTokenExpired"],
-              message: "Use getValidAccessToken() so an expired token refreshes.",
-            },
-          ],
-        },
-      ],
+      "no-restricted-imports": ["error", { paths: [tokenStateImports] }],
+    },
+  },
+  {
+    // Setup and remove change files only through utils/checked-path.ts, whose
+    // functions take a path from `AgentTarget.checked()`. A raw `fs` write here
+    // would skip the project check that `--project` relies on.
+    files: ["src/setup/**/*.ts", "src/utils/installer.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { paths: rawFileChangeImports }],
+    },
+  },
+  {
+    files: ["src/commands/setup.ts", "src/commands/remove.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { paths: [tokenStateImports, ...rawFileChangeImports] }],
     },
   }
 );
