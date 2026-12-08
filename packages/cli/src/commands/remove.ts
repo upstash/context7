@@ -31,6 +31,7 @@ import { hasOpenCodeServer, removeOpenCodeServer } from "../setup/opencode-edito
 import { entryExists, pathExists } from "../utils/path-exists.js";
 import { removeChecked, writeChecked } from "../utils/checked-path.js";
 import { readFile } from "fs/promises";
+import { CLI_RULE_PATTERN } from "../setup/templates.js";
 
 type UninstallMode = "mcp" | "cli";
 
@@ -203,16 +204,14 @@ async function hasContext7Entry(agentName: SetupAgent, mcpPath: string): Promise
 }
 
 async function hasMcpConfig(agentName: SetupAgent, scope: Scope): Promise<boolean> {
-  // Agents with no project-level MCP (e.g. Antigravity) only have a global
-  // config — there's nothing to detect at project scope.
+  // An agent with no project-level MCP config has nothing to detect at project scope.
   const mcp = await mcpTarget(agentName, scope);
   return mcp !== undefined && hasContext7EntryAt(agentName, mcp);
 }
 
 /**
- * Whether the agent's skills in this scope serve an MCP setup: the scope's MCP config has the
- * Context7 entry or, for an agent with none in the scope (Antigravity in a project), the global
- * config that setup writes instead.
+ * Whether the agent's skills in this scope serve an MCP setup: the MCP config that setup writes
+ * for this scope has the Context7 entry.
  */
 async function usesMcpSkills(agentName: SetupAgent, scope: Scope): Promise<boolean> {
   return hasContext7EntryAt(agentName, await setupMcpTarget(agentName, scope));
@@ -250,7 +249,7 @@ async function installedRuleMode(
       const [, section = ""] = text.split(agentRule.sectionMarker);
       text = section;
     }
-    return /\bctx7\b/.test(text) ? "cli" : "mcp";
+    return CLI_RULE_PATTERN.test(text) ? "cli" : "mcp";
   } catch {
     return undefined;
   }

@@ -351,12 +351,11 @@ const agents = {
         scope === "global" ? join(homedir(), ".cursor", "rules") : join(".cursor", "rules"),
       filename: "context7.mdc",
       contentPrefix: `---\nalwaysApply: true\n---\n\n`,
-      // The editor and cursor-agent load rules only from a project's .cursor/rules. Global rules
-      // are User Rules in Cursor Settings. The grok CLI and self-hosted cloud agents do read
-      // ~/.cursor/rules.
+      // The editor and cursor-agent load rule files only from a project's .cursor/rules. Global
+      // rules are User Rules in Cursor's settings.
       note: (scope) =>
         scope === "global"
-          ? "The Cursor editor loads rule files only from a project (the grok CLI reads this one). Run this setup again with --project in each project, or add the rule to User Rules in Cursor Settings."
+          ? "Cursor loads rule files only from a project. Run this setup again with --project in each project, or add the rule to User Rules in Cursor's settings."
           : undefined,
     },
     skill: {
@@ -497,15 +496,14 @@ const agents = {
     },
   },
 
-  // Antigravity is built on Gemini infrastructure and shares ~/.gemini/. Per
-  // the official Codelabs guide, Antigravity 2.0/IDE/CLI read MCP servers from
-  // ~/.gemini/config/mcp_config.json globally; there is no project-level MCP
-  // config, so projectPaths is empty and setupAgent falls back to global.
+  // Antigravity is built on Gemini infrastructure and shares ~/.gemini/. It reads MCP servers
+  // from ~/.gemini/config/mcp_config.json and, for a workspace, .agents/mcp_config.json
+  // (https://antigravity.google/docs/mcp).
   antigravity: {
     displayName: "Antigravity",
     setupDescription: "Set up for Antigravity (~/.gemini/config/skills)",
     mcp: {
-      projectPaths: [],
+      projectPaths: [join(".agents", "mcp_config.json")],
       globalPaths: [join(homedir(), ".gemini", "config", "mcp_config.json")],
       configKey: "mcpServers",
       buildEntry: (auth, transport, mcpUrl) =>
@@ -526,10 +524,11 @@ const agents = {
         scope === "global" ? join(homedir(), ".agent", "skills") : join(".agent", "skills"),
     },
     detect: {
-      projectPaths: [".agent"],
-      // The app keeps its data in ~/.gemini/antigravity and the agy CLI in
-      // ~/.gemini/antigravity-cli. A project keeps Antigravity's own files in .agent;
-      // .agents is shared by many agents, so it does not identify Antigravity.
+      // A project keeps Antigravity's own files in .agent (older) or in .agents/mcp_config.json
+      // and .agents/rules. The rest of .agents (skills) is shared by many agents, so it does not
+      // identify Antigravity. The app keeps its data in ~/.gemini/antigravity and the agy CLI in
+      // ~/.gemini/antigravity-cli.
+      projectPaths: [".agent", join(".agents", "mcp_config.json"), join(".agents", "rules")],
       globalPaths: [
         join(homedir(), ".gemini", "antigravity"),
         join(homedir(), ".gemini", "antigravity-cli"),
