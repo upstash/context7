@@ -194,20 +194,6 @@ describe("assertInsideProject", () => {
   });
 });
 
-describe("where project paths come from", () => {
-  // A command that joins the current folder itself gets a path with no check.
-  test.each(["commands/setup.ts", "commands/remove.ts", "utils/installer.ts"])(
-    "%s takes its paths from agent targets",
-    async (file) => {
-      const source = await readFile(new URL(`../${file}`, import.meta.url), "utf-8");
-
-      expect(source).not.toContain("process.cwd()");
-      expect(source).not.toContain("assertInsideProject");
-      expect(source).not.toMatch(/scope === "(global|project)"/);
-    }
-  );
-});
-
 describe("setup --project", () => {
   test("does not write the rule through a link to a file outside the project", async () => {
     const victim = join(outside, ".ssh", "authorized_keys");
@@ -222,6 +208,8 @@ describe("setup --project", () => {
 
     expect(await readFile(victim, "utf-8")).toBe(KEPT);
     expect(output()).toContain("leads outside this project");
+    expect(output()).toContain("--project only changes files inside the current project");
+    expect(output()).toContain("Run the command where the link points");
     // The parts of the setup that stay inside the project are still installed.
     expect(await exists(join(project, ".mcp.json"))).toBe(true);
     expect(await exists(join(project, ".claude", "skills", "context7-mcp", "SKILL.md"))).toBe(true);
@@ -361,6 +349,20 @@ describe("remove --project", () => {
     expect(await readFile(join(globalSkill, "SKILL.md"), "utf-8")).toBe(KEPT);
     expect(await readFile(join(globalSkill, "my-notes.md"), "utf-8")).toBe(KEPT);
     expect(output()).toContain("leads outside this project");
+  });
+
+  test("does not unlink a context file that links to a section outside the project", async () => {
+    const shared = join(outside, "shared", "AGENTS.md");
+    const onlySection = "<!-- context7 -->\nUse Context7.\n<!-- context7 -->\n";
+    await write(shared, onlySection);
+    await symlink(shared, join(project, "AGENTS.md"));
+
+    await run("remove", "--codex", "--all", "--project", "--yes");
+
+    expect(await readFile(shared, "utf-8")).toBe(onlySection);
+    expect((await lstat(join(project, "AGENTS.md"))).isSymbolicLink()).toBe(true);
+    expect(output()).toContain("leads outside this project");
+    expect(output()).not.toContain("Rule removed");
   });
 
   test("removes a planted link itself and leaves what it points to", async () => {

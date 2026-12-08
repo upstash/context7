@@ -1,8 +1,8 @@
-import { mkdir, writeFile } from "fs/promises";
-import { relative, resolve, dirname } from "path";
+import { relative, resolve } from "path";
 
 import type { AgentTarget } from "../setup/agents.js";
 import type { SkillFile } from "../types.js";
+import { writeChecked, type CheckedPath } from "./checked-path.js";
 import { assertSkillNameInRoot } from "./skill-name.js";
 
 /**
@@ -16,7 +16,7 @@ export async function installSkillFiles(
 ): Promise<void> {
   const skillDir = assertSkillNameInRoot(skillsRoot.path, skillName);
 
-  const writes: Array<{ filePath: string; content: string }> = [];
+  const writes: Array<{ filePath: CheckedPath<"write">; content: string }> = [];
   for (const file of files) {
     const filePath = resolve(skillDir, file.path);
 
@@ -34,7 +34,6 @@ export async function installSkillFiles(
   }
 
   for (const { filePath, content } of writes) {
-    await mkdir(dirname(filePath), { recursive: true });
-    await writeFile(filePath, content);
+    await writeChecked(filePath, content);
   }
 }

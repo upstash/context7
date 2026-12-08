@@ -3,6 +3,7 @@ import { dirname, join } from "path";
 import { homedir } from "os";
 
 import { pathExists } from "../utils/path-exists.js";
+import type { CheckedPath } from "../utils/checked-path.js";
 import { assertInsideProject, type ProjectPathUse } from "../utils/project-path.js";
 
 export type Transport = "http" | "stdio";
@@ -120,14 +121,15 @@ export interface AppendRule {
 
 /** A file or folder that setup or remove reads or changes for an agent. */
 export interface AgentTarget {
-  /** Where it is, for reading and for reporting. Change it only through `checked`. */
+  /** Where it is, for reading and for reporting. */
   readonly path: string;
   /**
-   * The path, once it may be changed in the given way. A project path that
+   * The path, once it may be changed in the given way: the only source of a
+   * `CheckedPath`, which every write and delete needs. A project path that
    * leads outside the project is refused (`assertInsideProject`); the user's
    * own global paths are not checked.
    */
-  checked(use: ProjectPathUse): Promise<string>;
+  checked<Use extends ProjectPathUse>(use: Use): Promise<CheckedPath<Use>>;
   /** A path below this one, with the same check. */
   child(...segments: string[]): AgentTarget;
 }
@@ -135,7 +137,7 @@ export interface AgentTarget {
 function globalTarget(path: string): AgentTarget {
   return {
     path,
-    checked: async () => path,
+    checked: async <Use extends ProjectPathUse>(_use: Use) => path as CheckedPath<Use>,
     child: (...segments) => globalTarget(join(path, ...segments)),
   };
 }
@@ -143,9 +145,9 @@ function globalTarget(path: string): AgentTarget {
 function projectPathTarget(path: string): AgentTarget {
   return {
     path,
-    checked: async (use) => {
+    checked: async <Use extends ProjectPathUse>(use: Use) => {
       await assertInsideProject(path, use);
-      return path;
+      return path as CheckedPath<Use>;
     },
     child: (...segments) => projectPathTarget(join(path, ...segments)),
   };
@@ -154,6 +156,8 @@ function projectPathTarget(path: string): AgentTarget {
 /**
  * A path of the current project, given from its root. Project paths are joined
  * to the current folder here and nowhere else, so each one carries the check.
+ * Commands ask for the target they need (`mcpTarget`, `ruleTarget`,
+ * `skillsTarget`) and never join the current folder or branch on the scope.
  */
 export function projectTarget(...segments: string[]): AgentTarget {
   return projectPathTarget(join(process.cwd(), ...segments));
@@ -620,17 +624,37 @@ export const LISTED_AGENT_NAMES: SetupAgent[] = ALL_AGENT_NAMES.filter(
   (name) => !getAgent(name).hidden
 );
 
-/** The agent's MCP config in a scope: the first candidate that exists, else the first one. */
-async function mcpTarget(agent: AgentConfig, scope: Scope): Promise<AgentTarget | undefined> {
-  const candidates = scopedTargets(scope, agent.mcp);
+/**
+ * The agent's MCP config in a scope: the first candidate that exists, else the
+ * first one. Undefined when the agent has none there (Antigravity has no
+ * project config).
+ */
+export async function mcpTarget(
+  agentName: SetupAgent,
+  scope: Scope
+): Promise<AgentTarget | undefined> {
+  const candidates = scopedTargets(scope, getAgent(agentName).mcp);
   for (const candidate of candidates) {
     if (await pathExists(candidate.path)) return candidate;
   }
   return candidates[0];
 }
 
+/** The MCP config setup writes: the scope's own, or the global config when the scope has none. */
+export async function setupMcpTarget(agentName: SetupAgent, scope: Scope): Promise<AgentTarget> {
+  const target = (await mcpTarget(agentName, scope)) ?? (await mcpTarget(agentName, "global"));
+  if (!target) throw new Error(`${getAgent(agentName).displayName} has no MCP config path`);
+  return target;
+}
+
 function ruleFileTarget(rule: Extract<RuleType, { kind: "file" }>, scope: Scope): AgentTarget {
   return scopedTarget(scope, rule.dir).child(rule.filename);
+}
+
+/** The file setup writes the rule into: the rule file, or the context file that takes its section. */
+export async function ruleTarget(agentName: SetupAgent, scope: Scope): Promise<AgentTarget> {
+  const rule = getAgent(agentName).rule;
+  return rule.kind === "file" ? ruleFileTarget(rule, scope) : resolveAppendRuleFile(rule, scope);
 }
 
 /** The folder the agent's skills are installed in. */
@@ -642,40 +666,6 @@ export function skillsTarget(agentName: SetupAgent, scope: Scope): AgentTarget {
 export function legacySkillsTarget(agentName: SetupAgent, scope: Scope): AgentTarget | undefined {
   const { legacyDir } = getAgent(agentName).skill;
   return legacyDir && scopedTarget(scope, legacyDir);
-}
-
-/** Everything setup and remove touch for one agent in one scope. */
-export interface AgentTargets {
-  /** The MCP config of this scope. Undefined when the agent has none there (Antigravity has no project config). */
-  mcp: AgentTarget | undefined;
-  /** The MCP config setup writes: `mcp`, or the global config when the scope has none. */
-  setupMcp: AgentTarget;
-  /** The file setup writes the rule into: the rule file, or the context file that takes its section. */
-  rule: AgentTarget;
-  /** The folder the agent's skills are installed in. */
-  skills: AgentTarget;
-}
-
-/**
- * Resolves the paths of an agent once, for both commands. Commands take every
- * path from here and never join the current folder or branch on the scope
- * themselves, so a project path cannot be changed without its check.
- */
-export async function agentTargets(agentName: SetupAgent, scope: Scope): Promise<AgentTargets> {
-  const agent = getAgent(agentName);
-  const mcp = await mcpTarget(agent, scope);
-  const setupMcp = mcp ?? (await mcpTarget(agent, "global"));
-  if (!setupMcp) throw new Error(`${agent.displayName} has no MCP config path`);
-
-  return {
-    mcp,
-    setupMcp,
-    rule:
-      agent.rule.kind === "file"
-        ? ruleFileTarget(agent.rule, scope)
-        : await resolveAppendRuleFile(agent.rule, scope),
-    skills: skillsTarget(agentName, scope),
-  };
 }
 
 /** The file that holds the agent's rule now: its rule file, or the context file with its section. */
