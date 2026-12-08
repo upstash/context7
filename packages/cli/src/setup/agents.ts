@@ -231,6 +231,8 @@ export interface AgentConfig {
   skill: {
     name: string;
     dir: (scope: Scope) => string;
+    /** Where older versions of setup installed skills. Remove deletes skills found there too. */
+    legacyDir?: (scope: Scope) => string;
   };
   detect: {
     projectPaths: string[];
@@ -516,6 +518,8 @@ const agents = {
         scope === "global"
           ? join(homedir(), ".gemini", "config", "skills")
           : join(".agents", "skills"),
+      legacyDir: (scope) =>
+        scope === "global" ? join(homedir(), ".agent", "skills") : join(".agent", "skills"),
     },
     detect: {
       projectPaths: [".agent"],
@@ -632,6 +636,12 @@ function ruleFileTarget(rule: Extract<RuleType, { kind: "file" }>, scope: Scope)
 /** The folder the agent's skills are installed in. */
 export function skillsTarget(agentName: SetupAgent, scope: Scope): AgentTarget {
   return scopedTarget(scope, getAgent(agentName).skill.dir);
+}
+
+/** The folder older versions of setup installed the agent's skills in, if it moved. */
+export function legacySkillsTarget(agentName: SetupAgent, scope: Scope): AgentTarget | undefined {
+  const { legacyDir } = getAgent(agentName).skill;
+  return legacyDir && scopedTarget(scope, legacyDir);
 }
 
 /** Everything setup and remove touch for one agent in one scope. */

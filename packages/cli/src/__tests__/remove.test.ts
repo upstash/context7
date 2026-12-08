@@ -118,6 +118,30 @@ describe("remove command", () => {
     });
   });
 
+  test("removes Antigravity skills from the folder older versions of setup used", async () => {
+    const legacySkill = join(tempDir, ".agent", "skills", "context7-mcp", "SKILL.md");
+    const skill = join(tempDir, ".agents", "skills", "context7-mcp", "SKILL.md");
+    await mkdir(join(tempDir, ".agent", "skills", "context7-mcp"), { recursive: true });
+    await mkdir(join(tempDir, ".agents", "skills", "context7-mcp"), { recursive: true });
+    await writeFile(legacySkill, "old mcp skill", "utf-8");
+    await writeFile(skill, "mcp skill", "utf-8");
+
+    await runCommand("remove", "--antigravity", "--mcp", "--project");
+
+    expect(await exists(join(tempDir, ".agent", "skills", "context7-mcp"))).toBe(false);
+    expect(await exists(join(tempDir, ".agents", "skills", "context7-mcp"))).toBe(false);
+  });
+
+  test("finds Antigravity skills that only the old folder holds", async () => {
+    const legacySkill = join(tempDir, ".agent", "skills", "find-docs", "SKILL.md");
+    await mkdir(join(tempDir, ".agent", "skills", "find-docs"), { recursive: true });
+    await writeFile(legacySkill, "find docs", "utf-8");
+
+    await runCommand("remove", "--antigravity", "--project");
+
+    expect(await exists(join(tempDir, ".agent", "skills", "find-docs"))).toBe(false);
+  });
+
   test("removing the AGENTS.md section leaves the rest of the file untouched", async () => {
     const agentsPath = join(tempDir, "AGENTS.md");
     const own = "# Project rules\n\n```text\nline a\n\n\nline b\n```\n\n\n## Team notes\n\n";

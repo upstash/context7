@@ -13,6 +13,7 @@ import {
   findInstalledRule,
   getAgent,
   skillsTarget,
+  legacySkillsTarget,
   type Scope,
   type SetupAgent,
 } from "../setup/agents.js";
@@ -219,7 +220,11 @@ async function hasRule(agentName: SetupAgent, scope: Scope): Promise<boolean> {
 }
 
 async function hasSkill(agentName: SetupAgent, scope: Scope, skillName: string): Promise<boolean> {
-  return pathExists(skillsTarget(agentName, scope).child(skillName).path);
+  const legacy = legacySkillsTarget(agentName, scope);
+  return (
+    (await pathExists(skillsTarget(agentName, scope).child(skillName).path)) ||
+    (legacy !== undefined && (await pathExists(legacy.child(skillName).path)))
+  );
 }
 
 async function detectAvailableModes(agents: SetupAgent[], scope: Scope): Promise<UninstallMode[]> {
@@ -469,6 +474,24 @@ async function uninstallSkills(
         results.push({ name: skillName, status: "not found", path: skillPath });
       } else {
         results.push({ name: skillName, status: `failed: ${error.message}`, path: skillPath });
+      }
+    }
+  }
+
+  // Skills that an older version of setup installed in the agent's previous folder.
+  const legacy = legacySkillsTarget(agentName, scope);
+  const legacySkills = legacy
+    ? skillNames.map((name) => ({ name, skill: legacy.child(name) }))
+    : [];
+  for (const { name: skillName, skill } of legacySkills) {
+    try {
+      if (!(await entryExists(skill.path))) continue;
+      await rm(await skill.checked("delete"), { recursive: true });
+      results.push({ name: skillName, status: "removed", path: skill.path });
+    } catch (err) {
+      const error = err as NodeJS.ErrnoException;
+      if (error.code !== "ENOENT") {
+        results.push({ name: skillName, status: `failed: ${error.message}`, path: skill.path });
       }
     }
   }
