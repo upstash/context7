@@ -31,6 +31,7 @@ import {
   mcpServerCard,
 } from "./lib/constants.js";
 import { maybeElicitAuthSignIn } from "./lib/auth/auth-prompt.js";
+import { maybeElicitCodeTools, shouldAskForCodeToolsPrompt } from "./lib/code-tools-prompt.js";
 import {
   EXPERIMENTAL_TOOL_NAMES,
   CODE_TOOLS,
@@ -129,7 +130,7 @@ const program = new Command()
   .option("--api-key <key>", "API key for authentication (or set CONTEXT7_API_KEY env var)")
   .option(
     "--experimental",
-    "show every experimental tool, stdio only (or set CONTEXT7_EXPERIMENTAL=1 env var). Without it, a signed-in API key lists the tools turned on at context7.com/dashboard?tab=settings"
+    "show every experimental tool, stdio only (or set CONTEXT7_EXPERIMENTAL=1 env var). Without it, a signed-in API key lists the tools turned on at context7.com/dashboard?tab=tools"
   )
   .addOption(new Option("--research-preview", "old name of --experimental").hideHelp())
   .allowUnknownOption() // let MCP Inspector / other wrappers pass through extra flags
@@ -387,6 +388,7 @@ function createMcpServer(
     },
     async ({ query, libraryName }: { query: string; libraryName: string }, toolCtx) => {
       const ctx = getClientContext(toolCtx);
+      ctx.askCodeToolsPrompt = shouldAskForCodeToolsPrompt(server, ctx, enabled.has(CODE_TOOLS));
       const searchResponse = await searchLibraries(query, libraryName, ctx);
 
       if (!searchResponse.results || searchResponse.results.length === 0) {
@@ -407,9 +409,11 @@ function createMcpServer(
 
       const resultsText = formatSearchResults(searchResponse, {
         sourceCode: enabled.has(CODE_TOOLS),
+        codeToolsOffNote: !enabled.has(CODE_TOOLS),
       });
       const responseText = `Available Libraries:\n\n${resultsText}`;
       maybeElicitAuthSignIn(server, ctx);
+      maybeElicitCodeTools(server, ctx);
       recordToolCallTelemetry(ctx, "success");
       return {
         content: [

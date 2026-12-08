@@ -124,4 +124,8 @@ export interface ClientContext {
   /** Mutable: set by the upstream API layer when the backend signals the
    *  client should be prompted to sign in. Read by the auth-prompt wrapper. */
   shouldPrompt?: boolean;
+  /** Asks the app on this search whether to show the code tools dialog (code-tools-prompt.ts). */
+  askCodeToolsPrompt?: boolean;
+  /** Mutable: set when the app answered that the code tools dialog should show. */
+  showCodeToolsPrompt?: boolean;
 }

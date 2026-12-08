@@ -24,7 +24,7 @@ const LEGACY_CODE_TOOLS = "query-code";
 /**
  * Experimental tools (see experimental-tools.ts). Each is listed only when it is turned on: all
  * of them with `--experimental`, `CONTEXT7_EXPERIMENTAL=1` or `?experimental=1`, or the ones the
- * signed-in user turned on at context7.com/dashboard?tab=settings. "All experimental tools"
+ * signed-in user turned on at context7.com/dashboard?tab=tools. "All experimental tools"
  * there turns on every name in this list, also one the app does not list yet. Keep in step with
  * the app's `EXPERIMENTAL_TOOLS` (context7app `lib/mcp/experimentalTools.ts`).
  */
