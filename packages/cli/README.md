@@ -30,6 +30,7 @@ ctx7 setup --vscode-insiders
 ctx7 setup --devin
 ctx7 setup --copilot
 ctx7 setup --pi
+ctx7 setup --grok
 ctx7 setup --t3
 ```
 
@@ -147,6 +148,7 @@ ctx7 setup --vscode-insiders
 ctx7 setup --devin
 ctx7 setup --copilot
 ctx7 setup --pi
+ctx7 setup --grok
 
 # Use an existing API key instead of OAuth
 ctx7 setup --api-key YOUR_API_KEY
@@ -199,6 +201,7 @@ ctx7 remove --vscode --project
 ctx7 remove --devin --project
 ctx7 remove --copilot --project
 ctx7 remove --pi --project
+ctx7 remove --grok --project
 
 # Remove both setup modes explicitly
 ctx7 remove --cursor --all

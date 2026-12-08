@@ -216,20 +216,25 @@ export function patchStdioApiKey(
   return { ...entry, args };
 }
 
+/** Writes the entry as `[mcp_servers.<name>]`, with each object value as its own subtable. */
 export function buildTomlServerBlock(serverName: string, entry: Record<string, unknown>): string {
   const lines: string[] = [`[mcp_servers.${serverName}]`];
-  const headers = entry.headers as Record<string, string> | undefined;
+  const tables: Array<[string, Record<string, unknown>]> = [];
 
   for (const [key, value] of Object.entries(entry)) {
-    if (key === "headers") continue;
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      tables.push([key, value as Record<string, unknown>]);
+      continue;
+    }
     lines.push(`${key} = ${JSON.stringify(value)}`);
   }
 
-  if (headers && Object.keys(headers).length > 0) {
+  for (const [key, table] of tables) {
+    if (Object.keys(table).length === 0) continue;
     lines.push("");
-    lines.push(`[mcp_servers.${serverName}.http_headers]`);
-    for (const [key, value] of Object.entries(headers)) {
-      lines.push(`${key} = ${JSON.stringify(value)}`);
+    lines.push(`[mcp_servers.${serverName}.${key}]`);
+    for (const [name, value] of Object.entries(table)) {
+      lines.push(`${name} = ${JSON.stringify(value)}`);
     }
   }
 
