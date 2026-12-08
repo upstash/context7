@@ -9,9 +9,11 @@ import {
   LISTED_AGENT_NAMES,
   agentOptionKey,
   type AgentOptionKey,
-  findAppendRuleFile,
+  agentTargets,
+  findInstalledRule,
   getAgent,
-  resolveAppendRuleFile,
+  skillsTarget,
+  type Scope,
   type SetupAgent,
 } from "../setup/agents.js";
 import {
@@ -20,14 +22,12 @@ import {
   removeServerEntry,
   writeJsonConfig,
   patchJsonConfig,
-  resolveMcpPath,
   removeTomlServer,
 } from "../setup/mcp-writer.js";
 import { hasOpenCodeServer, removeOpenCodeServer } from "../setup/opencode-editor.js";
-import { join } from "path";
-import { access, readFile, rm, writeFile } from "fs/promises";
+import { entryExists, pathExists } from "../utils/path-exists.js";
+import { readFile, rm, writeFile } from "fs/promises";
 
-type Scope = "global" | "project";
 type UninstallMode = "mcp" | "cli";
 
 type UninstallOptions = Partial<Record<AgentOptionKey, boolean>> & {
@@ -184,66 +184,42 @@ function resolveFlagModes(options: UninstallOptions): UninstallMode[] {
   return selected.length > 0 ? selected : ["mcp", "cli"];
 }
 
-async function pathExists(path: string): Promise<boolean> {
-  try {
-    await access(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function hasMcpConfig(agentName: SetupAgent, scope: Scope): Promise<boolean> {
-  const agent = getAgent(agentName);
-  // Agents with no project-level MCP (e.g. Antigravity) only have a global
-  // config — there's nothing to detect at project scope.
-  if (scope === "project" && agent.mcp.projectPaths.length === 0) return false;
-  const candidates =
-    scope === "global"
-      ? agent.mcp.globalPaths
-      : agent.mcp.projectPaths.map((path) => join(process.cwd(), path));
-  const mcpPath = await resolveMcpPath(candidates);
-
+/** True when the MCP config at `mcpPath` has a Context7 entry. Throws when it cannot be parsed. */
+async function hasContext7Entry(agentName: SetupAgent, mcpPath: string): Promise<boolean> {
   if (mcpPath.endsWith(".toml")) {
     return readTomlServerExists(mcpPath, "context7");
   }
 
-  let existing: Record<string, unknown>;
-  try {
-    existing = await readJsonConfig(mcpPath);
-  } catch (err) {
-    log.warn(
-      `Skipped ${mcpPath}: could not parse (${err instanceof Error ? err.message : String(err)})`
-    );
-    return false;
-  }
+  const existing = await readJsonConfig(mcpPath);
   if (agentName === "opencode") return hasOpenCodeServer(existing);
-  const section = existing[agent.mcp.configKey];
+  const section = existing[getAgent(agentName).mcp.configKey];
   return (
     !!section && typeof section === "object" && !Array.isArray(section) && "context7" in section
   );
 }
 
-async function hasRule(agentName: SetupAgent, scope: Scope): Promise<boolean> {
-  const agent = getAgent(agentName);
-  const rule = agent.rule;
+async function hasMcpConfig(agentName: SetupAgent, scope: Scope): Promise<boolean> {
+  // Agents with no project-level MCP (e.g. Antigravity) only have a global
+  // config — there's nothing to detect at project scope.
+  const { mcp } = await agentTargets(agentName, scope);
+  if (!mcp) return false;
 
-  if (rule.kind === "file") {
-    const ruleDir =
-      scope === "global" ? rule.dir("global") : join(process.cwd(), rule.dir("project"));
-    return pathExists(join(ruleDir, rule.filename));
+  try {
+    return await hasContext7Entry(agentName, mcp.path);
+  } catch (err) {
+    log.warn(
+      `Skipped ${mcp.path}: could not parse (${err instanceof Error ? err.message : String(err)})`
+    );
+    return false;
   }
+}
 
-  return (await findAppendRuleFile(rule, scope)) !== undefined;
+async function hasRule(agentName: SetupAgent, scope: Scope): Promise<boolean> {
+  return (await findInstalledRule(agentName, scope)) !== undefined;
 }
 
 async function hasSkill(agentName: SetupAgent, scope: Scope, skillName: string): Promise<boolean> {
-  const agent = getAgent(agentName);
-  const skillsDir =
-    scope === "global"
-      ? agent.skill.dir("global")
-      : join(process.cwd(), agent.skill.dir("project"));
-  return pathExists(join(skillsDir, skillName));
+  return pathExists(skillsTarget(agentName, scope).child(skillName).path);
 }
 
 async function detectAvailableModes(agents: SetupAgent[], scope: Scope): Promise<UninstallMode[]> {
@@ -322,16 +298,17 @@ async function resolveModes(
 
 async function uninstallMcp(agentName: SetupAgent, scope: Scope): Promise<CleanupStatus> {
   const agent = getAgent(agentName);
-  if (scope === "project" && agent.mcp.projectPaths.length === 0) {
-    return { status: "not found", path: "" };
-  }
-  const mcpCandidates =
-    scope === "global"
-      ? agent.mcp.globalPaths
-      : agent.mcp.projectPaths.map((path) => join(process.cwd(), path));
-  const mcpPath = await resolveMcpPath(mcpCandidates);
+  const { mcp } = await agentTargets(agentName, scope);
+  if (!mcp) return { status: "not found", path: "" };
 
   try {
+    // The path is checked only once there is an entry to remove: a config with
+    // no Context7 entry is "not found", wherever its folder leads.
+    if (!(await hasContext7Entry(agentName, mcp.path))) {
+      return { status: "not found", path: mcp.path };
+    }
+    const mcpPath = await mcp.checked("write");
+
     if (mcpPath.endsWith(".toml")) {
       const { removed } = await removeTomlServer(mcpPath, "context7");
       return { status: removed ? "removed" : "not found", path: mcpPath };
@@ -356,37 +333,38 @@ async function uninstallMcp(agentName: SetupAgent, scope: Scope): Promise<Cleanu
     }
     return { status: removed ? "removed" : "not found", path: mcpPath };
   } catch (err) {
-    return { status: `failed: ${err instanceof Error ? err.message : String(err)}`, path: mcpPath };
+    return {
+      status: `failed: ${err instanceof Error ? err.message : String(err)}`,
+      path: mcp.path,
+    };
   }
 }
 
 async function uninstallRule(agentName: SetupAgent, scope: Scope): Promise<CleanupStatus> {
-  const agent = getAgent(agentName);
-  const rule = agent.rule;
+  const { rule } = await agentTargets(agentName, scope);
 
-  if (rule.kind === "file") {
-    const rulePath =
-      scope === "global" ? rule.dir("global") : join(process.cwd(), rule.dir("project"));
-    const targetPath = join(rulePath, rule.filename);
-
+  if (getAgent(agentName).rule.kind === "file") {
     try {
-      await rm(targetPath);
-      return { status: "removed", path: targetPath };
+      // Nothing at the path is "not found", wherever its folder leads.
+      if (!(await entryExists(rule.path))) return { status: "not found", path: rule.path };
+      await rm(await rule.checked("delete"));
+      return { status: "removed", path: rule.path };
     } catch (err) {
       const error = err as NodeJS.ErrnoException;
-      if (error.code === "ENOENT") return { status: "not found", path: targetPath };
-      return { status: `failed: ${error.message}`, path: targetPath };
+      if (error.code === "ENOENT") return { status: "not found", path: rule.path };
+      return { status: `failed: ${error.message}`, path: rule.path };
     }
   }
 
-  const filePath =
-    (await findAppendRuleFile(rule, scope)) ?? (await resolveAppendRuleFile(rule, scope));
+  const file = (await findInstalledRule(agentName, scope)) ?? rule;
+  const filePath = file.path;
 
   try {
     const existing = await readFile(filePath, "utf-8");
     if (!existing.includes(CONTEXT7_SECTION_MARKER)) {
       return { status: "not found", path: filePath };
     }
+    await file.checked("write");
 
     const escapedMarker = CONTEXT7_SECTION_MARKER.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     // The file may have CRLF line endings (e.g. checked out by Git for Windows).
@@ -422,13 +400,6 @@ async function uninstallRule(agentName: SetupAgent, scope: Scope): Promise<Clean
   }
 }
 
-function skillsDirFor(agentName: SetupAgent, scope: Scope): string {
-  const agent = getAgent(agentName);
-  return scope === "global"
-    ? agent.skill.dir("global")
-    : join(process.cwd(), agent.skill.dir("project"));
-}
-
 /**
  * Several agents install skills into one shared folder (for example
  * `~/.agents/skills`). Returns, for each skill path, the agents outside this
@@ -440,13 +411,13 @@ async function findSharedSkillUsers(
   scope: Scope,
   skillNames: readonly string[]
 ): Promise<Map<string, string[]>> {
-  const removingDirs = new Set(removing.map((agent) => skillsDirFor(agent, scope)));
+  const removingDirs = new Set(removing.map((agent) => skillsTarget(agent, scope).path));
   const users = new Map<string, string[]>();
 
   for (const other of ALL_AGENT_NAMES) {
     if (removing.includes(other)) continue;
-    const dir = skillsDirFor(other, scope);
-    if (!removingDirs.has(dir)) continue;
+    const skills = skillsTarget(other, scope);
+    if (!removingDirs.has(skills.path)) continue;
 
     const usesMcp = await hasMcpConfig(other, scope);
     const usesCli = !usesMcp && (await hasRule(other, scope));
@@ -454,7 +425,7 @@ async function findSharedSkillUsers(
     for (const skillName of skillNames) {
       const needed = MODE_SKILLS.mcp.includes(skillName) ? usesMcp : usesCli;
       if (!needed) continue;
-      const path = join(dir, skillName);
+      const path = skills.child(skillName).path;
       const names = users.get(path) ?? [];
       names.push(getAgent(other).displayName);
       users.set(path, names);
@@ -470,11 +441,12 @@ async function uninstallSkills(
   skillNames: readonly string[],
   sharedUsers: Map<string, string[]>
 ): Promise<SkillCleanupStatus[]> {
-  const skillsDir = skillsDirFor(agentName, scope);
+  const skills = skillsTarget(agentName, scope);
   const results: SkillCleanupStatus[] = [];
 
   for (const skillName of skillNames) {
-    const skillPath = join(skillsDir, skillName);
+    const skill = skills.child(skillName);
+    const skillPath = skill.path;
     const users = sharedUsers.get(skillPath);
     if (users && (await pathExists(skillPath))) {
       results.push({
@@ -485,7 +457,11 @@ async function uninstallSkills(
       continue;
     }
     try {
-      await rm(skillPath, { recursive: true });
+      if (!(await entryExists(skillPath))) {
+        results.push({ name: skillName, status: "not found", path: skillPath });
+        continue;
+      }
+      await rm(await skill.checked("delete"), { recursive: true });
       results.push({ name: skillName, status: "removed", path: skillPath });
     } catch (err) {
       const error = err as NodeJS.ErrnoException;

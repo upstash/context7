@@ -35,13 +35,13 @@ import {
   buildTomlServerBlock,
   appendTomlServer,
   removeTomlServer,
-  resolveMcpPath,
   isStdioContext7Entry,
   patchStdioApiKey,
 } from "../setup/mcp-writer.js";
 import {
   getAgent,
   detectAgents,
+  agentTargets,
   ALL_AGENT_NAMES,
   resolveVscodeUserDir,
   LISTED_AGENT_NAMES,
@@ -314,17 +314,27 @@ describe("JSONC support", () => {
     expect(result.key).toBe("value");
   });
 
-  test("resolveMcpPath returns first existing candidate", async () => {
-    const jsoncPath = join(tempDir, "opencode.jsonc");
-    await writeFile(jsoncPath, "{}", "utf-8");
-    const resolved = await resolveMcpPath([join(tempDir, "opencode.json"), jsoncPath]);
-    expect(resolved).toBe(jsoncPath);
+  test("agentTargets picks the first MCP config that exists", async () => {
+    const originalCwd = process.cwd();
+    process.chdir(tempDir);
+    try {
+      await writeFile(join(tempDir, "opencode.jsonc"), "{}", "utf-8");
+      const { mcp } = await agentTargets("opencode", "project");
+      expect(mcp?.path).toBe(join(process.cwd(), "opencode.jsonc"));
+    } finally {
+      process.chdir(originalCwd);
+    }
   });
 
-  test("resolveMcpPath falls back to first candidate when none exist", async () => {
-    const jsonPath = join(tempDir, "opencode.json");
-    const resolved = await resolveMcpPath([jsonPath]);
-    expect(resolved).toBe(jsonPath);
+  test("agentTargets falls back to the first MCP config when none exist", async () => {
+    const originalCwd = process.cwd();
+    process.chdir(tempDir);
+    try {
+      const { mcp } = await agentTargets("opencode", "project");
+      expect(mcp?.path).toBe(join(process.cwd(), "opencode.json"));
+    } finally {
+      process.chdir(originalCwd);
+    }
   });
 });
 
