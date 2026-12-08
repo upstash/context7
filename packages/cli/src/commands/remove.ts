@@ -442,7 +442,9 @@ async function findSharedSkillUsers(
     if (!removingDirs.has(skills.path)) continue;
 
     const usesMcp = await usesMcpSkills(other, scope);
-    const usesCli = !usesMcp && (await hasRule(other, scope));
+    // A rule next to an MCP config in this scope belongs to the MCP setup. A global MCP config
+    // (Antigravity in a project) says nothing about the project's rule, so the rule counts.
+    const usesCli = !(await hasMcpConfig(other, scope)) && (await hasRule(other, scope));
 
     for (const skillName of skillNames) {
       const needed = MODE_SKILLS.mcp.includes(skillName) ? usesMcp : usesCli;
