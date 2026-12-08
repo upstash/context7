@@ -1,12 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { CLIENT_INFO_META_KEY } from "@modelcontextprotocol/server";
-import {
-  CODE_TOOLS_OFF_NOTE,
-  envelopeClientInfo,
-  formatSearchResults,
-  hasSourceCode,
-} from "../src/lib/utils.js";
+import { envelopeClientInfo, formatSearchResults, hasSourceCode } from "../src/lib/utils.js";
 import type { SearchResult } from "../src/lib/types.js";
+import { CODE_TOOLS_OFF_NOTE } from "../src/lib/code-tools-prompt.js";
 
 const searchResult: SearchResult = {
   id: "/vercel/next.js",

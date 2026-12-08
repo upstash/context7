@@ -2,6 +2,7 @@ import { createCipheriv, createHmac, randomBytes } from "crypto";
 import { isIP } from "node:net";
 import { SERVER_VERSION } from "./constants.js";
 import { CODE_TOOLS } from "./tool-names.js";
+import { CODE_TOOLS_PROMPT_HEADER } from "./code-tools-prompt.js";
 import type { ClientContext, InstructionsArm } from "./types.js";
 
 export const INSTRUCTIONS_ARM_HEADER = "X-Context7-Instructions-Assertion";
@@ -150,6 +151,9 @@ export function generateHeaders(context: ClientContext): Record<string, string> 
   // Tells the app the agent has the code tools, so a query-docs answer can point at them.
   if (context.experimentalTools?.includes(CODE_TOOLS)) {
     headers["X-Context7-Code-Tools"] = "1";
+  }
+  if (context.askCodeToolsPrompt) {
+    headers[CODE_TOOLS_PROMPT_HEADER] = "1";
   }
   if (context.instructionsArm) {
     const assertion = createInstructionsArmAssertion(context.instructionsArm);
