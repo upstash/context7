@@ -313,11 +313,16 @@ describe("remove command", () => {
       expect(logOutput.join("\n")).toContain("kept (used by Antigravity)");
     });
 
+    const cliRule =
+      "<!-- context7 -->\nRun `npx ctx7@latest docs <libraryId> <query>`.\n<!-- context7 -->\n";
+    const mcpRule =
+      "<!-- context7 -->\nCall resolve-library-id, then query-docs.\n<!-- context7 -->\n";
+
     test("keeps Antigravity's project CLI skill when its MCP setup is global", async () => {
       const cliSkillDir = join(tempDir, ".agents", "skills", "find-docs");
       await mkdir(cliSkillDir, { recursive: true });
       await writeFile(join(cliSkillDir, "SKILL.md"), "find docs", "utf-8");
-      await writeFile(join(tempDir, "GEMINI.md"), "<!-- context7 -->\nrule\n<!-- context7 -->\n");
+      await writeFile(join(tempDir, "GEMINI.md"), cliRule);
       await writeFile(join(tempDir, "AGENTS.md"), "<!-- context7 -->\nrule\n<!-- context7 -->\n");
       await mkdir(join(fakeHome, ".gemini", "config"), { recursive: true });
       await writeFile(
@@ -330,6 +335,25 @@ describe("remove command", () => {
 
       expect(await exists(cliSkillDir)).toBe(true);
       expect(logOutput.join("\n")).toContain("kept (used by Antigravity)");
+    });
+
+    test("removes the CLI skill when Antigravity's project rule is the MCP one", async () => {
+      const cliSkillDir = join(tempDir, ".agents", "skills", "find-docs");
+      await mkdir(cliSkillDir, { recursive: true });
+      await writeFile(join(cliSkillDir, "SKILL.md"), "find docs", "utf-8");
+      await writeFile(join(tempDir, "GEMINI.md"), mcpRule);
+      await writeFile(join(tempDir, "AGENTS.md"), "<!-- context7 -->\nrule\n<!-- context7 -->\n");
+      await mkdir(join(fakeHome, ".gemini", "config"), { recursive: true });
+      await writeFile(
+        join(fakeHome, ".gemini", "config", "mcp_config.json"),
+        JSON.stringify({ mcpServers: { context7: { serverUrl: "https://mcp.context7.com/mcp" } } }),
+        "utf-8"
+      );
+
+      await runCommand("remove", "--codex", "--project", "--yes");
+
+      expect(await exists(cliSkillDir)).toBe(false);
+      expect(logOutput.join("\n")).not.toContain("kept (used by Antigravity)");
     });
   });
 

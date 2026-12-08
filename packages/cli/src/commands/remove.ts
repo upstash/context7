@@ -233,6 +233,29 @@ async function hasRule(agentName: SetupAgent, scope: Scope): Promise<boolean> {
   return (await findInstalledRule(agentName, scope)) !== undefined;
 }
 
+/**
+ * Which setup wrote the agent's installed rule, read from its text: only the CLI rule runs
+ * `ctx7` commands. Undefined when there is no rule or it cannot be read.
+ */
+async function installedRuleMode(
+  agentName: SetupAgent,
+  scope: Scope
+): Promise<"mcp" | "cli" | undefined> {
+  const rule = await findInstalledRule(agentName, scope);
+  if (!rule) return undefined;
+  try {
+    let text = await readFile(rule.path, "utf-8");
+    const agentRule = getAgent(agentName).rule;
+    if (agentRule.kind === "append") {
+      const [, section = ""] = text.split(agentRule.sectionMarker);
+      text = section;
+    }
+    return /\bctx7\b/.test(text) ? "cli" : "mcp";
+  } catch {
+    return undefined;
+  }
+}
+
 async function hasSkill(agentName: SetupAgent, scope: Scope, skillName: string): Promise<boolean> {
   const legacy = legacySkillsTarget(agentName, scope);
   return (
@@ -442,9 +465,9 @@ async function findSharedSkillUsers(
     if (!removingDirs.has(skills.path)) continue;
 
     const usesMcp = await usesMcpSkills(other, scope);
-    // A rule next to an MCP config in this scope belongs to the MCP setup. A global MCP config
-    // (Antigravity in a project) says nothing about the project's rule, so the rule counts.
-    const usesCli = !(await hasMcpConfig(other, scope)) && (await hasRule(other, scope));
+    // The rule's text says which setup wrote it. A global MCP config (Antigravity in a project)
+    // says nothing about the project's rule.
+    const usesCli = (await installedRuleMode(other, scope)) === "cli";
 
     for (const skillName of skillNames) {
       const needed = MODE_SKILLS.mcp.includes(skillName) ? usesMcp : usesCli;
