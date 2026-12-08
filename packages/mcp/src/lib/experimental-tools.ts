@@ -3,7 +3,7 @@ import { z } from "zod";
 import { fetchUpgradeGuide, submitDocsFeedback, type ToolAnswer } from "./api.js";
 import { recordToolCallTelemetry } from "./auth-lifecycle-telemetry.js";
 import { registerCodeTools } from "./code-tools.js";
-import type { ToolMeta } from "./constants.js";
+import type { ALWAYS_LOAD_META } from "./constants.js";
 import {
   GET_UPGRADE_GUIDE_TOOL,
   QUERY_DOCS_TOOL,
@@ -86,7 +86,7 @@ export function registerExperimentalTools(
   getClientContext: (toolCtx: ServerContext) => ClientContext,
   enabled: ReadonlySet<ExperimentalTool>,
   /** The up-front loading hint of the session's A/B arm, also given to resolve-library-id and query-docs. */
-  toolMeta?: ToolMeta
+  toolMeta?: typeof ALWAYS_LOAD_META
 ): void {
   /**
    * Answers a tool call with the API's text and records its outcome. Only an error is `isError`:
