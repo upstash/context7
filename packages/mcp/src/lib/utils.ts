@@ -1,6 +1,15 @@
 import { CLIENT_INFO_META_KEY } from "@modelcontextprotocol/server";
 import { SearchResponse, SearchResult } from "./types.js";
-import { CODE_TOOLS_OFF_NOTE } from "./code-tools-prompt.js";
+
+/** The dashboard page that turns the code tools on in one click. */
+export const CODE_TOOLS_ENABLE_URL = "https://context7.com/dashboard?tab=tools&enable=code-tools";
+
+/**
+ * Ends the resolve-library-id answer when the code tools are off and a result has source code,
+ * as the CLI marks such results with `ctx7 code`. The agent cannot turn the tools on: only the
+ * user can, so it passes the link on, once.
+ */
+export const CODE_TOOLS_OFF_NOTE = `Note: Context7 has experimental tools that search and read these libraries' source code, and they are off for this user. If the docs do not answer the user's question, tell the user once that they can turn them on at ${CODE_TOOLS_ENABLE_URL} and then reconnect the Context7 MCP server.`;
 
 /**
  * Maps numeric source reputation score to an interpretable label for LLM consumption.

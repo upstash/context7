@@ -15,7 +15,6 @@ import {
 } from "./tool-names.js";
 import { createHash } from "node:crypto";
 import { generateHeaders } from "./encryption.js";
-import { readCodeToolsPromptSignal } from "./code-tools-prompt.js";
 import { Agent, ProxyAgent, setGlobalDispatcher } from "undici";
 import { CONTEXT7_API_BASE_URL } from "./constants.js";
 import { readFileSync } from "fs";
@@ -155,7 +154,6 @@ function readPromptSignal(response: Response, context: ClientContext): void {
   if (response.headers.get("X-Context7-Auth-Prompt") === "1") {
     context.shouldPrompt = true;
   }
-  readCodeToolsPromptSignal(response, context);
 }
 
 /**
