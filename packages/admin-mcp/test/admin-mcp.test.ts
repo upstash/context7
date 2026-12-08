@@ -746,6 +746,22 @@ test("docs7_get_agent_runs turns the summary's result blocks into fields", async
   });
 });
 
+test("docs7_get_agent_runs leaves out older Build Fix runs", async () => {
+  apiReply = () => ({
+    body: {
+      data: [
+        { id: "fix-1", input: { kind: "suggestions" } },
+        { id: "health-1", input: { kind: "health" } },
+      ],
+    },
+  });
+  const result = await (
+    await connect()
+  ).callTool({ name: "docs7_get_agent_runs", arguments: { teamspace: TS, site_id: "s-1" } });
+  const body = JSON.parse(text(result).split("\n").slice(2, -1).join("\n"));
+  expect(body.data.map((run: { id: string }) => run.id)).toEqual(["fix-1"]);
+});
+
 test("get_library_benchmarks gives the lowest scores first", async () => {
   apiReply = () => ({
     body: {

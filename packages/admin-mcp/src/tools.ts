@@ -1502,7 +1502,12 @@ export const TOOLS = [
       })) as {
         data?: Record<string, unknown>[];
       };
-      return { data: (body?.data ?? []).map(runView) };
+      // Older Build Fix runs (kind "health") still sit in the improve history; they are not
+      // Context7 Agent runs, as in agentActivity.
+      const runs = (body?.data ?? []).filter(
+        (run) => (run.input as { kind?: unknown } | undefined)?.kind !== BUILD_FIX_RUN_KIND
+      );
+      return { data: runs.map(runView) };
     },
   }),
   tool({
