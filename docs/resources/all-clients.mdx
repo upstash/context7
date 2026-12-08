@@ -359,11 +359,11 @@ http_headers = { "Authorization" = "Bearer YOUR_API_KEY" }
 npx ctx7 setup --grok
 ```
 
-This command writes the MCP server to `~/.grok/config.toml`, a Context7 rule to `~/.grok/rules/context7.md`, and the `context7-mcp` skill to `~/.grok/skills`. It uses `GROK_HOME` when you set it. Grok Build loads MCP tools on demand, so the rule and the skill tell it when to use Context7. Add `--project` to write the files under `.grok/` in your project instead. Grok Build loads project files only after you trust the folder. With `--oauth`, run `grok mcp login context7` to sign in. To undo the setup, run `npx ctx7 remove --grok`.
+This command writes the MCP server to `~/.grok/config.toml`, a Context7 rule to `~/.grok/rules/context7.md`, and the `context7-mcp` skill to `~/.grok/skills`. It uses `GROK_HOME` when you set it. Grok Build loads MCP tools on demand, so the rule and the skill tell it when to use Context7. Add `--project` to write the files under `.grok/` in your project instead. Grok Build loads project files only after you trust the folder. With `--oauth`, sign in with `grok mcp login context7`, or from `/mcps` in a Grok session. To undo the setup, run `npx ctx7 remove --grok`.
 
 #### Remote Server Connection
 
-Add this to `~/.grok/config.toml`. See the [Grok Build MCP docs](https://docs.grok.com/build/agents-window/mcp) for more info.
+Add this to `~/.grok/config.toml`. See the [Grok Build MCP docs](https://docs.grok.com/build/features/mcp-servers) for more info.
 
 ```toml
 [mcp_servers.context7]

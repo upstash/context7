@@ -498,8 +498,9 @@ const agents = {
   },
 
   // Grok Build lists MCP tools only through its search_tool, so the rule and skill are what
-  // tell its model to look Context7 up. It also reads ~/.cursor, but the Cursor files are
-  // only for Cursor users.
+  // tell its model to look Context7 up. By default it also reads ~/.cursor and ~/.claude rules
+  // and AGENTS.md / CLAUDE.md, so a user who also set up Cursor or Claude Code sees the rule
+  // twice. We accept that: those files belong to the other agents.
   grok: {
     displayName: "Grok Build",
     mcp: {
