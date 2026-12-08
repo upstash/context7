@@ -346,10 +346,11 @@ const agents = {
       filename: "context7.mdc",
       contentPrefix: `---\nalwaysApply: true\n---\n\n`,
       // The editor and cursor-agent load rules only from a project's .cursor/rules. Global rules
-      // are User Rules in Cursor Settings; only self-hosted cloud agents read ~/.cursor/rules.
+      // are User Rules in Cursor Settings. The grok CLI and self-hosted cloud agents do read
+      // ~/.cursor/rules.
       note: (scope) =>
         scope === "global"
-          ? "Cursor loads rule files only from a project. Run this setup again with --project in each project, or add the rule to User Rules in Cursor Settings."
+          ? "The Cursor editor loads rule files only from a project (the grok CLI reads this one). Run this setup again with --project in each project, or add the rule to User Rules in Cursor Settings."
           : undefined,
     },
     skill: {
