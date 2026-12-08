@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Preview and publish a Docs7 site
+description: Publish a Docs7 site
 ---
 
 ## 1. Add your docs
@@ -29,7 +29,7 @@ You can skip this step if your project already has a `docs.json` or `mint.json` 
 }
 ```
 
-`name`, `colors.primary`, and `navigation` are required. `theme` is optional: Docs7 renders every site with the `mint` theme. The dev server reports a missing field as `docs.json is invalid`.
+`name`, `colors.primary`, and `navigation` are required. `theme` is optional: Docs7 renders every site with the `mint` theme.
 
 Then add the first page:
 
@@ -42,39 +42,7 @@ description: Welcome to my docs
 Hello, world.
 ```
 
-## 2. Install the CLI
-
-Use Node.js 20.19 or newer. Install the package globally:
-
-```bash
-npm install -g @upstash/docs7
-```
-
-This adds the `docs7` command to your terminal.
-
-## 3. Start the dev server
-
-Run this from the folder that contains `docs.json`:
-
-```bash
-docs7 dev
-```
-
-Open [http://localhost:3000](http://localhost:3000), or the address that the command prints. The page reloads when you edit a file.
-
-The first run downloads the renderer and caches it for later. You can also pass a project folder or use another port:
-
-```bash
-docs7 dev ./docs --port 4000
-```
-
-<Note>
-  You can also run the CLI without installing it: `npx @upstash/docs7 dev`.
-</Note>
-
-## 4. Publish
-
-### With GitHub
+## 2. Publish
 
 1. Push the project to GitHub.
 2. Open the [Docs7 page](https://context7.com/docs7).
