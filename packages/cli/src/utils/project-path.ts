@@ -1,8 +1,6 @@
 import { lstat, readlink, realpath } from "fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "path";
 
-import type { Scope } from "../setup/agents.js";
-
 /**
  * How a path is about to be changed. A write follows a symbolic link at the
  * path itself, so the path must resolve inside the project. A delete removes
@@ -10,7 +8,7 @@ import type { Scope } from "../setup/agents.js";
  */
 export type ProjectPathUse = "write" | "delete";
 
-/** A chain of links longer than this is treated as a loop. */
+/** A chain of dangling links longer than this is treated as a loop. */
 const MAX_LINK_HOPS = 40;
 
 function isInside(root: string, path: string): boolean {
@@ -39,7 +37,7 @@ async function closestExisting(path: string): Promise<string> {
  * Where a change to `path` would land: the real location of the closest part
  * of it that exists. A write through a dangling link creates the link's
  * target, so such a link is followed by hand to the folder that would hold
- * it. Returns undefined when the links cannot be resolved (a loop).
+ * it. Returns undefined for links that loop. Any other error is thrown.
  */
 async function resolveLanding(path: string): Promise<string | undefined> {
   let candidate = path;
@@ -47,15 +45,13 @@ async function resolveLanding(path: string): Promise<string | undefined> {
     const existing = await closestExisting(candidate);
     try {
       return await realpath(existing);
-    } catch {
-      let target: string;
-      try {
-        target = await readlink(existing);
-        candidate = resolve(await realpath(dirname(existing)), target);
-      } catch {
-        return undefined;
-      }
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "ELOOP") return undefined;
+      if (code !== "ENOENT") throw err;
     }
+    // `existing` is a dangling link: continue from where it points.
+    candidate = resolve(await realpath(dirname(existing)), await readlink(existing));
   }
   return undefined;
 }
@@ -67,17 +63,17 @@ async function resolveLanding(path: string): Promise<string | undefined> {
  * links there. Refuses a path that resolves outside the project; a link that
  * stays inside it (for example `AGENTS.md` pointing to `CLAUDE.md`, present
  * or not) is fine.
+ *
+ * Call it through an agent target (`AgentTarget.checked` in setup/agents.ts),
+ * which knows whether a path belongs to the project.
  */
-export async function assertInsideProject(
-  path: string,
-  use: ProjectPathUse = "write"
-): Promise<void> {
+export async function assertInsideProject(path: string, use: ProjectPathUse): Promise<void> {
   const root = await realpath(process.cwd());
   const landing = await resolveLanding(use === "delete" ? dirname(path) : path);
 
   if (landing === undefined) {
     throw new Error(
-      `Refusing to change ${path}: its symbolic links cannot be resolved. ` +
+      `Refusing to change ${path}: its symbolic links point at each other. ` +
         "Remove the link and run the command again."
     );
   }
@@ -88,13 +84,4 @@ export async function assertInsideProject(
         "Remove the symbolic link and run the command again."
     );
   }
-}
-
-/** The check for a setup or remove step: global paths are the user's own and are left alone. */
-export async function assertScopedPath(
-  scope: Scope,
-  path: string,
-  use: ProjectPathUse = "write"
-): Promise<void> {
-  if (scope === "project") await assertInsideProject(path, use);
 }

@@ -1,6 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Command } from "commander";
-import { access, lstat, mkdir, readFile, realpath, rm, symlink, writeFile } from "fs/promises";
+import {
+  access,
+  chmod,
+  lstat,
+  mkdir,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 
@@ -18,6 +28,7 @@ vi.mock("ora", () => ({
 
 import { registerSetupCommand } from "../commands/setup.js";
 import { registerRemoveCommand } from "../commands/remove.js";
+import { projectTarget } from "../setup/agents.js";
 import { assertInsideProject } from "../utils/project-path.js";
 import { installSkillFiles } from "../utils/installer.js";
 
@@ -98,10 +109,10 @@ describe("assertInsideProject", () => {
     await write(join(project, ".claude", "rules", "context7.md"), "rule");
 
     await expect(
-      assertInsideProject(join(project, ".claude", "rules", "context7.md"))
+      assertInsideProject(join(project, ".claude", "rules", "context7.md"), "write")
     ).resolves.toBeUndefined();
     await expect(
-      assertInsideProject(join(project, ".cursor", "skills", "find-docs", "SKILL.md"))
+      assertInsideProject(join(project, ".cursor", "skills", "find-docs", "SKILL.md"), "write")
     ).resolves.toBeUndefined();
     await expect(
       assertInsideProject(join(project, ".agents", "skills", "find-docs"), "delete")
@@ -114,9 +125,9 @@ describe("assertInsideProject", () => {
     await mkdir(join(project, "config", "claude"), { recursive: true });
     await symlink(join("config", "claude"), join(project, ".claude"));
 
-    await expect(assertInsideProject(join(project, "AGENTS.md"))).resolves.toBeUndefined();
+    await expect(assertInsideProject(join(project, "AGENTS.md"), "write")).resolves.toBeUndefined();
     await expect(
-      assertInsideProject(join(project, ".claude", "rules", "context7.md"))
+      assertInsideProject(join(project, ".claude", "rules", "context7.md"), "write")
     ).resolves.toBeUndefined();
   });
 
@@ -125,15 +136,31 @@ describe("assertInsideProject", () => {
     await mkdir(join(project, "config"), { recursive: true });
     await symlink(join("config", "missing", "rule.md"), join(project, "nested"));
 
-    await expect(assertInsideProject(join(project, "AGENTS.md"))).resolves.toBeUndefined();
-    await expect(assertInsideProject(join(project, "nested"))).resolves.toBeUndefined();
+    await expect(assertInsideProject(join(project, "AGENTS.md"), "write")).resolves.toBeUndefined();
+    await expect(assertInsideProject(join(project, "nested"), "write")).resolves.toBeUndefined();
   });
 
   test("refuses links that point at each other", async () => {
     await symlink("b", join(project, "a"));
     await symlink("a", join(project, "b"));
 
-    await expect(assertInsideProject(join(project, "a"))).rejects.toThrow("cannot be resolved");
+    await expect(assertInsideProject(join(project, "a"), "write")).rejects.toThrow(
+      "point at each other"
+    );
+  });
+
+  test("reports an error that is not about links as it is", async () => {
+    // A user with every permission (root) is not stopped by the folder mode.
+    if (process.getuid?.() === 0) return;
+    await write(join(project, "locked", "rule.md"), KEPT);
+    await symlink(join("locked", "rule.md"), join(project, "link"));
+    await chmod(join(project, "locked"), 0o000);
+
+    try {
+      await expect(assertInsideProject(join(project, "link"), "write")).rejects.toThrow("EACCES");
+    } finally {
+      await chmod(join(project, "locked"), 0o755);
+    }
   });
 
   test("refuses a file link, a folder link and a dangling link that lead outside", async () => {
@@ -143,16 +170,16 @@ describe("assertInsideProject", () => {
     await symlink(join("..", "..", ".claude"), join(project, ".claude"));
     await symlink(join(outside, "not-there-yet"), join(project, "dangling"));
 
-    await expect(assertInsideProject(join(project, "file-link"))).rejects.toThrow(
+    await expect(assertInsideProject(join(project, "file-link"), "write")).rejects.toThrow(
       "leads outside this project"
     );
     await expect(
-      assertInsideProject(join(project, ".claude", "rules", "context7.md"))
+      assertInsideProject(join(project, ".claude", "rules", "context7.md"), "write")
     ).rejects.toThrow("leads outside this project");
     await expect(
       assertInsideProject(join(project, ".claude", "skills", "find-docs"), "delete")
     ).rejects.toThrow("leads outside this project");
-    await expect(assertInsideProject(join(project, "dangling"))).rejects.toThrow(
+    await expect(assertInsideProject(join(project, "dangling"), "write")).rejects.toThrow(
       "leads outside this project"
     );
   });
@@ -165,6 +192,20 @@ describe("assertInsideProject", () => {
       assertInsideProject(join(project, "file-link"), "delete")
     ).resolves.toBeUndefined();
   });
+});
+
+describe("where project paths come from", () => {
+  // A command that joins the current folder itself gets a path with no check.
+  test.each(["commands/setup.ts", "commands/remove.ts", "utils/installer.ts"])(
+    "%s takes its paths from agent targets",
+    async (file) => {
+      const source = await readFile(new URL(`../${file}`, import.meta.url), "utf-8");
+
+      expect(source).not.toContain("process.cwd()");
+      expect(source).not.toContain("assertInsideProject");
+      expect(source).not.toMatch(/scope === "(global|project)"/);
+    }
+  );
 });
 
 describe("setup --project", () => {
@@ -237,8 +278,7 @@ describe("setup --project", () => {
           { path: "SKILL.md", content: "skill" },
           { path: "references/usage.md", content: "usage" },
         ],
-        join(project, ".claude", "skills"),
-        "project"
+        projectTarget(".claude", "skills")
       )
     ).rejects.toThrow("leads outside this project");
 

@@ -1,9 +1,8 @@
 import { mkdir, writeFile } from "fs/promises";
-import { resolve, dirname } from "path";
+import { relative, resolve, dirname } from "path";
 
-import type { Scope } from "../setup/agents.js";
+import type { AgentTarget } from "../setup/agents.js";
 import type { SkillFile } from "../types.js";
-import { assertScopedPath } from "./project-path.js";
 import { assertSkillNameInRoot } from "./skill-name.js";
 
 /**
@@ -13,12 +12,11 @@ import { assertSkillNameInRoot } from "./skill-name.js";
 export async function installSkillFiles(
   skillName: string,
   files: SkillFile[],
-  skillsRoot: string,
-  scope: Scope
+  skillsRoot: AgentTarget
 ): Promise<void> {
-  const skillDir = assertSkillNameInRoot(skillsRoot, skillName);
+  const skillDir = assertSkillNameInRoot(skillsRoot.path, skillName);
 
-  const targets: Array<{ filePath: string; content: string }> = [];
+  const writes: Array<{ filePath: string; content: string }> = [];
   for (const file of files) {
     const filePath = resolve(skillDir, file.path);
 
@@ -31,11 +29,11 @@ export async function installSkillFiles(
       throw new Error(`Skill file path "${file.path}" resolves outside the target directory`);
     }
 
-    await assertScopedPath(scope, filePath);
-    targets.push({ filePath, content: file.content });
+    const target = skillsRoot.child(relative(skillsRoot.path, filePath));
+    writes.push({ filePath: await target.checked("write"), content: file.content });
   }
 
-  for (const { filePath, content } of targets) {
+  for (const { filePath, content } of writes) {
     await mkdir(dirname(filePath), { recursive: true });
     await writeFile(filePath, content);
   }

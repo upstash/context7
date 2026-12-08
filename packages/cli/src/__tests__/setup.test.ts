@@ -35,13 +35,13 @@ import {
   buildTomlServerBlock,
   appendTomlServer,
   removeTomlServer,
-  resolveMcpPath,
   isStdioContext7Entry,
   patchStdioApiKey,
 } from "../setup/mcp-writer.js";
 import {
   getAgent,
   detectAgents,
+  resolveMcpPath,
   ALL_AGENT_NAMES,
   resolveVscodeUserDir,
   LISTED_AGENT_NAMES,

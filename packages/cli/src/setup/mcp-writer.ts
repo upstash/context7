@@ -1,4 +1,4 @@
-import { access, readFile, writeFile, mkdir } from "fs/promises";
+import { readFile, writeFile, mkdir } from "fs/promises";
 import { dirname } from "path";
 import { applyEdits, modify, parse, printParseErrorCode, type ParseError } from "jsonc-parser";
 import { STDIO_PACKAGE } from "./agents.js";
@@ -78,16 +78,6 @@ export function removeServerEntry(
   }
 
   return { config: next, removed: true };
-}
-
-export async function resolveMcpPath(candidates: string[]): Promise<string> {
-  for (const candidate of candidates) {
-    try {
-      await access(candidate);
-      return candidate;
-    } catch {}
-  }
-  return candidates[0];
 }
 
 export async function writeJsonConfig(

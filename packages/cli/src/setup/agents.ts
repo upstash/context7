@@ -1,6 +1,9 @@
-import { access, readFile, stat } from "fs/promises";
+import { readFile, stat } from "fs/promises";
 import { dirname, join } from "path";
 import { homedir } from "os";
+
+import { pathExists } from "../utils/path-exists.js";
+import { assertInsideProject, type ProjectPathUse } from "../utils/project-path.js";
 
 export type Transport = "http" | "stdio";
 
@@ -113,37 +116,79 @@ export interface AppendRule {
   contextFileOrder?: string[];
 }
 
-function defaultAppendRuleFile(rule: AppendRule, scope: Scope): string {
-  return scope === "global" ? rule.file("global") : join(process.cwd(), rule.file("project"));
+/** A file or folder that setup or remove reads or changes for an agent. */
+export interface AgentTarget {
+  /** Where it is, for reading and for reporting. Change it only through `checked`. */
+  readonly path: string;
+  /**
+   * The path, once it may be changed in the given way. A project path that
+   * leads outside the project is refused (`assertInsideProject`); the user's
+   * own global paths are not checked.
+   */
+  checked(use: ProjectPathUse): Promise<string>;
+  /** A path below this one, with the same check. */
+  child(...segments: string[]): AgentTarget;
+}
+
+function globalTarget(path: string): AgentTarget {
+  return {
+    path,
+    checked: async () => path,
+    child: (...segments) => globalTarget(join(path, ...segments)),
+  };
+}
+
+function projectPathTarget(path: string): AgentTarget {
+  return {
+    path,
+    checked: async (use) => {
+      await assertInsideProject(path, use);
+      return path;
+    },
+    child: (...segments) => projectPathTarget(join(path, ...segments)),
+  };
+}
+
+/**
+ * A path of the current project, given from its root. Project paths are joined
+ * to the current folder here and nowhere else, so each one carries the check.
+ */
+export function projectTarget(...segments: string[]): AgentTarget {
+  return projectPathTarget(join(process.cwd(), ...segments));
+}
+
+function scopedTarget(scope: Scope, path: (scope: Scope) => string): AgentTarget {
+  return scope === "global" ? globalTarget(path("global")) : projectTarget(path("project"));
 }
 
 /** Every file that may hold an append rule, in the agent's lookup order. */
-function appendRuleCandidates(rule: AppendRule, scope: Scope): string[] {
-  const defaultFile = defaultAppendRuleFile(rule, scope);
-  if (!rule.contextFileOrder) return [defaultFile];
-  return rule.contextFileOrder.map((name) => join(dirname(defaultFile), name));
+function appendRuleCandidates(rule: AppendRule, scope: Scope): AgentTarget[] {
+  if (!rule.contextFileOrder) return [scopedTarget(scope, rule.file)];
+  return rule.contextFileOrder.map((name) =>
+    scopedTarget(scope, (s) => join(dirname(rule.file(s)), name))
+  );
 }
 
 /** The file setup writes an append rule into: the first context file the agent loads. */
-export async function resolveAppendRuleFile(rule: AppendRule, scope: Scope): Promise<string> {
+async function resolveAppendRuleFile(rule: AppendRule, scope: Scope): Promise<AgentTarget> {
   for (const candidate of appendRuleCandidates(rule, scope)) {
     try {
-      if ((await stat(candidate)).isFile()) return candidate;
+      if ((await stat(candidate.path)).isFile()) return candidate;
     } catch {
       // Not present; try the next name.
     }
   }
-  return defaultAppendRuleFile(rule, scope);
+  return scopedTarget(scope, rule.file);
 }
 
 /** The first file, in the agent's lookup order, that holds the rule's section. */
-export async function findAppendRuleFile(
+async function findAppendRuleFile(
   rule: AppendRule,
   scope: Scope
-): Promise<string | undefined> {
+): Promise<AgentTarget | undefined> {
   for (const candidate of appendRuleCandidates(rule, scope)) {
     try {
-      if ((await readFile(candidate, "utf-8")).includes(rule.sectionMarker)) return candidate;
+      if ((await readFile(candidate.path, "utf-8")).includes(rule.sectionMarker)) return candidate;
     } catch {
       // Missing or unreadable; try the next file.
     }
@@ -545,13 +590,67 @@ export const LISTED_AGENT_NAMES: SetupAgent[] = ALL_AGENT_NAMES.filter(
   (name) => !getAgent(name).hidden
 );
 
-async function pathExists(p: string): Promise<boolean> {
-  try {
-    await access(p);
-    return true;
-  } catch {
-    return false;
+/** The first candidate that exists, else the first one. */
+export async function resolveMcpPath(candidates: string[]): Promise<string> {
+  for (const candidate of candidates) {
+    if (await pathExists(candidate)) return candidate;
   }
+  return candidates[0];
+}
+
+async function mcpTarget(agent: AgentConfig, scope: Scope): Promise<AgentTarget | undefined> {
+  const candidates =
+    scope === "global"
+      ? agent.mcp.globalPaths.map(globalTarget)
+      : agent.mcp.projectPaths.map((path) => projectTarget(path));
+  if (candidates.length === 0) return undefined;
+  const path = await resolveMcpPath(candidates.map((candidate) => candidate.path));
+  return candidates.find((candidate) => candidate.path === path);
+}
+
+/** Everything setup and remove touch for one agent in one scope. */
+export interface AgentTargets {
+  /** The MCP config of this scope. Undefined when the agent has none there (Antigravity has no project config). */
+  mcp: AgentTarget | undefined;
+  /** The MCP config setup writes: `mcp`, or the global config when the scope has none. */
+  setupMcp: AgentTarget;
+  /** The file setup writes the rule into: the rule file, or the context file that takes its section. */
+  rule: AgentTarget;
+  /** The folder the agent's skills are installed in. */
+  skills: AgentTarget;
+}
+
+/**
+ * Resolves the paths of an agent once, for both commands. Commands take every
+ * path from here and never join the current folder or branch on the scope
+ * themselves, so a project path cannot be changed without its check.
+ */
+export async function agentTargets(agentName: SetupAgent, scope: Scope): Promise<AgentTargets> {
+  const agent = getAgent(agentName);
+  const mcp = await mcpTarget(agent, scope);
+  const setupMcp = mcp ?? (await mcpTarget(agent, "global"));
+  if (!setupMcp) throw new Error(`${agent.displayName} has no MCP config path`);
+
+  return {
+    mcp,
+    setupMcp,
+    rule:
+      agent.rule.kind === "file"
+        ? scopedTarget(scope, agent.rule.dir).child(agent.rule.filename)
+        : await resolveAppendRuleFile(agent.rule, scope),
+    skills: scopedTarget(scope, agent.skill.dir),
+  };
+}
+
+/** The file that holds the agent's rule now: its rule file, or the context file with its section. */
+export async function findInstalledRule(
+  agentName: SetupAgent,
+  scope: Scope
+): Promise<AgentTarget | undefined> {
+  const rule = getAgent(agentName).rule;
+  if (rule.kind === "append") return findAppendRuleFile(rule, scope);
+  const file = scopedTarget(scope, rule.dir).child(rule.filename);
+  return (await pathExists(file.path)) ? file : undefined;
 }
 
 export async function detectAgents(scope: Scope): Promise<SetupAgent[]> {
@@ -559,10 +658,12 @@ export async function detectAgents(scope: Scope): Promise<SetupAgent[]> {
 
   for (const name of LISTED_AGENT_NAMES) {
     const agent: AgentConfig = agents[name];
-    const paths = scope === "global" ? agent.detect.globalPaths : agent.detect.projectPaths;
-    for (const p of paths) {
-      const fullPath = scope === "global" ? p : join(process.cwd(), p);
-      if (await pathExists(fullPath)) {
+    const targets =
+      scope === "global"
+        ? agent.detect.globalPaths.map(globalTarget)
+        : agent.detect.projectPaths.map((path) => projectTarget(path));
+    for (const target of targets) {
+      if (await pathExists(target.path)) {
         detected.push(name);
         break;
       }
