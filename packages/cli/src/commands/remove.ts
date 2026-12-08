@@ -12,7 +12,7 @@ import {
   agentTargets,
   findInstalledRule,
   getAgent,
-  type AgentTarget,
+  skillsTarget,
   type Scope,
   type SetupAgent,
 } from "../setup/agents.js";
@@ -218,12 +218,8 @@ async function hasRule(agentName: SetupAgent, scope: Scope): Promise<boolean> {
   return (await findInstalledRule(agentName, scope)) !== undefined;
 }
 
-async function skillsFor(agentName: SetupAgent, scope: Scope): Promise<AgentTarget> {
-  return (await agentTargets(agentName, scope)).skills;
-}
-
 async function hasSkill(agentName: SetupAgent, scope: Scope, skillName: string): Promise<boolean> {
-  return pathExists((await skillsFor(agentName, scope)).child(skillName).path);
+  return pathExists(skillsTarget(agentName, scope).child(skillName).path);
 }
 
 async function detectAvailableModes(agents: SetupAgent[], scope: Scope): Promise<UninstallMode[]> {
@@ -415,13 +411,12 @@ async function findSharedSkillUsers(
   scope: Scope,
   skillNames: readonly string[]
 ): Promise<Map<string, string[]>> {
-  const removingDirs = new Set<string>();
-  for (const agent of removing) removingDirs.add((await skillsFor(agent, scope)).path);
+  const removingDirs = new Set(removing.map((agent) => skillsTarget(agent, scope).path));
   const users = new Map<string, string[]>();
 
   for (const other of ALL_AGENT_NAMES) {
     if (removing.includes(other)) continue;
-    const skills = await skillsFor(other, scope);
+    const skills = skillsTarget(other, scope);
     if (!removingDirs.has(skills.path)) continue;
 
     const usesMcp = await hasMcpConfig(other, scope);
@@ -446,7 +441,7 @@ async function uninstallSkills(
   skillNames: readonly string[],
   sharedUsers: Map<string, string[]>
 ): Promise<SkillCleanupStatus[]> {
-  const skills = await skillsFor(agentName, scope);
+  const skills = skillsTarget(agentName, scope);
   const results: SkillCleanupStatus[] = [];
 
   for (const skillName of skillNames) {

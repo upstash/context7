@@ -161,6 +161,15 @@ function scopedTarget(scope: Scope, path: (scope: Scope) => string): AgentTarget
   return scope === "global" ? globalTarget(path("global")) : projectTarget(path("project"));
 }
 
+function scopedTargets(
+  scope: Scope,
+  paths: { globalPaths: string[]; projectPaths: string[] }
+): AgentTarget[] {
+  return scope === "global"
+    ? paths.globalPaths.map(globalTarget)
+    : paths.projectPaths.map((path) => projectTarget(path));
+}
+
 /** Every file that may hold an append rule, in the agent's lookup order. */
 function appendRuleCandidates(rule: AppendRule, scope: Scope): AgentTarget[] {
   if (!rule.contextFileOrder) return [scopedTarget(scope, rule.file)];
@@ -590,22 +599,22 @@ export const LISTED_AGENT_NAMES: SetupAgent[] = ALL_AGENT_NAMES.filter(
   (name) => !getAgent(name).hidden
 );
 
-/** The first candidate that exists, else the first one. */
-export async function resolveMcpPath(candidates: string[]): Promise<string> {
+/** The agent's MCP config in a scope: the first candidate that exists, else the first one. */
+async function mcpTarget(agent: AgentConfig, scope: Scope): Promise<AgentTarget | undefined> {
+  const candidates = scopedTargets(scope, agent.mcp);
   for (const candidate of candidates) {
-    if (await pathExists(candidate)) return candidate;
+    if (await pathExists(candidate.path)) return candidate;
   }
   return candidates[0];
 }
 
-async function mcpTarget(agent: AgentConfig, scope: Scope): Promise<AgentTarget | undefined> {
-  const candidates =
-    scope === "global"
-      ? agent.mcp.globalPaths.map(globalTarget)
-      : agent.mcp.projectPaths.map((path) => projectTarget(path));
-  if (candidates.length === 0) return undefined;
-  const path = await resolveMcpPath(candidates.map((candidate) => candidate.path));
-  return candidates.find((candidate) => candidate.path === path);
+function ruleFileTarget(rule: Extract<RuleType, { kind: "file" }>, scope: Scope): AgentTarget {
+  return scopedTarget(scope, rule.dir).child(rule.filename);
+}
+
+/** The folder the agent's skills are installed in. */
+export function skillsTarget(agentName: SetupAgent, scope: Scope): AgentTarget {
+  return scopedTarget(scope, getAgent(agentName).skill.dir);
 }
 
 /** Everything setup and remove touch for one agent in one scope. */
@@ -636,9 +645,9 @@ export async function agentTargets(agentName: SetupAgent, scope: Scope): Promise
     setupMcp,
     rule:
       agent.rule.kind === "file"
-        ? scopedTarget(scope, agent.rule.dir).child(agent.rule.filename)
+        ? ruleFileTarget(agent.rule, scope)
         : await resolveAppendRuleFile(agent.rule, scope),
-    skills: scopedTarget(scope, agent.skill.dir),
+    skills: skillsTarget(agentName, scope),
   };
 }
 
@@ -649,7 +658,7 @@ export async function findInstalledRule(
 ): Promise<AgentTarget | undefined> {
   const rule = getAgent(agentName).rule;
   if (rule.kind === "append") return findAppendRuleFile(rule, scope);
-  const file = scopedTarget(scope, rule.dir).child(rule.filename);
+  const file = ruleFileTarget(rule, scope);
   return (await pathExists(file.path)) ? file : undefined;
 }
 
@@ -658,11 +667,7 @@ export async function detectAgents(scope: Scope): Promise<SetupAgent[]> {
 
   for (const name of LISTED_AGENT_NAMES) {
     const agent: AgentConfig = agents[name];
-    const targets =
-      scope === "global"
-        ? agent.detect.globalPaths.map(globalTarget)
-        : agent.detect.projectPaths.map((path) => projectTarget(path));
-    for (const target of targets) {
+    for (const target of scopedTargets(scope, agent.detect)) {
       if (await pathExists(target.path)) {
         detected.push(name);
         break;
