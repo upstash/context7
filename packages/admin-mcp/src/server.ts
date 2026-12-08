@@ -49,15 +49,17 @@ function telemetryHeaders(tool: string, ctx: ServerContext): Record<string, stri
     Record<string, { name?: string; version?: string } | undefined> | undefined;
   let { name, version } = envelope?.[CLIENT_INFO_META_KEY] ?? {};
   if (!name) {
+    // Same pattern as extractClientInfoFromUserAgent in packages/mcp/src/lib/utils.ts; change both.
     const match = ctx.http?.req?.headers
       .get("user-agent")
-      ?.match(/^([^/\s][^/\r\n]*?)\s*\/([^\s(]+)/);
+      ?.match(/^([^/\s(][^/\r\n(]*?)\s*\/([^\s(;]+)/);
     [name, version] = [match?.[1], match?.[2]];
   }
   return {
     "X-Context7-Tool": tool,
-    ...(name ? { "X-Context7-Client-IDE": name } : {}),
-    ...(version ? { "X-Context7-Client-Version": version } : {}),
+    // The app keeps 64 characters of a metric field; a longer name is not forwarded whole.
+    ...(name ? { "X-Context7-Client-IDE": name.slice(0, 64) } : {}),
+    ...(version ? { "X-Context7-Client-Version": version.slice(0, 64) } : {}),
   };
 }
 

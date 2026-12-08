@@ -96,5 +96,10 @@ describe("extractClientInfoFromUserAgent", () => {
     expect(extractClientInfoFromUserAgent("node")).toBeUndefined();
     expect(extractClientInfoFromUserAgent("/1.0")).toBeUndefined();
     expect(extractClientInfoFromUserAgent("Evil\r\nX-Injected: 1/1.0")).toBeUndefined();
+    // A comment before the first slash is not a name.
+    expect(
+      extractClientInfoFromUserAgent("Claude-User (claude-code/2.0.14; +https://example.com)")
+    ).toBeUndefined();
+    expect(extractClientInfoFromUserAgent("Go (darwin/arm64) x/1")).toBeUndefined();
   });
 });

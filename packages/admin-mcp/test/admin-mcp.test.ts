@@ -283,6 +283,8 @@ describe("telemetry", () => {
     ["modern", "test", "1.0.0", undefined],
     ["legacy", "Cursor", "2.2.44", undefined],
     ["legacy", "Visual Studio Code", "1.107.0", "Visual Studio Code/1.107.0"],
+    // The name is capped at 64 characters, as the app stores it.
+    ["legacy", "A".repeat(64), "1.0", `${"A".repeat(80)}/1.0`],
   ] as const)("API calls carry the tool and the client (%s %s)", async (era, ide, version, ua) => {
     const client = await connect(era, undefined, ua);
     await client.callTool({ name: "get_teamspace_usage", arguments: { teamspace: TS } });
