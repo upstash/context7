@@ -145,9 +145,9 @@ const wait = z
   .describe("Wait up to about 25 seconds for the job to finish before answering.");
 
 /**
- * What an agent needs from a Docs7 site in a list: what it is, where it is
- * served, and how its agents are set. Internal ids (worker, installation,
- * repository, creator) stay out; docs7_get_site has every field.
+ * What an agent needs from a Docs7 site in a list: what it is and where it is
+ * served. Internal ids (worker, installation, repository, creator) stay out;
+ * docs7_get_site has every field.
  */
 /** Sites per docs7_list_sites page: one site is ~300 characters, so 50 stay far below the result cap. */
 const SITES_PAGE = 50;
@@ -162,8 +162,6 @@ function pageOf<T>(all: T[], page: number, size: number) {
 }
 
 function siteSummary(site: Record<string, unknown>): Record<string, unknown> {
-  const review = site.pullRequestReview as { enabled?: unknown } | undefined;
-  const watch = site.codeWatch as { enabled?: unknown; repositories?: unknown[] } | undefined;
   return {
     id: site.id,
     name: site.name,
@@ -180,15 +178,11 @@ function siteSummary(site: Record<string, unknown>): Record<string, unknown> {
       : undefined,
     customDomainStatus: site.customDomain ? site.customDomainStatus : undefined,
     libraryId: site.context7LibraryName,
-    buildFixSchedule: site.buildFixSchedule,
-    pullRequestReview: review?.enabled,
-    codeWatchRepositories: watch?.enabled ? watch.repositories?.length : undefined,
   };
 }
 
 /** One site with every setting an agent can act on; internal ids stay out. */
 function siteDetails(site: Record<string, unknown>): Record<string, unknown> {
-  const watch = site.codeWatch as { enabled?: unknown; repositories?: { repoUrl?: unknown }[] };
   const records = site.customDomainRecords as unknown[] | undefined;
   return {
     ...siteSummary(site),
@@ -203,30 +197,9 @@ function siteDetails(site: Record<string, unknown>): Record<string, unknown> {
     customDomainRecords: records?.length ? records : undefined,
     context7Index: site.context7Index,
     analyticsUrl: site.analyticsUrl,
-    pullRequestReview: site.pullRequestReview,
-    // docs7_update_site takes `enabled` and the full list, so both stay, also while it is off.
-    codeWatchRepositories: undefined,
-    codeWatch: watch && {
-      enabled: watch.enabled,
-      repositories: watch.repositories?.map((repository) => repository.repoUrl),
-    },
     createdAt: site.createdAt,
     updatedAt: site.updatedAt,
   };
-}
-
-/** The agent of a run, as the dashboard names it, from the run's input kind. */
-function runAgent(run: { input?: { kind?: unknown } }): string {
-  switch (run.input?.kind) {
-    case "review":
-      return "prReview";
-    case "code_change":
-      return "codeWatch";
-    case "health":
-      return "buildFix";
-    default:
-      return "context7";
-  }
 }
 
 type AgentRun = {
@@ -236,45 +209,35 @@ type AgentRun = {
   pullRequest?: { state?: unknown };
 };
 
-/** The agents whose runs each agent-runs history holds. */
-const HISTORY_AGENTS = {
-  improve: ["context7", "buildFix"],
-  review: ["prReview"],
-  watch: ["codeWatch"],
-} as const;
-type AgentHistory = keyof typeof HISTORY_AGENTS;
+/**
+ * The input kind of the retired Build Fix Agent. The improve history can still
+ * hold its older runs; they are not counted.
+ */
+const BUILD_FIX_RUN_KIND = "health";
 
 /** The most runs the agent-runs route gives per history. */
 export const AGENT_HISTORY_LIMIT = 50;
 
 /**
- * This UTC month's runs of each agent and the states of their pull requests,
- * read from the newest 50 runs of each history, as the dashboard's Agents card
- * counts them. Superseded runs are left out, as there. When a full history
- * starts inside the month, older runs of the month are not read: its agents
- * are named in `minimumCounts`.
+ * This UTC month's Context7 Agent runs and the states of their pull requests,
+ * read from the newest 50 runs of the improve history, as the dashboard's
+ * Agents card counts them. Superseded runs are left out, as there. When the
+ * newest 50 all fall inside the month, older runs of the month are not read:
+ * `minimumCounts` says so.
  */
-export function agentActivity(
-  histories: Record<AgentHistory, AgentRun[]>,
-  now = new Date()
-): Record<string, unknown> {
+export function agentActivity(improve: AgentRun[], now = new Date()): Record<string, unknown> {
   const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
   const inMonth = (run: AgentRun) =>
     typeof run.createdAt === "string" && Date.parse(run.createdAt) >= monthStart;
-  const minimumCounts = new Set<string>();
-  for (const history of Object.keys(HISTORY_AGENTS) as AgentHistory[]) {
-    const list = histories[history];
-    if (list.length >= AGENT_HISTORY_LIMIT && list.every(inMonth)) {
-      // An agent can be missing from the window and still have older runs this month.
-      for (const agent of HISTORY_AGENTS[history]) minimumCounts.add(agent);
-    }
-  }
+  const minimumCounts = improve.length >= AGENT_HISTORY_LIMIT && improve.every(inMonth);
   const runs: Record<string, number> = {};
   const failedRuns: Record<string, number> = {};
   const pullRequests: Record<string, Record<string, number>> = {};
-  for (const run of Object.values(histories).flat()) {
+  for (const run of improve) {
     if (run.state === "superseded" || !inMonth(run)) continue;
-    const agent = runAgent(run);
+    if (run.input?.kind === BUILD_FIX_RUN_KIND) continue;
+    // Results stay keyed by agent, as before the other agents were retired.
+    const agent = "context7";
     runs[agent] = (runs[agent] ?? 0) + 1;
     if (run.state === "failed") failedRuns[agent] = (failedRuns[agent] ?? 0) + 1;
     const state = run.pullRequest?.state;
@@ -288,7 +251,7 @@ export function agentActivity(
     runs,
     failedRuns,
     pullRequests,
-    minimumCounts: minimumCounts.size ? [...minimumCounts] : undefined,
+    minimumCounts: minimumCounts ? ["context7"] : undefined,
   };
 }
 
@@ -1213,7 +1176,7 @@ export const TOOLS = [
     name: "docs7_list_sites",
     console: "read",
     title: "List Docs7 sites",
-    description: `List the Docs7 sites of the teamspace, ${SITES_PAGE} per page: GitHub sites in \`sites\`, sites deployed from the CLI in \`cliSites\`, with their address and agent settings. \`total\` counts every match; pass \`page\` for the next ones, or \`search\` to find a site by name, repository, address or library id. docs7_get_site gives every setting of one site.`,
+    description: `List the Docs7 sites of the teamspace, ${SITES_PAGE} per page: GitHub sites in \`sites\`, sites deployed from the CLI in \`cliSites\`, with their address. \`total\` counts every match; pass \`page\` for the next ones, or \`search\` to find a site by name, repository, address or library id. docs7_get_site gives every setting of one site.`,
     kind: "read",
     args: {
       search: z
@@ -1252,7 +1215,7 @@ export const TOOLS = [
     name: "docs7_get_site",
     title: "Get Docs7 site",
     description:
-      "Get one Docs7 site: settings, custom domain and agent settings. For a GitHub site also: whether the Docs7 GitHub App still has the access builds and agents need (`githubAccess`), and agent usage (the plan, whether this month's agent runs are used up, this UTC month's runs, failed runs and pull request states by agent). For a site without hosting: its stage on the way to hosting (`migration`) and, with an analytics URL, whether that page serves the analytics script (`analyticsScript`).",
+      "Get one Docs7 site: settings and custom domain. For a GitHub site also: whether the Docs7 GitHub App still has the access builds and agents need (`githubAccess`), and agent usage (the plan, whether this month's agent runs are used up, this UTC month's runs, failed runs and pull request states by agent). For a site without hosting: its stage on the way to hosting (`migration`) and, with an analytics URL, whether that page serves the analytics script (`analyticsScript`).",
     kind: "read",
     args: { site_id: siteId },
     run: async ({ teamspace, site_id }, api) => {
@@ -1271,20 +1234,17 @@ export const TOOLS = [
       };
       // A CLI site has no repository or agent; its agent-usage route answers 404.
       if (details.source === "local") return { site: siteDetails(details), ...extra };
-      const readHistory = async (history: AgentHistory) =>
-        (
-          (await api.get(`${path}/agent-runs`, { history, limit: AGENT_HISTORY_LIMIT })) as {
-            data?: AgentRun[];
-          }
-        )?.data ?? [];
-      const [usage, improve, review, watch, github] = await Promise.all([
+      const [usage, improve, github] = await Promise.all([
         api.get(`${path}/agent-usage`),
-        readHistory("improve"),
-        readHistory("review"),
-        readHistory("watch"),
+        api.get(`${path}/agent-runs`, {
+          history: "improve",
+          limit: AGENT_HISTORY_LIMIT,
+        }) as Promise<{
+          data?: AgentRun[];
+        }>,
         bestEffort(api.get(`${path}/github`)),
       ]);
-      const activity = agentActivity({ improve, review, watch });
+      const activity = agentActivity(improve?.data ?? []);
       return {
         site: siteDetails(details),
         githubAccess: github && data(github),
@@ -1356,37 +1316,11 @@ export const TOOLS = [
       custom_domain_routing: z.enum(["dns", "proxy"]).nullable().optional(),
       hosting: z.literal("on").optional().describe("Publish an agent-only site. One-way."),
       context7_index: z.boolean().optional().describe("Keep the site's library on Context7."),
-      build_fix_schedule: z
-        .enum(["off", "after_build", "daily", "weekly"])
-        .optional()
-        .describe("When the Build Fix Agent fixes the issues of the latest production build."),
-      example_check_schedule: z
-        .enum(["off", "monthly"])
-        .optional()
-        .describe(
-          "Example Check Agent (Docs7 Pro): run and fix the docs' code examples monthly. Turning it on starts the first check at once. Its variables are in docs7_manage_example_check."
-        ),
       analytics_url: z
         .string()
         .nullable()
         .optional()
         .describe("Docs URL of a site not hosted here."),
-      pull_request_review: z
-        .object({
-          enabled: z.boolean(),
-          response: z
-            .enum(["comment", "pull_request", "commit"])
-            .describe("What to do with fixes; the findings comment is always posted."),
-        })
-        .optional()
-        .describe("PR Review Agent settings. Every check always runs."),
-      code_watch: z
-        .object({
-          enabled: z.boolean(),
-          repositories: z.array(z.string()).max(50).describe("https repository URLs."),
-        })
-        .optional()
-        .describe("All Code Watch settings: the full list of watched repositories."),
     },
     run: async ({ teamspace, site_id, ...fields }, api) => {
       const updated = await api.patch(site(teamspace, site_id), {
@@ -1398,11 +1332,7 @@ export const TOOLS = [
         customDomainRouting: fields.custom_domain_routing,
         hosting: fields.hosting,
         context7Index: fields.context7_index,
-        buildFixSchedule: fields.build_fix_schedule,
-        snippetSchedule: fields.example_check_schedule,
         analyticsUrl: fields.analytics_url,
-        pullRequestReview: fields.pull_request_review,
-        codeWatch: fields.code_watch,
       });
       return { site: siteDetails(data(updated)) };
     },
@@ -1558,17 +1488,16 @@ export const TOOLS = [
     name: "docs7_get_agent_runs",
     title: "Get agent runs",
     description:
-      "Get the agent run history of a Docs7 site, newest first: `improve` (Context7 Agent and Build Fix Agent), `review` (PR Review Agent) or `watch` (Code Watch Agent). Each run has its state (running, completed, failed or superseded) and its pull request. The Context7 Agent runs when an owner presses Fix in Library Owners; the other agents follow their settings (docs7_update_site). This server does not start them.",
+      "Get the Context7 Agent runs of a Docs7 site, newest first. Each run has its state (running, completed, failed or superseded) and its pull request. The Context7 Agent runs when an owner presses Fix in Library Owners; this server does not start it.",
     kind: "read",
     untrusted: true,
     args: {
       site_id: siteId,
-      history: z.enum(["improve", "review", "watch"]).optional().describe("Default improve."),
       limit: z.number().int().min(1).max(50).optional().describe("Newest n runs."),
     },
-    run: async ({ teamspace, site_id, history, limit }, api) => {
+    run: async ({ teamspace, site_id, limit }, api) => {
       const body = (await api.get(`${site(teamspace, site_id)}/agent-runs`, {
-        history,
+        history: "improve",
         limit,
       })) as {
         data?: Record<string, unknown>[];
@@ -1596,7 +1525,7 @@ export const TOOLS = [
     name: "docs7_connect_repository",
     title: "Connect repository",
     description:
-      "Connect a Docs7 site deployed from the CLI to a GitHub repository, keeping its id and address: from then on it builds from the repository and gets the agents. The Docs7 GitHub app must be installed on the repository (the user does this in the dashboard).",
+      "Connect a Docs7 site deployed from the CLI to a GitHub repository, keeping its id and address: from then on it builds from the repository and gets the Context7 Agent. The Docs7 GitHub app must be installed on the repository (the user does this in the dashboard).",
     kind: "write",
     args: {
       site_id: siteId,
@@ -1617,40 +1546,6 @@ export const TOOLS = [
         docsPath: docs_path,
         context7Index: context7_index,
       }),
-  }),
-  tool({
-    name: "docs7_manage_example_check",
-    title: "Manage Example Check",
-    description:
-      "The Example Check Agent (Docs7 Pro) runs the TypeScript, JavaScript and Python code examples of the docs against the user's services and fixes the wrong ones in a pull request; it runs monthly once `docs7_update_site` turns it on, and turning it on starts the first check at once. `get_variables` gives the variables it has (names, hosts and headers, never values), the variables pages still wait for, and `sends`: the host and header each waiting key's SDK uses, as the agent reported them. `set_variables` replaces the whole list. An https URL is passed to the agent; any other value is a secret that stays outside the agent's sandbox and is sent only to its `host`, as `Authorization: Bearer <value>` or as the value of `header` (for example `x-api-key`). A new secret needs a `host`: a host from `sends` is the agent's report, so confirm it with the user before you send it. A variable sent without `value` keeps its stored value; a kept secret cannot change its host. `list_checks` gives its checks, newest first.",
-    actions: { get_variables: "read", set_variables: "write", list_checks: "read" },
-    untrusted: true,
-    args: {
-      site_id: siteId,
-      variables: z
-        .array(
-          z.object({
-            name: z.string(),
-            value: z.string().optional(),
-            host: z.string().optional().describe("Secret: the host it is sent to."),
-            header: z
-              .string()
-              .optional()
-              .describe("Secret: the header it goes in; default authorization (Bearer)."),
-          })
-        )
-        .max(50)
-        .optional()
-        .describe("The whole variable list (set_variables)."),
-    },
-    run: (args, api) => {
-      const base = `${site(args.teamspace, args.site_id)}/example-check`;
-      if (args.action === "get_variables") return api.get(`${base}/settings`);
-      if (args.action === "list_checks") return api.get(`${base}/checks`);
-      return api.put(`${base}/settings`, {
-        variables: need(args.variables, "`variables` is required: the whole list."),
-      });
-    },
   }),
   tool({
     name: "docs7_manage_feature_requests",
