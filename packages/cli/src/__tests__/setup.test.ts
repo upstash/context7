@@ -1,7 +1,7 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 import { mkdir, readFile, writeFile, rm } from "fs/promises";
 import { join } from "path";
-import { tmpdir } from "os";
+import { homedir, tmpdir } from "os";
 
 const MOCK_MCP_RULE = "Use Context7 MCP to fetch docs.\n";
 const MOCK_CLI_RULE = "Use the `ctx7` CLI to fetch docs.\n";
@@ -635,6 +635,22 @@ describe("agent config integration", () => {
       expect(entry).toEqual({
         url: "https://mcp.context7.com/mcp/oauth",
       });
+    });
+
+    test("notes that Cursor loads rule files only from a project", () => {
+      const rule = agent.rule;
+      if (rule.kind !== "file") throw new Error("expected a file rule");
+      expect(rule.note?.("global")).toContain("ctx7 setup --cursor --project");
+      expect(rule.note?.("project")).toBeUndefined();
+    });
+  });
+
+  describe("antigravity", () => {
+    const agent = getAgent("antigravity");
+
+    test("installs skills where Antigravity loads them", () => {
+      expect(agent.skill.dir("global")).toBe(join(homedir(), ".gemini", "config", "skills"));
+      expect(agent.skill.dir("project")).toBe(join(".agents", "skills"));
     });
   });
 

@@ -101,6 +101,8 @@ export type RuleType =
       dir: (scope: Scope) => string;
       filename: string;
       contentPrefix?: string;
+      /** Printed after setup in this scope, when the agent does not load the rule file there. */
+      note?: (scope: Scope) => string | undefined;
     }
   | AppendRule;
 
@@ -343,6 +345,12 @@ const agents = {
         scope === "global" ? join(homedir(), ".cursor", "rules") : join(".cursor", "rules"),
       filename: "context7.mdc",
       contentPrefix: `---\nalwaysApply: true\n---\n\n`,
+      // The editor and cursor-agent load rules only from a project's .cursor/rules. Global rules
+      // are User Rules in Cursor Settings; only self-hosted cloud agents read ~/.cursor/rules.
+      note: (scope) =>
+        scope === "global"
+          ? "Cursor loads rule files only from a project. Run `ctx7 setup --cursor --project` in each project, or add the rule to User Rules in Cursor Settings."
+          : undefined,
     },
     skill: {
       name: "context7-mcp",
@@ -488,7 +496,7 @@ const agents = {
   // config, so projectPaths is empty and setupAgent falls back to global.
   antigravity: {
     displayName: "Antigravity",
-    setupDescription: "Set up for Antigravity (.agent/skills)",
+    setupDescription: "Set up for Antigravity (~/.gemini/config/skills)",
     mcp: {
       projectPaths: [],
       globalPaths: [join(homedir(), ".gemini", "config", "mcp_config.json")],
@@ -504,7 +512,9 @@ const agents = {
     skill: {
       name: "context7-mcp",
       dir: (scope) =>
-        scope === "global" ? join(homedir(), ".agent", "skills") : join(".agent", "skills"),
+        scope === "global"
+          ? join(homedir(), ".gemini", "config", "skills")
+          : join(".agents", "skills"),
     },
     detect: {
       projectPaths: [".agent"],

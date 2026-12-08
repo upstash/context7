@@ -229,15 +229,15 @@ ctx7 logout
 
 The CLI automatically detects which AI coding agents you have installed and configures Context7 for them:
 
-| Client                                                              | Skills Directory  |
-| ------------------------------------------------------------------- | ----------------- |
-| Universal (Amp, Codex, Gemini CLI, GitHub Copilot, OpenCode + more) | `.agents/skills/` |
-| Claude Code                                                         | `.claude/skills/` |
-| Cursor                                                              | `.cursor/skills/` |
-| VS Code                                                             | `.agents/skills/` |
-| Devin                                                               | `.devin/skills/`  |
-| GitHub Copilot CLI                                                  | `.agents/skills/` |
-| Antigravity                                                         | `.agent/skills/`  |
+| Client                                                              | Skills Directory                                                 |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Universal (Amp, Codex, Gemini CLI, GitHub Copilot, OpenCode + more) | `.agents/skills/`                                                |
+| Claude Code                                                         | `.claude/skills/`                                                |
+| Cursor                                                              | `.cursor/skills/`                                                |
+| VS Code                                                             | `.agents/skills/`                                                |
+| Devin                                                               | `.devin/skills/`                                                 |
+| GitHub Copilot CLI                                                  | `.agents/skills/`                                                |
+| Antigravity                                                         | `~/.gemini/config/skills/` (global), `.agents/skills/` (project) |
 
 ## Disabling Telemetry
 

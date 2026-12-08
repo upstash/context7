@@ -449,6 +449,7 @@ async function setupAgent(
   skillStatus: string;
   skillPath: string;
   signInCommand?: string;
+  ruleNote?: string;
 }> {
   const agent = getAgent(agentName);
   const targets = await agentTargets(agentName, scope);
@@ -531,7 +532,22 @@ async function setupAgent(
     skillStatus,
     skillPath,
     signInCommand,
+    ruleNote: ruleNote(agentName, scope),
   };
+}
+
+/** A note for agents that do not load the rule file in this scope. */
+function ruleNote(agentName: SetupAgent, scope: Scope): string | undefined {
+  const rule = getAgent(agentName).rule;
+  return rule.kind === "file" ? rule.note?.(scope) : undefined;
+}
+
+function logRule(ruleStatus: string, rulePath: string, note: string | undefined): void {
+  const ruleIcon =
+    ruleStatus === "installed" || ruleStatus === "updated" ? pc.green("+") : pc.dim("~");
+  log.plain(`    ${ruleIcon} Rule ${ruleStatus}`);
+  log.plain(`      ${pc.dim(rulePath)}`);
+  if (note) log.plain(`      ${pc.yellow("note:")} ${note}`);
 }
 
 function logSkillStatus(skillStatus: string, skillPath: string): void {
@@ -593,9 +609,7 @@ async function setupMcp(
     if (r.signInCommand) {
       log.plain(`      ${pc.yellow("next:")} sign in with ${pc.cyan(r.signInCommand)}`);
     }
-    const ruleIcon = r.ruleStatus === "installed" ? pc.green("+") : pc.dim("~");
-    log.plain(`    ${ruleIcon} Rule ${r.ruleStatus}`);
-    log.plain(`      ${pc.dim(r.rulePath)}`);
+    logRule(r.ruleStatus, r.rulePath, r.ruleNote);
     logSkillStatus(r.skillStatus, r.skillPath);
   }
   log.blank();
@@ -607,7 +621,13 @@ async function setupCliAgent(
   agentName: SetupAgent,
   scope: Scope,
   skillFiles: Array<{ path: string; content: string }>
-): Promise<{ skillPath: string; skillStatus: string; rulePath: string; ruleStatus: string }> {
+): Promise<{
+  skillPath: string;
+  skillStatus: string;
+  rulePath: string;
+  ruleStatus: string;
+  ruleNote?: string;
+}> {
   const targets = await agentTargets(agentName, scope);
 
   let skillStatus: string;
@@ -635,7 +655,7 @@ async function setupCliAgent(
     rulePath = "";
   }
 
-  return { skillPath, skillStatus, rulePath, ruleStatus };
+  return { skillPath, skillStatus, rulePath, ruleStatus, ruleNote: ruleNote(agentName, scope) };
 }
 
 async function setupCli(options: SetupOptions): Promise<void> {
@@ -663,6 +683,7 @@ async function setupCli(options: SetupOptions): Promise<void> {
     skillStatus: string;
     rulePath: string;
     ruleStatus: string;
+    ruleNote?: string;
   }> = [];
 
   for (const agentName of agents) {
@@ -678,10 +699,7 @@ async function setupCli(options: SetupOptions): Promise<void> {
   for (const r of results) {
     log.plain(`  ${pc.bold(r.agent)}`);
     logSkillStatus(r.skillStatus, r.skillPath);
-    const ruleIcon =
-      r.ruleStatus === "installed" || r.ruleStatus === "updated" ? pc.green("+") : pc.dim("~");
-    log.plain(`    ${ruleIcon} Rule ${r.ruleStatus}`);
-    log.plain(`      ${pc.dim(r.rulePath)}`);
+    logRule(r.ruleStatus, r.rulePath, r.ruleNote);
   }
   log.blank();
 
