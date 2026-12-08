@@ -1,4 +1,10 @@
-import type { McpServer } from "@modelcontextprotocol/server";
+import {
+  CLIENT_CAPABILITIES_META_KEY,
+  PROTOCOL_VERSION_META_KEY,
+  inputRequired,
+  type McpServer,
+} from "@modelcontextprotocol/server";
+import { createHash } from "node:crypto";
 import type { ClientContext } from "./types.js";
 
 /** The dashboard page that turns the code tools on in one click. */
@@ -28,35 +34,93 @@ const MESSAGE = [
   "Then disable and re-enable the Context7 MCP server in your editor, so it loads the new tools.",
 ].join("\n");
 
-/**
- * One stdio process serves one user, so once the app answered, the server stops asking for the
- * rest of the process.
- */
-let answered = false;
+/** The key of the dialog in an `input_required` result and in the retried call's answers. */
+const CODE_TOOLS_INPUT = "codeTools";
 
-/** Clears the answer, for tests. */
-export function resetCodeToolsPrompt(): void {
-  answered = false;
+const URL_MESSAGE =
+  "Context7 can also search and read the source code of the libraries your agent looks up, with experimental tools. They are off for your account. Open this page to turn them on, then disable and re-enable the Context7 MCP server in your editor, so it loads the new tools.";
+
+/**
+ * How the server shows the dialog:
+ * - `push`: a 2025-era stdio client that declared elicitation gets a fire-and-forget dialog next
+ *   to the tool result.
+ * - `inline`: a 2026-07-28 client that declares URL elicitation in its request gets the dialog as
+ *   an `input_required` result, on any transport, hosted HTTP included. The client shows it and
+ *   calls the tool again with the answer, and that call returns the results. A 2025-era HTTP
+ *   request cannot get either: it runs on a fresh server that never saw an initialize.
+ */
+export type CodeToolsPromptMode = "push" | "inline";
+
+/** The parts of the tool call's request that decide the mode. */
+export interface PromptRequest {
+  envelope?: unknown;
+  inputResponses?: Record<string, unknown>;
 }
 
 /**
- * Whether this search asks the app for the dialog: a signed-in stdio caller whose client can show
- * a dialog, with the code tools off, before the app answered. Like the sign-in prompt this is
- * 2025-era stdio only: an HTTP request runs on a fresh server that never saw an initialize, and the
- * 2026-07-28 protocol has no server-to-client requests, so there the capability is missing.
+ * The credentials the app already answered for. The app owns how often a user sees the dialog
+ * (once every 30 days), so this only keeps its check off the hot path: a stdio process serves one
+ * user and stops asking for good, and a hosted pod asks again for a credential after a day.
  */
-export function shouldAskForCodeToolsPrompt(
+const answered = new Map<string, number>();
+const HOSTED_ANSWER_MS = 24 * 60 * 60 * 1000;
+const MAX_ANSWERED = 100_000;
+
+const credentialKey = (apiKey: string) => createHash("sha256").update(apiKey).digest("hex");
+
+function wasAnswered(apiKey: string): boolean {
+  const key = credentialKey(apiKey);
+  const until = answered.get(key);
+  if (until === undefined) return false;
+  if (until > Date.now()) return true;
+  answered.delete(key);
+  return false;
+}
+
+function rememberAnswer(ctx: ClientContext): void {
+  if (!ctx.apiKey) return;
+  if (answered.size >= MAX_ANSWERED) answered.clear();
+  const until = ctx.transport === "stdio" ? Infinity : Date.now() + HOSTED_ANSWER_MS;
+  answered.set(credentialKey(ctx.apiKey), until);
+}
+
+/** Clears the answers, for tests. */
+export function resetCodeToolsPrompt(): void {
+  answered.clear();
+}
+
+function envelopeMeta(envelope: unknown): Record<string, unknown> | undefined {
+  return envelope && typeof envelope === "object"
+    ? (envelope as Record<string, unknown>)
+    : undefined;
+}
+
+function declaresUrlElicitation(meta: Record<string, unknown>): boolean {
+  const capabilities = meta[CLIENT_CAPABILITIES_META_KEY] as
+    { elicitation?: { url?: unknown } } | undefined;
+  return !!capabilities?.elicitation?.url;
+}
+
+/**
+ * Whether this search asks the app for the dialog, and how the server would show it: only for a
+ * signed-in caller with the code tools off whose client can show it. A retried call that already
+ * carries the answer never asks again.
+ */
+export function codeToolsPromptMode(
   server: McpServer,
+  request: PromptRequest,
   ctx: ClientContext,
   codeToolsOn: boolean
-): boolean {
-  return (
-    !answered &&
-    !codeToolsOn &&
-    !!ctx.apiKey &&
-    ctx.transport === "stdio" &&
-    !!server.server.getClientCapabilities()?.elicitation
-  );
+): CodeToolsPromptMode | undefined {
+  if (codeToolsOn || !ctx.apiKey || wasAnswered(ctx.apiKey)) return undefined;
+  const meta = envelopeMeta(request.envelope);
+  if (meta && PROTOCOL_VERSION_META_KEY in meta) {
+    if (request.inputResponses && CODE_TOOLS_INPUT in request.inputResponses) return undefined;
+    return declaresUrlElicitation(meta) ? "inline" : undefined;
+  }
+  return ctx.transport === "stdio" && server.server.getClientCapabilities()?.elicitation
+    ? "push"
+    : undefined;
 }
 
 /** Reads the app's answer to the question that `ctx.askCodeToolsPrompt` sent. */
@@ -64,13 +128,28 @@ export function readCodeToolsPromptSignal(response: Response, ctx: ClientContext
   if (!ctx.askCodeToolsPrompt) return;
   const answer = response.headers.get(CODE_TOOLS_PROMPT_HEADER);
   if (answer === null) return;
-  answered = true;
+  rememberAnswer(ctx);
   if (answer === "1") ctx.showCodeToolsPrompt = true;
 }
 
 /**
+ * The `input_required` result that shows the user, not the agent, a dialog with the link that
+ * turns the code tools on, for the `inline` mode.
+ */
+export function codeToolsInputRequired() {
+  return inputRequired({
+    inputRequests: {
+      [CODE_TOOLS_INPUT]: inputRequired.elicitUrl({
+        url: CODE_TOOLS_ENABLE_URL,
+        message: URL_MESSAGE,
+      }),
+    },
+  });
+}
+
+/**
  * Shows the user, not the agent, a dialog with the link that turns the code tools on, when the
- * app said so. Fire-and-forget: it never blocks or fails the tool result.
+ * app said so, for the `push` mode. Fire-and-forget: it never blocks or fails the tool result.
  */
 export function maybeElicitCodeTools(server: McpServer, ctx: ClientContext): void {
   if (!ctx.showCodeToolsPrompt) return;

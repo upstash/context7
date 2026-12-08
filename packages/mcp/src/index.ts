@@ -31,7 +31,11 @@ import {
   mcpServerCard,
 } from "./lib/constants.js";
 import { maybeElicitAuthSignIn } from "./lib/auth/auth-prompt.js";
-import { maybeElicitCodeTools, shouldAskForCodeToolsPrompt } from "./lib/code-tools-prompt.js";
+import {
+  codeToolsInputRequired,
+  codeToolsPromptMode,
+  maybeElicitCodeTools,
+} from "./lib/code-tools-prompt.js";
 import {
   EXPERIMENTAL_TOOL_NAMES,
   CODE_TOOLS,
@@ -388,7 +392,8 @@ function createMcpServer(
     },
     async ({ query, libraryName }: { query: string; libraryName: string }, toolCtx) => {
       const ctx = getClientContext(toolCtx);
-      ctx.askCodeToolsPrompt = shouldAskForCodeToolsPrompt(server, ctx, enabled.has(CODE_TOOLS));
+      const promptMode = codeToolsPromptMode(server, toolCtx.mcpReq, ctx, enabled.has(CODE_TOOLS));
+      ctx.askCodeToolsPrompt = promptMode !== undefined;
       const searchResponse = await searchLibraries(query, libraryName, ctx);
 
       if (!searchResponse.results || searchResponse.results.length === 0) {
@@ -413,6 +418,8 @@ function createMcpServer(
       });
       const responseText = `Available Libraries:\n\n${resultsText}`;
       maybeElicitAuthSignIn(server, ctx);
+      // The client shows the dialog and calls again with the answer; that call returns the results.
+      if (promptMode === "inline" && ctx.showCodeToolsPrompt) return codeToolsInputRequired();
       maybeElicitCodeTools(server, ctx);
       recordToolCallTelemetry(ctx, "success");
       return {
