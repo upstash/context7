@@ -482,8 +482,16 @@ function createMcpServer(
       toolCtx
     ) => {
       const ctx = getClientContext(toolCtx);
+      // Agents often call query-docs without resolve-library-id, so either can show the dialog.
+      ctx.askCodeToolsPrompt = shouldAskForCodeToolsDialog(
+        toolCtx.mcpReq,
+        ctx,
+        enabled.has(CODE_TOOLS)
+      );
       const response = await fetchLibraryContext({ query, libraryId, language, version }, ctx);
       maybeElicitAuthSignIn(server, ctx);
+      if (ctx.showCodeToolsPrompt && response.outcome === "success")
+        return codeToolsInputRequired();
       recordToolCallTelemetry(ctx, response.outcome);
       return {
         content: [
