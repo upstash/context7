@@ -8,6 +8,17 @@ import { readJsonConfig } from "../setup/mcp-writer.js";
 const trackEvent = vi.fn();
 const mockCheckboxWithHover = vi.fn();
 let logOutput: string[];
+// Global config paths resolve at import, so point the home folder at a temp dir first.
+const fakeHome = vi.hoisted(() => {
+  const { join } = require("path") as typeof import("path");
+  const { tmpdir } = require("os") as typeof import("os");
+  return join(tmpdir(), `ctx7-remove-home-${process.pid}`);
+});
+
+vi.mock("os", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("os")>();
+  return { ...actual, homedir: () => fakeHome };
+});
 
 vi.mock("../utils/tracking.js", () => ({
   trackEvent: (...args: unknown[]) => trackEvent(...args),
@@ -65,6 +76,7 @@ beforeEach(async () => {
 afterEach(async () => {
   process.chdir(originalCwd);
   await rm(tempDir, { recursive: true, force: true });
+  await rm(fakeHome, { recursive: true, force: true });
   vi.restoreAllMocks();
 });
 
@@ -278,6 +290,27 @@ describe("remove command", () => {
       await runCommand("remove", "--vscode", "--codex", "--mcp", "--project");
 
       expect(await exists(mcpSkillDir())).toBe(false);
+    });
+    test("keeps the skill when Antigravity uses it through its global MCP config", async () => {
+      await mkdir(join(tempDir, ".codex"), { recursive: true });
+      await writeFile(
+        join(tempDir, ".codex", "config.toml"),
+        '[mcp_servers.context7]\nurl = "https://mcp.context7.com/mcp"\n',
+        "utf-8"
+      );
+      await mkdir(mcpSkillDir(), { recursive: true });
+      await writeFile(join(mcpSkillDir(), "SKILL.md"), "mcp skill", "utf-8");
+      await mkdir(join(fakeHome, ".gemini", "config"), { recursive: true });
+      await writeFile(
+        join(fakeHome, ".gemini", "config", "mcp_config.json"),
+        JSON.stringify({ mcpServers: { context7: { serverUrl: "https://mcp.context7.com/mcp" } } }),
+        "utf-8"
+      );
+
+      await runCommand("remove", "--codex", "--mcp", "--project");
+
+      expect(await exists(mcpSkillDir())).toBe(true);
+      expect(logOutput.join("\n")).toContain("kept (used by Antigravity)");
     });
   });
 
