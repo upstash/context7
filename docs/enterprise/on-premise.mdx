@@ -376,7 +376,7 @@ The server creates an `admin` account with the password `admin` at first boot. C
 | Download the support bundle | Admins | Who can download the support bundle |
 | Delete libraries and cancel parses | Admins | Who can delete libraries and cancel parses. Choosing **Anyone** asks for confirmation |
 
-Choosing **Admins** for adding or refreshing makes members read-only for that action (requires 2.1.0 or later). The dashboard then disables that action for them, and their API calls get `403`. They can still browse the dashboard and query libraries over MCP. To re-parse or replace an existing library, a member needs read access to it under the [library access rules](/enterprise/security/library-access). See [Who can do what](/enterprise/api/authentication#who-can-do-what) for the routes.
+To make members read-only, choose **Admins** for adding and refreshing (requires 2.1.0 or later). Members can still browse the dashboard and query libraries over MCP. See [Who can do what](/enterprise/api/authentication#who-can-do-what) for the routes, the errors, and the rules that apply with every choice.
 
 Whether signed-out callers can search at all is set by the **MCP authentication** switch in **Workspace Settings › Authentication**. It is on for a new install and requires a session or personal API key for `/mcp`, `/api/v2`, and the library, log, and queue read endpoints. The mode chooses whether `/mcp` accepts personal API keys, OAuth access tokens, or both. See [Anonymous access](/enterprise/api/authentication#anonymous-access) and [OAuth Sign-In for MCP Clients](/enterprise/security/mcp-oauth).
 
