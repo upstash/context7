@@ -253,6 +253,7 @@ These are set in your `docker-compose.yml` or `.env` file before starting the co
 | `LOG_MAX_FILES` | No | Number of rotated log files to keep (default: `3`) |
 | `AZURE_DEVOPS_ALLOW_HTTP` | No | `true` allows an `http://` [Azure DevOps Server](/enterprise/integrations/azure-devops#connect-azure-devops) URL. Without it, Context7 requires `https://` |
 | `NOTION_REQUESTS_PER_MINUTE` | No | Notion API rate (default: `180`). The only other accepted value is `600` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` and other standard `OTEL_*` variables | No | Send metrics over OTLP to your observability stack. Off unless an endpoint is set. See [Metrics](/enterprise/deployment/metrics) (2.1.0 or later) |
 | `MAX_FILES`, `PARSE_CONCURRENCY`, `PARSE_TIMEOUT`, `NOTION_MAX_PAGES`, `GOOGLE_DRIVE_MAX_FILES`, `AZURE_DEVOPS_MAX_WORK_ITEMS` | No | Default values for the [parsing settings](#parsing-settings). A value saved in the dashboard wins |
 
 <Note>

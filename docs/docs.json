@@ -154,7 +154,8 @@
                           "enterprise/deployment/helm",
                           "enterprise/deployment/ecs",
                           "enterprise/deployment/scaling",
-                          "enterprise/deployment/vector-stores"
+                          "enterprise/deployment/vector-stores",
+                          "enterprise/deployment/metrics"
                         ]
                       },
                       {
