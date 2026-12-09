@@ -11,14 +11,14 @@ Every Docs7 site gets a `*.docs7.io` URL. You can also serve it from an address 
 When you save a custom URL, Docs7 rebuilds the production site. Canonical URLs, the sitemap, and `llms.txt` then use the new address.
 
 <Note>
-Custom URLs are available for sites connected to GitHub. Sites deployed with [`docs7 deploy`](/docs7/cli#deploy) stay on their `*.docs7.io` URL.
+Custom URLs are available for sites connected to GitHub.
 </Note>
 
 ## Use your own domain
 
 <Steps>
   <Step title="Add the domain">
-    Open **Docs7**, choose a site, then open **Settings**. In the **Domain** card, select **Its own domain**, enter the hostname, and click **Add domain**.
+    In [Library Owners](https://context7.com/owners), open the site's library and select the **Docs7** tab. On the **Custom domain** card, select **Edit**. Select **Its own domain**, enter the hostname, and click **Add domain**.
 
     Use a subdomain such as `docs.example.com`. Leave the path empty to serve the docs from the root of the domain.
   </Step>
@@ -70,7 +70,7 @@ Use this when your website already runs on `example.com` and the docs must live 
 
 <Steps>
   <Step title="Add the path">
-    In the **Domain** card, select **A path on an existing website**. Enter the domain, such as `example.com`, and the path, such as `docs`. Then click **Add domain**.
+    On the **Custom domain** card, select **Edit**, then select **A path on an existing website**. Enter the domain, such as `example.com`, and the path, such as `docs`. Then click **Add domain**.
 
     Docs7 rebuilds the site under that path. The site is then also available at `https://<slug>.docs7.io/docs`, which is the origin for your proxy.
   </Step>

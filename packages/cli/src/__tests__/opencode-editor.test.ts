@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { mkdtemp, readFile, rm, writeFile } from "fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
+import { writable } from "./writable.js";
 import { removeOpenCodeServer, writeOpenCodeServer } from "../setup/opencode-editor.js";
 import { readJsonConfig } from "../setup/mcp-writer.js";
 
@@ -21,7 +22,7 @@ const firecrawl = { type: "remote", url: "https://mcp.firecrawl.dev/v2/mcp-oauth
 
 /** Writes `entry` (a 1.x entry) the way setup does. */
 function write(newEntry: Record<string, unknown> = entry): Promise<boolean> {
-  return writeOpenCodeServer(path, () => newEntry);
+  return writeOpenCodeServer(writable(path), () => newEntry);
 }
 
 describe("writeOpenCodeServer (1.x layout)", () => {
@@ -171,7 +172,7 @@ describe("writeOpenCodeServer existing entry", () => {
     await writeFile(path, JSON.stringify(config));
     const buildEntry = vi.fn(() => entry);
 
-    await writeOpenCodeServer(path, buildEntry);
+    await writeOpenCodeServer(writable(path), buildEntry);
 
     expect(buildEntry).toHaveBeenCalledWith(expected);
   });
@@ -191,7 +192,7 @@ describe("invalid JSON", () => {
   test("removeOpenCodeServer throws and leaves the file unchanged", async () => {
     await writeFile(path, source);
 
-    await expect(removeOpenCodeServer(path)).rejects.toThrow(/Invalid JSON config/);
+    await expect(removeOpenCodeServer(writable(path))).rejects.toThrow(/Invalid JSON config/);
 
     expect(await readFile(path, "utf-8")).toBe(source);
   });
@@ -204,7 +205,7 @@ describe("removeOpenCodeServer", () => {
       '{\n  // keep\n  "mcp": {\n    "context7": { "enabled": true },\n  },\n}\n'
     );
 
-    expect(await removeOpenCodeServer(path)).toBe(true);
+    expect(await removeOpenCodeServer(writable(path))).toBe(true);
 
     expect(await readFile(path, "utf-8")).toContain("// keep");
     expect(await readJsonConfig(path)).toEqual({ mcp: {} });
@@ -216,7 +217,7 @@ describe("removeOpenCodeServer", () => {
       '{\n  // keep\n  "mcp": {\n    "servers": {\n      "firecrawl": { "type": "remote", "url": "https://mcp.firecrawl.dev/v2/mcp-oauth" },\n      "context7": { "type": "remote", "url": "https://mcp.context7.com/mcp" },\n    },\n  },\n}\n'
     );
 
-    expect(await removeOpenCodeServer(path)).toBe(true);
+    expect(await removeOpenCodeServer(writable(path))).toBe(true);
 
     expect(await readFile(path, "utf-8")).toContain("// keep");
     expect(await readJsonConfig(path)).toEqual({ mcp: { servers: { firecrawl } } });
@@ -228,7 +229,7 @@ describe("removeOpenCodeServer", () => {
       JSON.stringify({ mcp: { servers: { context7: v2Entry }, context7: entry } }, null, 2)
     );
 
-    expect(await removeOpenCodeServer(path)).toBe(true);
+    expect(await removeOpenCodeServer(writable(path))).toBe(true);
 
     expect(await readJsonConfig(path)).toEqual({ mcp: { servers: {} } });
   });
@@ -239,7 +240,7 @@ describe("removeOpenCodeServer", () => {
   ])("leaves %s unchanged", async (_name, source) => {
     if (source !== undefined) await writeFile(path, source);
 
-    expect(await removeOpenCodeServer(path)).toBe(false);
+    expect(await removeOpenCodeServer(writable(path))).toBe(false);
 
     if (source === undefined) await expect(readFile(path, "utf-8")).rejects.toThrow(/ENOENT/);
     else expect(await readFile(path, "utf-8")).toBe(source);

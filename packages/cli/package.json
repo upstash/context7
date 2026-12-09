@@ -1,6 +1,6 @@
 {
   "name": "ctx7",
-  "version": "0.13.1",
+  "version": "0.13.3",
   "description": "Context7 CLI - Fetch documentation context and configure Context7",
   "type": "module",
   "bin": {
@@ -29,7 +29,8 @@
     "jsonc-parser": "^3.3.1",
     "open": "^11.0.4",
     "ora": "^9.4.1",
-    "picocolors": "^1.1.1"
+    "picocolors": "^1.1.1",
+    "undici": "^7.30.0"
   },
   "devDependencies": {
     "@types/figlet": "^1.7.0",

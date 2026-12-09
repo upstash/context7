@@ -10,6 +10,7 @@ import {
   type ApiKeyPolicyRefusal,
 } from "./api.js";
 import { acquireFileLock, type ReleaseLock } from "./file-lock.js";
+import { isProxyInUse } from "./proxy.js";
 import {
   CREDENTIALS_FILE_NAME,
   getConfigDir,
@@ -357,8 +358,10 @@ const DNS_HINT = "DNS lookup failed. Check your network or VPN connection.";
 const BLOCKED_HINT =
   "The connection was refused or reset, which usually means a firewall or proxy is blocking it.";
 const TIMEOUT_HINT = "The connection timed out. A proxy or firewall may be dropping the request.";
+const PROXY_HINT =
+  "A proxy is set in HTTPS_PROXY or HTTP_PROXY. Check its URL and credentials, or add this host to NO_PROXY if it should connect directly.";
 const DEFAULT_HINT =
-  "If you are behind a corporate proxy, note that Node does not use HTTPS_PROXY automatically.";
+  "If you are behind a corporate proxy, set HTTPS_PROXY to its URL, and NO_PROXY for hosts that bypass it.";
 
 const CONNECTION_HINTS: Record<string, string> = {
   UNABLE_TO_VERIFY_LEAF_SIGNATURE: TLS_HINT,
@@ -390,7 +393,7 @@ function getErrorCause(error: unknown): { code?: string; message?: string } {
 function describeConnectionError(error: unknown, url: string): string {
   const { code, message } = getErrorCause(error);
   const detail = message || (error instanceof Error ? error.message : String(error));
-  const hint = (code && CONNECTION_HINTS[code]) || DEFAULT_HINT;
+  const hint = (code && CONNECTION_HINTS[code]) || (isProxyInUse() ? PROXY_HINT : DEFAULT_HINT);
 
   return `Could not reach ${url}: ${detail}${code ? ` (${code})` : ""}\n${hint}`;
 }

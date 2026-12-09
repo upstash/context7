@@ -11,7 +11,7 @@ import {
   startTeamSkillsSnapshot,
   stopTeamSkillsSnapshot,
   teamSkillsFor,
-  teamspaceOf,
+  teamMemberOf,
   TEAM_SKILLS_FILE_PATH,
   TEAM_SKILLS_SNAPSHOT_PATH,
 } from "../src/lib/team-skills-snapshot.js";
@@ -25,6 +25,7 @@ import {
 const ASSERTION_KEY = "0123456789abcdef".repeat(4);
 const KEY = "ctx7sk-11111111-2222-3333-4444-555555555555";
 const CTX = {} as ServerContext;
+const member = (teamspaceId: string) => ({ teamspaceId, caller: "0".repeat(32) });
 
 const GUIDE_MD = "---\nname: team-guide\ndescription: How the team ships.\n---\n# Team guide\n";
 const NOTES_MD = "# Release notes\n";
@@ -136,7 +137,7 @@ describe("team skills snapshot", () => {
     await startTeamSkillsSnapshot();
     expect(isTeamSkillsSnapshotEnabled()).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(teamspaceOf(KEY)).toBeUndefined();
+    expect(teamMemberOf(KEY)?.teamspaceId).toBeUndefined();
   });
 
   test("finds the teamspace of every credential kind from memory", async () => {
@@ -146,12 +147,12 @@ describe("team skills snapshot", () => {
     expect(isTeamSkillsSnapshotEnabled()).toBe(true);
     const calls = fetchMock.mock.calls.length;
 
-    expect(teamspaceOf(KEY)).toBe("team_a");
-    expect(teamspaceOf(clerkJwt("user_b"))).toBe("team_b");
-    expect(teamspaceOf(clerkJwt("nobody"))).toBeUndefined();
-    expect(teamspaceOf(otherJwt("user_b"))).toBeUndefined();
-    expect(teamspaceOf("ctx7sk-unknown")).toBeUndefined();
-    expect(teamspaceOf(undefined)).toBeUndefined();
+    expect(teamMemberOf(KEY)?.teamspaceId).toBe("team_a");
+    expect(teamMemberOf(clerkJwt("user_b"))?.teamspaceId).toBe("team_b");
+    expect(teamMemberOf(clerkJwt("nobody"))?.teamspaceId).toBeUndefined();
+    expect(teamMemberOf(otherJwt("user_b"))?.teamspaceId).toBeUndefined();
+    expect(teamMemberOf("ctx7sk-unknown")?.teamspaceId).toBeUndefined();
+    expect(teamMemberOf(undefined)?.teamspaceId).toBeUndefined();
     expect(uris(teamSkillsFor("team_a")?.skills)).toEqual([REVIEW.uri, GUIDE.uri]);
     expect(teamSkillsFor("team_none")).toBeUndefined();
     // Reading the snapshot never calls out.
@@ -167,36 +168,36 @@ describe("team skills snapshot", () => {
         { alg: "RS256", typ: "at+jwt" },
         { iss: "https://clerk.context7.com", sub: "user_b", ...(aud ? { aud } : {}) }
       );
-    expect(teamspaceOf(token(defaultOAuthAllowedAudiences()[1]))).toBe("team_b");
-    expect(teamspaceOf(token("https://gateway.example.com/mcp"))).toBeUndefined();
+    expect(teamMemberOf(token(defaultOAuthAllowedAudiences()[1]))?.teamspaceId).toBe("team_b");
+    expect(teamMemberOf(token("https://gateway.example.com/mcp"))?.teamspaceId).toBeUndefined();
     // Grants from before Clerk filled `aud` still count.
-    expect(teamspaceOf(token())).toBe("team_b");
+    expect(teamMemberOf(token())?.teamspaceId).toBe("team_b");
     // An audience spelled like the checker's "missing" label is still an audience it refuses.
-    expect(teamspaceOf(token("missing"))).toBeUndefined();
+    expect(teamMemberOf(token("missing"))?.teamspaceId).toBeUndefined();
   });
 
   test("stops resolving credentials once the snapshot is stale, until a poll succeeds", async () => {
     const { state, fetchMock } = fakeApp();
     vi.stubGlobal("fetch", fetchMock);
     await startTeamSkillsSnapshot();
-    expect(teamspaceOf(KEY)).toBe("team_a");
+    expect(teamMemberOf(KEY)?.teamspaceId).toBe("team_a");
 
     const start = Date.now();
     const now = vi.spyOn(Date, "now");
     state.down = true;
     now.mockReturnValue(start + STALE_AFTER_MS - 1_000);
     await refreshTeamSkillsSnapshot();
-    expect(teamspaceOf(KEY)).toBe("team_a");
+    expect(teamMemberOf(KEY)?.teamspaceId).toBe("team_a");
 
     now.mockReturnValue(start + STALE_AFTER_MS + 1_000);
-    expect(teamspaceOf(KEY)).toBeUndefined();
-    expect(teamspaceOf(clerkJwt("user_b"))).toBeUndefined();
+    expect(teamMemberOf(KEY)?.teamspaceId).toBeUndefined();
+    expect(teamMemberOf(clerkJwt("user_b"))?.teamspaceId).toBeUndefined();
     // The skills stay in memory; only the credential maps stop counting.
     expect(teamSkillsFor("team_a")).toBeDefined();
 
     state.down = false;
     await refreshTeamSkillsSnapshot();
-    expect(teamspaceOf(KEY)).toBe("team_a");
+    expect(teamMemberOf(KEY)?.teamspaceId).toBe("team_a");
   });
 
   test("drops a file body that runs past its entry's size, with no Content-Length", async () => {
@@ -225,7 +226,7 @@ describe("team skills snapshot", () => {
     const { fetchMock } = fakeApp();
     vi.stubGlobal("fetch", fetchMock);
     await startTeamSkillsSnapshot();
-    expect(teamspaceOf("oat_z")).toBeUndefined();
+    expect(teamMemberOf("oat_z")?.teamspaceId).toBeUndefined();
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -233,7 +234,7 @@ describe("team skills snapshot", () => {
       )
     );
     await validateOpaqueOAuthToken("oat_z");
-    expect(teamspaceOf("oat_z")).toBe("team_b");
+    expect(teamMemberOf("oat_z")?.teamspaceId).toBe("team_b");
   });
 
   test("reads the whole snapshot again only after it changed", async () => {
@@ -258,7 +259,7 @@ describe("team skills snapshot", () => {
     await startTeamSkillsSnapshot();
     state.down = true;
     for (let i = 0; i < 5; i++) await refreshTeamSkillsSnapshot();
-    expect(teamspaceOf(KEY)).toBe("team_a");
+    expect(teamMemberOf(KEY)?.teamspaceId).toBe("team_a");
     expect(uris(teamSkillsFor("team_a")?.skills)).toEqual([REVIEW.uri, GUIDE.uri]);
     // Only the first failures of a streak are logged.
     expect(vi.mocked(console.error).mock.calls).toHaveLength(3);
@@ -304,24 +305,24 @@ describe("skill source", () => {
 
   test("lists context7-mcp, then the teamspace's skills", async () => {
     await started();
-    const { skills } = await skillSource("team_a").list({}, CTX);
+    const { skills } = await skillSource(member("team_a")).list({}, CTX);
     expect(uris(skills)).toEqual(["skill://context7-mcp/SKILL.md", REVIEW.uri, GUIDE.uri]);
     expect(uris((await skillSource(undefined).list({}, CTX)).skills)).toEqual([
       "skill://context7-mcp/SKILL.md",
     ]);
-    expect(await skillSource("team_b").get(GUIDE.uri, CTX)).toBeUndefined();
-    expect(await skillSource("team_a").get(GUIDE.uri, CTX)).toEqual(GUIDE);
+    expect(await skillSource(member("team_b")).get(GUIDE.uri, CTX)).toBeUndefined();
+    expect(await skillSource(member("team_a")).get(GUIDE.uri, CTX)).toEqual(GUIDE);
   });
 
   test("names only context7-mcp in resources/list, which is cached publicly", async () => {
     await started();
-    const resources = await skillSource("team_a").listResources!(CTX);
+    const resources = await skillSource(member("team_a")).listResources!(CTX);
     expect(resources.map((resource) => resource.uri)).toEqual(["skill://context7-mcp/SKILL.md"]);
   });
 
   test("reads a team file once, verified against its digest", async () => {
     const { state } = await started();
-    const source = skillSource("team_a");
+    const source = skillSource(member("team_a"));
     const notes = fileOf(GUIDE, "references/notes.md");
     for (let i = 0; i < 2; i++) {
       expect(await source.read(notes.uri, CTX)).toEqual({
@@ -345,7 +346,7 @@ describe("skill source", () => {
     const notes = fileOf(GUIDE, "references/notes.md");
     // Same length as the real notes, other bytes: only the digest tells them apart.
     state.files.set(notes.digest, new TextEncoder().encode("# Release notez\n"));
-    const source = skillSource("team_a");
+    const source = skillSource(member("team_a"));
     await expect(source.read(notes.uri, CTX)).rejects.toThrow("does not match its skill entry");
     await expect(source.read(notes.uri, CTX)).rejects.toThrow("does not match its skill entry");
     expect(state.fileReads).toHaveLength(2);
@@ -358,7 +359,7 @@ describe("skill source", () => {
   test("holds a cached file to the size of the entry that reads it", async () => {
     const { state } = await started();
     const notes = fileOf(GUIDE, "references/notes.md");
-    await skillSource("team_a").read(notes.uri, CTX);
+    await skillSource(member("team_a")).read(notes.uri, CTX);
     // Another teamspace's entry lists the same digest with a wrong size.
     state.teams.team_c = [
       {
@@ -370,7 +371,7 @@ describe("skill source", () => {
     ];
     state.version = "2";
     await refreshTeamSkillsSnapshot();
-    await expect(skillSource("team_c").read(notes.uri, CTX)).rejects.toThrow(
+    await expect(skillSource(member("team_c")).read(notes.uri, CTX)).rejects.toThrow(
       "does not match its skill entry"
     );
     expect(state.fileReads).toHaveLength(1);
@@ -380,7 +381,7 @@ describe("skill source", () => {
     const { state } = await started();
     state.files.clear();
     await expect(
-      skillSource("team_a").read(fileOf(GUIDE, "references/notes.md").uri, CTX)
+      skillSource(member("team_a")).read(fileOf(GUIDE, "references/notes.md").uri, CTX)
     ).rejects.toThrow("could not be read");
   });
 
@@ -389,15 +390,17 @@ describe("skill source", () => {
     const manifest = await skillSource(undefined).read("skill://context7-mcp/SKILL.md", CTX);
     expect(manifest).toMatchObject({ mimeType: "text/markdown" });
     expect((manifest as { text: string }).text).toContain("name: context7-mcp");
-    expect(await skillSource("team_b").read(GUIDE.uri, CTX)).toBeUndefined();
+    expect(await skillSource(member("team_b")).read(GUIDE.uri, CTX)).toBeUndefined();
     expect(await skillSource(undefined).read(GUIDE.uri, CTX)).toBeUndefined();
-    expect(await skillSource("team_a").read("skill://team-guide/missing.md", CTX)).toBeUndefined();
+    expect(
+      await skillSource(member("team_a")).read("skill://team-guide/missing.md", CTX)
+    ).toBeUndefined();
     expect(state.fileReads).toHaveLength(0);
   });
 
   test("lists a skill directory's direct children", async () => {
     await started();
-    const source = skillSource("team_a");
+    const source = skillSource(member("team_a"));
     expect(await source.readDirectory!("skill://team-guide", {}, CTX)).toEqual({
       resources: [
         {
@@ -416,7 +419,7 @@ describe("skill source", () => {
       expect.objectContaining({ uri: "skill://team-guide/references/notes.md", name: "notes.md" }),
     ]);
     expect(await source.readDirectory!("skill://team-guide/SKILL.md", {}, CTX)).toBeUndefined();
-    expect(await skillSource("team_b").readDirectory!("skill://team-guide", {}, CTX)).toBe(
+    expect(await skillSource(member("team_b")).readDirectory!("skill://team-guide", {}, CTX)).toBe(
       undefined
     );
   });

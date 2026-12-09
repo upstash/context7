@@ -1,7 +1,7 @@
-import { mkdir, readFile, writeFile } from "fs/promises";
-import { dirname } from "path";
+import { readFile } from "fs/promises";
 import { applyEdits, modify, type JSONPath } from "jsonc-parser";
 import { parseJsonConfig } from "./mcp-writer.js";
+import { writeChecked, type CheckedPath } from "../utils/checked-path.js";
 
 const options = { formattingOptions: { tabSize: 2, insertSpaces: true } };
 const SERVER_NAME = "context7";
@@ -92,11 +92,6 @@ async function readConfigFile(filePath: string): Promise<{ text: string; config:
   return { text: raw.trim() ? raw : "{}\n", config: isObject(config) ? config : {} };
 }
 
-async function writeConfigFile(filePath: string, text: string): Promise<void> {
-  await mkdir(dirname(filePath), { recursive: true });
-  await writeFile(filePath, text, "utf-8");
-}
-
 /**
  * Writes the Context7 entry in the layout the file already uses. `buildEntry`
  * gets the existing Context7 entry, if any, and returns a 1.x entry. Edits the
@@ -106,7 +101,7 @@ async function writeConfigFile(filePath: string, text: string): Promise<void> {
  * Context7 entry already existed.
  */
 export async function writeOpenCodeServer(
-  filePath: string,
+  filePath: CheckedPath<"write">,
   buildEntry: (existing: Entry | undefined) => Entry
 ): Promise<boolean> {
   const { text, config } = await readConfigFile(filePath);
@@ -115,18 +110,18 @@ export async function writeOpenCodeServer(
 
   const cleaned = layout === "v2" ? removeServer(text, config, "v1") : text;
   const path = [...SERVER_PARENT[layout], SERVER_NAME];
-  await writeConfigFile(filePath, applyEdits(cleaned, modify(cleaned, path, entry, options)));
+  await writeChecked(filePath, applyEdits(cleaned, modify(cleaned, path, entry, options)));
   return hasOpenCodeServer(config);
 }
 
 /** Removes the Context7 entry from both layouts. Returns true when one was removed. */
-export async function removeOpenCodeServer(filePath: string): Promise<boolean> {
+export async function removeOpenCodeServer(filePath: CheckedPath<"write">): Promise<boolean> {
   const { text, config } = await readConfigFile(filePath);
   if (!hasOpenCodeServer(config)) return false;
 
   // Removing the 2.x entry leaves the keys of `mcp` unchanged, so `config` stays
   // valid for the 1.x pass.
   const v2Removed = removeServer(text, config, "v2");
-  await writeConfigFile(filePath, removeServer(v2Removed, config, "v1"));
+  await writeChecked(filePath, removeServer(v2Removed, config, "v1"));
   return true;
 }
