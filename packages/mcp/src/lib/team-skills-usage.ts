@@ -24,8 +24,12 @@ const MAX_CALLERS_PER_ENTRY = 500;
 /** Keeps one report well under Vercel's 4.5 MB request body limit (~35 bytes per caller). */
 const MAX_CALLERS_PER_REPORT = 50_000;
 
-/** A skills/list that included team skills, or a team skill's entry (`get`) or file (`read`). */
-export type TeamSkillUse = { kind: "list" } | { kind: "get" | "read"; skill: string };
+/**
+ * A skills/list that included team skills, or for one team skill: a skills/get of its entry
+ * (`get`), a read of its SKILL.md, which is how hosts load a skill (`load`), or a read of another
+ * of its files (`read`).
+ */
+export type TeamSkillUse = { kind: "list" } | { kind: "get" | "load" | "read"; skill: string };
 
 type UsageEntry = TeamSkillUse & { teamspace: string; count: number; callers: Set<string> };
 

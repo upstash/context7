@@ -11,6 +11,7 @@ As a library owner, you can claim your library on Context7 to unlock advanced co
 
 Claiming ownership provides several benefits:
 
+- **Library Owners**: See how agents use your library, fix the gaps the benchmark finds, and host the docs on Docs7. See [Library Owners](/library-owners)
 - **Web-based configuration**: Edit settings through a user-friendly interface instead of committing changes
 - **Teamspace management**: All project members can manage the library configuration
 - **Version management**: Add and manage multiple versions of your library documentation
@@ -18,7 +19,19 @@ Claiming ownership provides several benefits:
 - **Higher refresh limits**: Get higher rate limits for refresh operations to better manage your content
 - **Apply for verification**: Only owners can apply for the verified badge. [Learn more about verification](/howto/verification)
 
-## Claiming Process
+## Claim from Library Owners
+
+For a public GitHub repository, claim the library with the Context7 GitHub App:
+
+1. Open [Library Owners](https://context7.com/owners) and select **Claim library**.
+2. If you have not connected GitHub, connect it. Context7 brings you back to Library Owners.
+3. The **From your GitHub account, you may own** list shows public repositories you can push to through the Context7 GitHub App. Select **Claim** for a repository that is on Context7, or **Add and claim** for one that is not on Context7 yet.
+
+The library page opens with **Get set up**. See [Library Owners](/library-owners#the-library-owners-page).
+
+If the list does not show your library, or the library is a website, llms.txt source, or OpenAPI spec, claim it with `context7.json` as described below.
+
+## Claim with context7.json
 
 <Steps>
   <Step title="Navigate to the Admin Page">
@@ -231,7 +244,7 @@ Context7 refuses a redirect to the library itself, a redirect that would form a 
 
 ## Managing Versions
 
-The Versions tab shows the versions of your library that are available in Context7. Context7 chooses and adds the versions of the most popular public libraries itself. You add versions to every other library.
+The Versions tab shows the versions of your library that are available in Context7. Context7 chooses and adds the versions of the most popular public libraries itself. You add versions to every other library. You can also add versions to a library Context7 fills, at most 10 a day.
 
 <Frame>
   <img src="/images/dashboard/admin/managing-versions.png" alt="Versions tab" />
@@ -271,6 +284,10 @@ The metrics page also includes a usage chart showing trends over time, topic que
 <Note>All members of the teamspace that owns the library can view and edit library settings. Only owners and admins can transfer or remove ownership. See [Teamspace Management](/howto/teamspace) for role details.</Note>
 
 ## Removing Ownership
+
+In [Library Owners](https://context7.com/owners), open the library, select **Settings**, and select **Remove ownership** in the **Ownership** section.
+
+You can also remove ownership from the admin page:
 
 <Steps>
   <Step title="Go to the Admin Page">
