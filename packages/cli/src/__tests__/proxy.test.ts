@@ -81,6 +81,15 @@ describe("configureProxyFromEnv", () => {
     expect(proxied).toEqual([new URL(remoteUrl).host]);
   });
 
+  test("tunnels https through HTTPS_PROXY with CONNECT", async () => {
+    stubProxyEnv({ HTTPS_PROXY: proxyUrl });
+
+    expect(configureProxyFromEnv()).toBe(true);
+    // The origin speaks plain http, so the TLS handshake inside the tunnel fails.
+    await expect(fetch(`https://${new URL(remoteUrl).host}/x`)).rejects.toThrow();
+    expect(proxied).toEqual([new URL(remoteUrl).host]);
+  });
+
   test("connects directly to hosts in NO_PROXY", async () => {
     stubProxyEnv({ HTTP_PROXY: proxyUrl, NO_PROXY: "proxy-test.invalid" });
 
@@ -92,7 +101,7 @@ describe("configureProxyFromEnv", () => {
   test("connects directly to every host when NO_PROXY is *", async () => {
     stubProxyEnv({ HTTP_PROXY: proxyUrl, NO_PROXY: "*" });
 
-    expect(configureProxyFromEnv()).toBe(true);
+    expect(configureProxyFromEnv()).toBe(false);
     await expect(fetch(`${remoteUrl}/x`)).rejects.toThrow();
     expect(proxied).toEqual([]);
   });
@@ -114,6 +123,7 @@ describe("configureProxyFromEnv", () => {
 
     expect(configureProxyFromEnv()).toBe(false);
     expect(error).toHaveBeenCalledOnce();
+    expect(String(error.mock.calls[0][0])).toContain("expected http://host:port");
     expect(String(error.mock.calls[0][0])).not.toContain("secret");
   });
 });

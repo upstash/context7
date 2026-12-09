@@ -10,6 +10,7 @@ import {
   type ApiKeyPolicyRefusal,
 } from "./api.js";
 import { acquireFileLock, type ReleaseLock } from "./file-lock.js";
+import { isProxyInUse } from "./proxy.js";
 import {
   CREDENTIALS_FILE_NAME,
   getConfigDir,
@@ -357,6 +358,8 @@ const DNS_HINT = "DNS lookup failed. Check your network or VPN connection.";
 const BLOCKED_HINT =
   "The connection was refused or reset, which usually means a firewall or proxy is blocking it.";
 const TIMEOUT_HINT = "The connection timed out. A proxy or firewall may be dropping the request.";
+const PROXY_HINT =
+  "The request went through the proxy in HTTPS_PROXY or HTTP_PROXY. Check the proxy URL and its credentials.";
 const DEFAULT_HINT =
   "If you are behind a corporate proxy, set HTTPS_PROXY to its URL, and NO_PROXY for hosts that bypass it.";
 
@@ -390,7 +393,7 @@ function getErrorCause(error: unknown): { code?: string; message?: string } {
 function describeConnectionError(error: unknown, url: string): string {
   const { code, message } = getErrorCause(error);
   const detail = message || (error instanceof Error ? error.message : String(error));
-  const hint = (code && CONNECTION_HINTS[code]) || DEFAULT_HINT;
+  const hint = (code && CONNECTION_HINTS[code]) || (isProxyInUse() ? PROXY_HINT : DEFAULT_HINT);
 
   return `Could not reach ${url}: ${detail}${code ? ` (${code})` : ""}\n${hint}`;
 }
