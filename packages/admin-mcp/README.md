@@ -53,7 +53,7 @@ One OAuth connection reaches every teamspace you are a member of, with your role
 - `teamspace` takes an id or a name. Leave it out when you have one teamspace; with several, the error lists them.
 - Library ids take `/owner/repo`, `owner/repo` or a context7.com library URL.
 - Long jobs (library parse, Docs7 build, Ask crawl): call `get_library`, `docs7_get_deployment` or `ask_get_site` with `wait: true`. The server waits up to about 25 seconds for a final state.
-- The Docs7 agents run on their schedules, which `docs7_update_site` sets. This server reads their runs and does not start them.
+- The Context7 Agent runs when an owner presses Fix in Library Owners; the other Docs7 agents run on the settings `docs7_update_site` sets. This server reads their runs and does not start them.
 
 | Group     | Tools                                                                                                                                                                                                                                                                                                                                                                                                              |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
