@@ -77,7 +77,7 @@ No version is kept for a patch or minor release, for a move back or to a differe
 
 ### When a Task Never Finishes
 
-A parse that outlives the worker running it starts over: when a deploy restarts the worker, or a worker stops responding, Context7 re-queues the task. A task that keeps being interrupted this way is retried up to 5 times. After the fifth interruption the run is marked failed and is not retried again; the library logs say it `was interrupted 5 times before it could finish and will not be retried`. A task that had already started publishing a new version is never stopped this way, and the version it was publishing keeps serving.
+A parse that outlives the worker running it starts over: when a deploy restarts the worker, or a worker stops responding, Context7 re-queues the task. A task is started at most 5 times this way: at its fifth interruption the run is marked failed and is not retried again; the library logs say it `was interrupted 5 times before it could finish and will not be retried`. The last published version keeps serving. A task that had already started publishing a new version is always re-queued, so the publish completes.
 
 ### When a Source Repository Is Gone
 
