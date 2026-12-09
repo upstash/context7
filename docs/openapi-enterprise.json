@@ -588,7 +588,7 @@
     "/usage/export": {
       "get": {
         "summary": "Export usage",
-        "description": "Export daily API usage per endpoint and user, for loading into a data warehouse. Returns JSON pages or one CSV file. Requires an admin session or an admin's personal API key; a member gets 403. Requires 2.1.0 or later.",
+        "description": "Export daily API usage per endpoint and user, for loading into a data warehouse. Returns JSON pages or one CSV file. Requires an admin session or an admin's personal API key. A member's API key gets 403, and a member's session gets 401. Requires 2.1.0 or later.",
         "operationId": "exportUsage",
         "tags": ["Usage"],
         "parameters": [
