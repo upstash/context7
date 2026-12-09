@@ -48,9 +48,11 @@ If clients connect to an MCP gateway that relays to `/mcp`, they send the gatewa
 CONTEXT7_MCP_RESOURCE_ALIASES=https://mcp-gateway.yourcompany.com/servers/context7/mcp
 ```
 
-Separate several URLs with commas. Each must use `https` (`http` only for `localhost`) and have no query string. Tokens stay bound to `<public URL>/mcp`, so the gateway forwards them to `/mcp` unchanged.
+Separate several URLs with commas or spaces. Each must use `https` (`http` only for `localhost`) and have no query string, fragment or user info. A trailing slash is ignored. Aliases need `CONTEXT7_PUBLIC_URL`. Tokens stay bound to `<public URL>/mcp`, so the gateway forwards them to `/mcp` unchanged.
 
-The gateway serves its own protected-resource metadata with its URL as `resource` and `<public URL>` in `authorization_servers`. Users' browsers still sign in at the public URL, so they must reach it. **Workspace Settings › Authentication** lists the accepted aliases, and warns about entries it ignores.
+The gateway answers `401` with `WWW-Authenticate: Bearer resource_metadata="<gateway metadata URL>"` and serves that protected-resource metadata with its own URL as `resource` and `<public URL>` in `authorization_servers`. Browsers and clients still use the public URL for sign-in, registration and tokens, so they must reach it.
+
+**Workspace Settings › Authentication** lists the accepted aliases. An entry that is not valid is ignored and the others still work: the settings card and the server log name it by its position and host. A client that sends a URL not on the list gets `invalid_target`.
 
 ## Client registration
 
@@ -88,7 +90,7 @@ The user chooses **Connect** or **Cancel**. A request that is not valid, such as
 
 The only scope is `docs:read`. A client reads what the user's [library access rules](/enterprise/security/library-access) allow, as with the user's personal API key.
 
-For client developers: the client gets `401` with `WWW-Authenticate: Bearer resource_metadata="<public URL>/.well-known/oauth-protected-resource/mcp"`, reads the protected resource metadata (RFC 9728) and `/.well-known/oauth-authorization-server` (RFC 8414), and uses PKCE (`S256` only), `state` and `resource=<public URL>/mcp`. It exchanges the code at `/oauth/token`.
+For client developers: the client gets `401` with `WWW-Authenticate: Bearer resource_metadata="<public URL>/.well-known/oauth-protected-resource/mcp"`, reads the protected resource metadata (RFC 9728) and `/.well-known/oauth-authorization-server` (RFC 8414), and uses PKCE (`S256` only), `state` and `resource=<public URL>/mcp` (or a [configured alias](#behind-an-mcp-gateway)). It exchanges the code at `/oauth/token`.
 
 ## Authorized apps
 
