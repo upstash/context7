@@ -78,7 +78,7 @@ Default credentials on a fresh install are `admin` / `admin`. Change them immedi
 
 ## Read-only members
 
-The **Add and refresh libraries** switch in the **Member permissions** card under **Workspace Settings › Authorization** controls whether members can change libraries. It is on by default. Requires 2.0.7 or later.
+The **Add and refresh libraries** switch in the **Member permissions** card under **Workspace Settings › Authorization** controls whether members can change libraries. It is on by default. Requires 2.1.0 or later.
 
 With the switch off, members and their API keys get the same parse and refresh access as anonymous callers, which the [Non-admin permissions](#non-admin-permissions) switches set. With those switches off, as they are by default, members get `403` on every parse route (`/api/parse`, `/api/parse-website`, `/api/parse-llmstxt`, `/api/parse-openapi`, `/api/parse-openapi-upload`, `/api/parse-confluence`), on `/api/generate-codedocs`, and on `/api/projects/{name}/refresh`. Like anonymous callers, they can never index source code or generate CodeDocs.
 
