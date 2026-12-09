@@ -4,6 +4,9 @@ import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 const readEnv = (name: string): string =>
   process.env[name.toLowerCase()] || process.env[name.toUpperCase()] || "";
 
+/** A proxy cannot reach this machine's loopback, so a local --base-url always connects directly. */
+const LOOPBACK_HOSTS = "localhost,127.0.0.1,[::1]";
+
 /**
  * Node's global fetch ignores HTTP_PROXY, HTTPS_PROXY and NO_PROXY, and its own
  * NODE_USE_ENV_PROXY switch needs Node 22.21. When a proxy variable is set, route
@@ -14,9 +17,16 @@ export function configureProxyFromEnv(): boolean {
   const httpsProxy = readEnv("https_proxy");
   if (!httpProxy && !httpsProxy) return false;
 
+  // undici reads "*" as "bypass every host" only when it is the whole value.
+  const noProxy = readEnv("no_proxy").trim();
+
   try {
     setGlobalDispatcher(
-      new EnvHttpProxyAgent({ httpProxy, httpsProxy, noProxy: readEnv("no_proxy") })
+      new EnvHttpProxyAgent({
+        httpProxy,
+        httpsProxy,
+        noProxy: noProxy === "*" ? noProxy : [noProxy, LOOPBACK_HOSTS].filter(Boolean).join(","),
+      })
     );
     return true;
   } catch (error) {

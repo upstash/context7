@@ -9,13 +9,15 @@ const originalDispatcher = getGlobalDispatcher();
 const proxied: string[] = [];
 let proxyUrl: string;
 let originUrl: string;
+let originPort: number;
+let remoteUrl: string;
 
-// A tunneling proxy, like a corporate one: it records each CONNECT and relays the bytes.
+// A tunneling proxy, like a corporate one: it records each CONNECT and relays it to the
+// local origin, so a made-up host name answers only when the request went through the proxy.
 const proxy = http.createServer((_req, res) => res.writeHead(405).end());
 proxy.on("connect", (req, socket, head) => {
   proxied.push(req.url ?? "");
-  const [host, port] = (req.url ?? "").split(":");
-  const upstream = net.connect(Number(port), host, () => {
+  const upstream = net.connect(originPort, "127.0.0.1", () => {
     socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
     upstream.write(head);
     upstream.pipe(socket).pipe(upstream);
@@ -34,6 +36,8 @@ const listen = (server: http.Server) =>
 beforeAll(async () => {
   proxyUrl = await listen(proxy);
   originUrl = await listen(origin);
+  originPort = Number(new URL(originUrl).port);
+  remoteUrl = `http://context7.proxy-test.invalid:${originPort}`;
 });
 
 afterEach(() => {
@@ -73,15 +77,34 @@ describe("configureProxyFromEnv", () => {
     stubProxyEnv({ HTTP_PROXY: proxyUrl });
 
     expect(configureProxyFromEnv()).toBe(true);
-    expect(await (await fetch(`${originUrl}/x`)).text()).toBe("ok");
-    expect(proxied).toEqual([new URL(originUrl).host]);
+    expect(await (await fetch(`${remoteUrl}/x`)).text()).toBe("ok");
+    expect(proxied).toEqual([new URL(remoteUrl).host]);
   });
 
   test("connects directly to hosts in NO_PROXY", async () => {
-    stubProxyEnv({ HTTP_PROXY: proxyUrl, NO_PROXY: "127.0.0.1" });
+    stubProxyEnv({ HTTP_PROXY: proxyUrl, NO_PROXY: "proxy-test.invalid" });
+
+    expect(configureProxyFromEnv()).toBe(true);
+    await expect(fetch(`${remoteUrl}/x`)).rejects.toThrow();
+    expect(proxied).toEqual([]);
+  });
+
+  test("connects directly to every host when NO_PROXY is *", async () => {
+    stubProxyEnv({ HTTP_PROXY: proxyUrl, NO_PROXY: "*" });
+
+    expect(configureProxyFromEnv()).toBe(true);
+    await expect(fetch(`${remoteUrl}/x`)).rejects.toThrow();
+    expect(proxied).toEqual([]);
+  });
+
+  test("connects directly to loopback hosts", async () => {
+    stubProxyEnv({ HTTP_PROXY: proxyUrl, NO_PROXY: "corp.internal" });
 
     expect(configureProxyFromEnv()).toBe(true);
     expect(await (await fetch(`${originUrl}/x`)).text()).toBe("ok");
+    expect(await (await fetch(originUrl.replace("127.0.0.1", "localhost") + "/x")).text()).toBe(
+      "ok"
+    );
     expect(proxied).toEqual([]);
   });
 
