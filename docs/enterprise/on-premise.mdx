@@ -367,12 +367,12 @@ Who can do what by default:
 - **Signed-in members and their API keys** can parse and refresh libraries. To re-parse or replace an existing library, a member needs read access to it under the [library access rules](/enterprise/security/library-access).
 - **Anonymous callers** (no session and no API key) can do none of these.
 
-To make members read-only, turn off **Add and refresh libraries** in the **Member permissions** card under **Workspace Settings › Authorization** (requires 2.1.0 or later). Members then get the same access as anonymous callers, so by default they get `403` when they add, re-parse, or refresh a library from the dashboard or with an API key. They can still browse the dashboard and query libraries over MCP with OAuth or a personal API key. The switch is on by default, and admins are never limited by it.
+To make members read-only, turn off the **Members** switch for adding and refreshing libraries in the **Permissions** table under **Workspace Settings › Authorization** (requires 2.1.0 or later). Members then get the same access as anonymous callers, so by default they get `403` when they add, re-parse, or refresh a library from the dashboard or with an API key. They can still browse the dashboard and query libraries over MCP with OAuth or a personal API key. The switch is on by default, and admins are never limited by it.
 
-Delete, cancel parse, and support bundle downloads are for admins only. Use the switches in **Workspace Settings › Authorization** to open some actions to anonymous callers. The **MCP authentication** switch in **Workspace Settings › Authentication** requires authentication for MCP and API search.
+Delete, cancel parse, and support bundle downloads are for admins only. Use the **Anonymous** column in **Workspace Settings › Authorization** to open some actions to anonymous callers; members then get them too. The **MCP authentication** switch in **Workspace Settings › Authentication** requires authentication for MCP and API search.
 
 <Frame>
-  <img src="/images/enterprise/settings/non-admin-permissions.png" alt="The Non-admin permissions card with the anonymous parse, refresh, support bundle, and delete switches off" />
+  <img src="/images/enterprise/settings/non-admin-permissions.png" alt="The Permissions table with the Members switch for adding and refreshing libraries on and every Anonymous switch off" />
 </Frame>
 
 | Permission | Default | Description |
@@ -381,7 +381,7 @@ Delete, cancel parse, and support bundle downloads are for admins only. Use the 
 | Refresh repositories | Off | Allow anonymous callers to refresh libraries. Notion, Google Drive, and Azure DevOps libraries stay admin-only, and a library with source code indexing needs a session or a personal API key |
 | Delete repositories | Off | Allow anonymous callers and members to delete libraries and cancel parses |
 | Download support bundle | Off | Allow anonymous callers and members to download the support bundle |
-| MCP authentication | On for a new install | Require a session or personal API key for `/mcp`, `/api/v2`, and the library, log, and queue read endpoints. The mode chooses whether `/mcp` accepts personal API keys, OAuth access tokens, or both. See [Authentication](/enterprise/api/authentication#non-admin-permissions) and [OAuth Sign-In for MCP Clients](/enterprise/security/mcp-oauth) |
+| MCP authentication | On for a new install | Require a session or personal API key for `/mcp`, `/api/v2`, and the library, log, and queue read endpoints. The mode chooses whether `/mcp` accepts personal API keys, OAuth access tokens, or both. See [Authentication](/enterprise/api/authentication#anonymous-access) and [OAuth Sign-In for MCP Clients](/enterprise/security/mcp-oauth) |
 
 <Note>
 Earlier versions allowed anonymous parse and refresh by default. If you never saved these switches, they are off after an upgrade. Scripts that call these endpoints without an API key then get `403`. Add a personal API key to the script, or turn the switch on.
