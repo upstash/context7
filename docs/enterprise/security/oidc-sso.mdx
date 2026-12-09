@@ -28,15 +28,25 @@ The exact steps depend on your provider, but the end result is the same in every
 
 Create a new application or client in your identity provider and set the following:
 
-- **Application type**: Confidential (server-side) web application. Context7 runs on your server and can keep a secret, so a confidential client is the recommended choice. Use a public client (no secret) only when your provider cannot issue a secret for this setup, such as an AD FS Native application. PKCE protects the code exchange, but it does not authenticate the client. Public clients require 2.1.0 or later. In Keycloak, a public client is one with **Client authentication** turned off.
+- **Application type**: Confidential (server-side) web application. Context7 runs on your server and can keep a secret, so a confidential client is the recommended choice. Use a public client (no secret) only when your provider cannot issue a secret for this setup. See [Public clients](#public-clients).
 - **Allowed grant type**: Authorization Code.
 - **Redirect URI / Callback URL**: `https://<your-context7-host>/api/auth/oidc/callback`. The exact URL is shown in the Context7 settings card once you open it, and there is a copy button next to it.
 
 If your provider supports PKCE (most modern ones do), leave it enabled. Context7 always sends a PKCE `code_challenge` (S256) regardless of whether the provider requires it.
 
 <Note>
-**AD FS**: to sign in through OIDC, register Context7 as a **Native application** (a public client) in an application group. AD FS issues no secret for it, so leave **Client secret** blank in Context7. If you save a secret for a Native application, AD FS rejects the token request with `MSIS9623`. This requires 2.1.0 or later. To sign in through SAML 2.0 instead, see [ADFS SSO](/enterprise/security/adfs-sso).
+**AD FS**: to sign in through OIDC, add Context7 to an application group as a **Server application** and generate a shared secret. This is a confidential client, so save the secret in **Client secret** in Context7. If your AD FS team offers only Native applications, register Context7 as a **Native application** instead. AD FS issues no secret for it, so set it up as a [public client](#public-clients). If you save a secret for a Native application, AD FS rejects the token request with `MSIS9623`. For group claims from AD FS, see [Group claims](#group-claims-for-role-mapping). To sign in through SAML 2.0 instead, see [ADFS SSO](/enterprise/security/adfs-sso).
 </Note>
+
+### Public clients
+
+A public client has no client secret. Context7 then sends only the client ID and the PKCE verifier to the token endpoint. PKCE protects the code exchange, but it does not authenticate the client. Public clients and **Remove the stored secret** require 2.1.0 or later.
+
+In Keycloak, a public client is one with **Client authentication** turned off. In AD FS, it is a **Native application**.
+
+For a new configuration, leave **Client secret** blank in Part 2. To switch a saved configuration to a public client, select **Remove the stored secret**, then save. A blank field alone keeps the stored secret.
+
+If your IdP still expects a secret, a client without one fails every sign-in. For this reason, Context7 does not save a live configuration without a secret while password sign-in is off. Turn password sign-in on first, save, test an OIDC sign-in, then turn password sign-in off again.
 
 ### Group claims (for role mapping)
 
@@ -50,6 +60,7 @@ In your IdP, configure the application to include the user's groups in the token
   - **Group limit**: Okta fails the sign-in when more than 100 of a user's groups match the filter. In large orgs, use a narrower filter such as **Starts with** `context7-`, and make sure it still matches your admin and member groups and every group you use in [library access rules](/enterprise/security/library-access).
 - **Keycloak**: enable the `groups` scope or add a Group Membership mapper to the client.
 - **Microsoft Entra ID**: in the app registration, open **Token configuration** and add a groups claim for the ID token. Entra sends group Object IDs. See [Microsoft Entra SSO](/enterprise/security/entra-sso#option-2-oidc).
+- **AD FS**: AD FS adds extra claims to the ID token only through a Web API in the same application group. Add a Web API with claim rules that send the user's groups. On its **Client Permissions** tab, permit the Context7 client with the `openid` and `allatclaims` scopes. Then set **Scopes** in Context7 to `openid profile email allatclaims`. Without `allatclaims`, the ID token has no groups and role mapping fails.
 - **Auth0**: add a custom claim action that sets `groups` from the user's app metadata or roles.
 
 If your provider uses a different claim name, you can change what Context7 looks for in the **Groups claim** field in the settings card.
@@ -71,7 +82,7 @@ If your provider uses a different claim name, you can change what Context7 looks
     - **Button label**: the text shown on the sign-in button on the login page. Something like your company name or "Sign in with Acme" works well.
     - **Issuer URL**: your provider's base URL. Context7 appends `/.well-known/openid-configuration` to discover endpoints automatically. For Okta this is `https://your-org.okta.com` for the org authorization server or `https://your-org.okta.com/oauth2/default` for a custom one (see [Group claims](#group-claims-for-role-mapping)), for Keycloak it is `https://keycloak.example.com/realms/your-realm`.
     - **Client ID**: the client or application ID from your IdP registration.
-    - **Client secret** (optional): the secret generated by your IdP. Context7 stores this encrypted and never returns it to the browser after saving. Leave it blank for a public client. Context7 then sends only the client ID and the PKCE verifier to the token endpoint. To switch a saved configuration to a public client, select **Remove the stored secret**, then save. A blank field alone keeps the stored secret. Public clients and **Remove the stored secret** require 2.1.0 or later. If your IdP still expects a secret, a client without one fails every sign-in, so Context7 does not save a live configuration without a secret while password sign-in is off. Turn password sign-in on first, save, test an OIDC sign-in, then turn password sign-in off again.
+    - **Client secret** (optional): the secret generated by your IdP. Context7 stores this encrypted and never returns it to the browser after saving. Leave it blank for a public client. See [Public clients](#public-clients).
     - **Scopes**: space-separated scopes to request. The default `openid profile email` works for most setups. Add `groups` or any custom scope your IdP requires to include group membership.
 
     The **Callback URL** at the bottom of the form is what you registered as the redirect URI in your IdP. If you need to update it, copy it with the button and paste it into your IdP's application settings.
@@ -152,7 +163,7 @@ The toggle is on but some required fields are missing or the config was not save
 
 ### Token request rejected for the client
 
-The sign-in returns an error such as `invalid_client`, `unauthorized_client` or AD FS `MSIS9623`. The client type in your IdP and the **Client secret** in Context7 do not match. A confidential client needs its secret saved in Context7. A public client needs no secret: select **Remove the stored secret** and save.
+The sign-in returns an error such as `invalid_client`, `unauthorized_client` or AD FS `MSIS9623`. The client type in your IdP and the **Client secret** in Context7 do not match. A confidential client needs its secret saved in Context7. A public client needs no secret. Turn password sign-in on, select **Remove the stored secret**, and save. See [Public clients](#public-clients).
 
 ### The identity provider shows "Client not found"
 
