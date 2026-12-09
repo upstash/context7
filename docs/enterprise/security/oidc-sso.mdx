@@ -35,7 +35,7 @@ Create a new application or client in your identity provider and set the followi
 If your provider supports PKCE (most modern ones do), leave it enabled. Context7 always sends a PKCE `code_challenge` (S256) regardless of whether the provider requires it.
 
 <Note>
-**AD FS**: to sign in through OIDC, register Context7 as a **Native application** (a public client) in an application group. AD FS issues no secret for it, so leave **Client secret** blank in Context7. If you save a secret for a Native application, AD FS rejects the token request with `MSIS9623`. This requires 2.0.7 or later. To sign in through SAML 2.0 instead, see [AD FS SSO](/enterprise/security/adfs-sso).
+**AD FS**: to sign in through OIDC, register Context7 as a **Native application** (a public client) in an application group. AD FS issues no secret for it, so leave **Client secret** blank in Context7. If you save a secret for a Native application, AD FS rejects the token request with `MSIS9623`. This requires 2.0.7 or later. To sign in through SAML 2.0 instead, see [ADFS SSO](/enterprise/security/adfs-sso).
 </Note>
 
 ### Group claims (for role mapping)
