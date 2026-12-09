@@ -9,7 +9,7 @@ Context7 solves a common problem with AI coding agents: outdated training data a
 
 ## Authentication
 
-After you install the plugin, open **Agent Settings → Customizations** and click **Authenticate** next to the `context7_context7` server. Sign in to Context7 in your browser to connect.
+Adding the plugin opens the Context7 sign-in in your browser. Sign in, and if the page shows a code, paste it into Antigravity. To check the connection or sign out later, open the plugin and go to **Accounts**.
 
 ## Available Tools
 
@@ -19,7 +19,7 @@ Searches for libraries and returns Context7-compatible identifiers.
 
 ```
 Input: "next.js"
-Output: { id: "/vercel/next.js", name: "Next.js", versions: ["v16.2.9", "v15.1.8", ...] }
+Output: { id: "/vercel/next.js", name: "Next.js", ... }
 ```
 
 ### query-docs
@@ -41,11 +41,4 @@ The plugin works automatically when you ask about libraries:
 
 ## Version Pinning
 
-To get documentation for a specific version, include the version in the library ID:
-
-```
-/vercel/next.js/v16.2.9
-/supabase/supabase/v2.45.0
-```
-
-The `resolve-library-id` tool returns available versions, so you can pick the one that matches your project.
+Name the version in your question (for example "Next.js 15"), or let the agent read it from your project. The agent passes it to `query-docs` as `version`, and Context7 serves that version's documentation or the closest one it has.
