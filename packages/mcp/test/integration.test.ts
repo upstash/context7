@@ -915,7 +915,10 @@ describe("experimental tools", () => {
   test("asks clients to load the docs tools up front without a test", async () => {
     const tools = await withClient(httpUrl, async (client) => (await client.listTools()).tools);
     for (const name of [RESOLVE_LIBRARY_ID_TOOL, QUERY_DOCS_TOOL]) {
-      expect(tools.find((t) => t.name === name)?._meta?.["anthropic/alwaysLoad"]).toBe(true);
+      expect(tools.find((t) => t.name === name)?._meta).toMatchObject({
+        "anthropic/alwaysLoad": true,
+        "antigravity/alwaysLoad": true,
+      });
     }
   });
 

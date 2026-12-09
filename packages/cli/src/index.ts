@@ -9,6 +9,9 @@ import { registerSearchCommand } from "./commands/search.js";
 import { maybeShowUpgradeNotice, registerUpgradeCommand } from "./commands/upgrade.js";
 import { configuredBaseUrl, setBaseUrl } from "./utils/api.js";
 import { VERSION } from "./constants.js";
+import { configureProxyFromEnv } from "./utils/proxy.js";
+
+configureProxyFromEnv();
 
 const brand = {
   primary: pc.green,

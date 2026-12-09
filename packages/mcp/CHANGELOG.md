@@ -1,5 +1,11 @@
 # @upstash/context7-mcp
 
+## 4.9.8
+
+### Patch Changes
+
+- f190b6a: Set `antigravity/alwaysLoad` on the tools that already set `anthropic/alwaysLoad`, so Antigravity loads them up front instead of showing the model only their names.
+
 ## 4.9.7
 
 ### Patch Changes
