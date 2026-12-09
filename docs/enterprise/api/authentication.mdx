@@ -64,7 +64,7 @@ A personal API key acts with the role of its owner:
 
 | Operation | Member key | Admin key |
 |---|---|---|
-| Parse and refresh libraries | Yes, if they can read an existing library. With the **Members** add and refresh switch off, the same as an anonymous caller (see [Read-only members](#read-only-members)) | Yes |
+| Parse and refresh libraries | Yes, if they can read an existing library. With **Read only** member access, the same as an anonymous caller (see [Read-only members](#read-only-members)) | Yes |
 | Refresh Notion and Google Drive libraries | No | Yes |
 | Delete libraries, cancel parses, download the support bundle | No | Yes |
 | Import libraries (`/api/import-libraries`) | No | Yes |
@@ -78,28 +78,28 @@ Default credentials on a fresh install are `admin` / `admin`. Change them immedi
 
 ## Read-only members
 
-The **Members** switch for **Add libraries** and **Refresh libraries** in the **Permissions** table under **Workspace Settings › Authorization** controls whether members can change libraries. It is on by default. Requires 2.1.0 or later.
+**Member access** under **Workspace Settings › Authorization** controls whether members can change libraries: **Read only**, or **Read and write**, the default. Requires 2.1.0 or later.
 
-With the switch off, members and their API keys get the same parse and refresh access as anonymous callers, which the **Anonymous** column sets (see [Anonymous access](#anonymous-access)). With those switches off, as they are by default, members get `403` on every parse route (`/api/parse`, `/api/parse-website`, `/api/parse-llmstxt`, `/api/parse-openapi`, `/api/parse-openapi-upload`, `/api/parse-confluence`), on `/api/generate-codedocs`, and on `/api/projects/{name}/refresh`. Like anonymous callers, they can never index source code or generate CodeDocs.
+With **Read only**, members and their API keys get the same parse and refresh access as anonymous callers, which [Anonymous access](#anonymous-access) sets. With those options cleared, as they are by default, members get `403` on every parse route (`/api/parse`, `/api/parse-website`, `/api/parse-llmstxt`, `/api/parse-openapi`, `/api/parse-openapi-upload`, `/api/parse-confluence`), on `/api/generate-codedocs`, and on `/api/projects/{name}/refresh`. Like anonymous callers, they can never index source code or generate CodeDocs.
 
-Members keep dashboard read access, `/mcp`, and `/api/v2` search and context. Admins are not affected. Each change to these switches is recorded in the access audit log.
+Members keep dashboard read access, `/mcp`, and `/api/v2` search and context. Admins are not affected. Each change to these settings is recorded in the access audit log.
 
 ## Anonymous access
 
-Certain operations can be opened to anonymous callers (no session and no API key). Configure them in the **Anonymous** column of the **Permissions** table under **Workspace Settings › Authorization**:
+Certain operations can be opened to anonymous callers (no session and no API key). Choose them under **Anonymous access** in **Workspace Settings › Authorization**. Members get these too:
 
 | Permission | Default |
 |---|---|
 | Add libraries | Off |
 | Refresh libraries | Off |
-| Delete libraries | Off |
-| Download support bundle | Off |
+| Delete libraries and cancel parses | Off |
+| Download the support bundle | Off |
 
-These switches do not limit signed-in users. Members and their API keys can parse and refresh unless an admin turns off their add and refresh switch (see [Read-only members](#read-only-members)). Only admins refresh Notion and Google Drive libraries. To re-parse or replace an existing library, a member needs read access to it.
+These options do not limit signed-in users. Members and their API keys can parse and refresh unless an admin sets **Member access** to **Read only** (see [Read-only members](#read-only-members)). Only admins refresh Notion and Google Drive libraries. To re-parse or replace an existing library, a member needs read access to it.
 
-The parse and refresh switches do not cover source code indexing or CodeDocs generation. A parse or refresh with source code indexing, and CodeDocs generation, always need a session or a personal API key of an admin, or of a member while their add and refresh switch is on.
+The add and refresh options do not cover source code indexing or CodeDocs generation. A parse or refresh with source code indexing, and CodeDocs generation, always need a session or a personal API key of an admin, or of a member with **Read and write** access.
 
-The delete switch also covers cancelling a parse. When it is on, members can delete and cancel too. The support bundle switch works the same way for downloads.
+The delete option also covers cancelling a parse. When it is selected, members can delete and cancel too. The support bundle option works the same way for downloads.
 
 <Note>
 Earlier versions allowed anonymous parse and refresh by default.
