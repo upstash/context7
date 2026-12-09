@@ -106,7 +106,7 @@ A signed-out caller gets `403` with `This action requires admin login` for each 
 
 These rules apply with every choice:
 
-- Only admins refresh Notion, Google Drive, and Azure DevOps libraries. Other callers get `403` with `Admin login required`.
+- Only admins refresh Notion, Google Drive, and Azure DevOps libraries. A caller that the refresh setting allows, but who is not an admin, gets `403` with `Admin login required`.
 - To re-parse or replace an existing library, a member needs read access to it. Otherwise the parse gets `403` with `You do not have access to this library`.
 - A member or a signed-out caller can delete or cancel only libraries they can read under the [library access rules](/enterprise/security/library-access). Other libraries answer `404`.
 - Source code indexing and CodeDocs generation always need a session or a personal API key, so **Anyone** does not open them to signed-out callers. For members, a parse with source code indexing and CodeDocs generation follow the add setting. A refresh of a library with source code indexing follows the refresh setting.
