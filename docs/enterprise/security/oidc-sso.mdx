@@ -28,7 +28,7 @@ The exact steps depend on your provider, but the end result is the same in every
 
 Create a new application or client in your identity provider and set the following:
 
-- **Application type**: Confidential (server-side) web application. Context7 runs on your server and can keep a secret, so a confidential client is the recommended choice. Use a public client (no secret) only when your provider cannot issue a secret for this setup, such as an AD FS Native application. PKCE protects the code exchange, but it does not authenticate the client. Public clients require 2.1.0 or later.
+- **Application type**: Confidential (server-side) web application. Context7 runs on your server and can keep a secret, so a confidential client is the recommended choice. Use a public client (no secret) only when your provider cannot issue a secret for this setup, such as an AD FS Native application. PKCE protects the code exchange, but it does not authenticate the client. Public clients require 2.1.0 or later. In Keycloak, a public client is one with **Client authentication** turned off.
 - **Allowed grant type**: Authorization Code.
 - **Redirect URI / Callback URL**: `https://<your-context7-host>/api/auth/oidc/callback`. The exact URL is shown in the Context7 settings card once you open it, and there is a copy button next to it.
 
@@ -153,6 +153,10 @@ The toggle is on but some required fields are missing or the config was not save
 ### Token request rejected for the client
 
 The sign-in returns an error such as `invalid_client`, `unauthorized_client` or AD FS `MSIS9623`. The client type in your IdP and the **Client secret** in Context7 do not match. A confidential client needs its secret saved in Context7. A public client needs no secret: select **Remove the stored secret** and save.
+
+### The identity provider shows "Client not found"
+
+The **Client ID** in Context7 does not match a client in your IdP, so the IdP stops on its own error page and never returns to Context7. **Check configuration** does not test the client ID. Copy the client ID from your IdP again and save.
 
 ### Check configuration fails
 
