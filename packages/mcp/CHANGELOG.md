@@ -1,5 +1,54 @@
 # @upstash/context7-mcp
 
+## 4.9.8
+
+### Patch Changes
+
+- f190b6a: Set `antigravity/alwaysLoad` on the tools that already set `anthropic/alwaysLoad`, so Antigravity loads them up front instead of showing the model only their names.
+
+## 4.9.7
+
+### Patch Changes
+
+- 605fce7: Make the directive first line and the "when to call" tool descriptions the default for every server, including stdio and self-hosted installs, so Codex and other agents call Context7 more often before they write library code.
+- 54d76b9: The hosted server can take the instructions A/B treatment text from the experiment config at startup, so a new prompt can be tested without a release. Stdio and self-hosted servers are not affected.
+
+## 4.9.6
+
+### Patch Changes
+
+- 25091db: The instructions A/B test's treatment arm now starts with a first line that says when to call Context7 and when to skip it, which Codex shows for deferred tools.
+
+## 4.9.5
+
+### Patch Changes
+
+- 67e9334: The hosted HTTP server counts a team skill as loaded (`load`) when an agent reads its `SKILL.md`, which is how hosts load a listed skill. Reads of the skill's other files are still file reads (`read`), and `skills/get` calls are still counted as `get`.
+- 12a2f20: The treatment arm of the hosted instructions A/B test also gets new first sentences in the `resolve-library-id` and `query-docs` descriptions. They say when to call the tool and when to skip it, so clients that hide the server instructions (Copilot CLI, Cursor, Antigravity) still see when to call. The control arm, stdio and self-hosted servers keep the current descriptions.
+
+## 4.9.4
+
+### Patch Changes
+
+- 67cc4fd: The hosted server sends instructions A/B test exposures as one batch a minute, with each caller and client once a day, instead of one request per initialize.
+- 7f55f9d: The code tools take a GitHub repository in a new `repo` parameter, as `owner/repo` or its URL, and read any public GitHub repository. `libraryId` still works as an alias.
+- 6053b95: Stdio and self-hosted servers now serve the current server instructions, and `resolve-library-id`, `query-docs` and `submit-docs-feedback` set `_meta["anthropic/alwaysLoad"]`, so Claude Code loads them up front. This was the treatment of the hosted instructions A/B test, where it doubled the share of Claude Code users who query docs. The previous instructions are removed. On the hosted server, the control arm of a future test gets this production text, and a test changes only the treatment arm.
+
+## 4.9.3
+
+### Patch Changes
+
+- 30a0391: A code tool task ends as soon as the Context7 API reports its final answer. Before, a task whose index failed kept the agent waiting for up to 30 minutes.
+- 750cd0e: The server instructions now tell the agent to call Context7 before it writes any answer with code, configuration, commands, or API details from a library, runtime, tool, or service. They list the cases that agents often answer from memory and name no specific libraries. They also say when not to call (routine commands and edits, docs already fetched), what to do when Context7 has no match or returns an error, and that user and project instructions come first. `resolve-library-id` and `query-docs` now set `_meta["anthropic/alwaysLoad"]`, so Claude Code loads them up front instead of deferring them behind tool search.
+- 16e5f28: The hosted server can run an A/B test of the server instructions. With `CONTEXT7_INSTRUCTIONS_EXPERIMENT=remote`, it reads the test's config (experiment ID and control share, kept in context7app's Redis) once at startup from `/api/v2/mcp/instructions-experiment`, so a change needs only a restart. The control share of callers gets the previous instructions without `alwaysLoad`; the rest get the current ones. Without the config, or when the app cannot be reached, everyone gets the previous instructions. An HMAC of the caller's own credential (the API key hash, or the user ID of an OAuth token or JWT) with `MCP_CLIENT_IP_ASSERTION_KEY` keeps each person in one arm across sessions and token refreshes. Anonymous callers get no arm. While the test runs, `tools/list` and `server/discover` are not shared across callers, API calls carry the arm as an encrypted `X-Context7-Instructions-Assertion`, and each instructions request is reported to context7app as an exposure. Stdio and self-hosted servers without the variable are not part of it. Until the rollout ends, they and every caller the test cannot place keep the previous instructions without `alwaysLoad`, so only the treatment arm of the hosted test gets the new instructions.
+
+## 4.9.2
+
+### Patch Changes
+
+- 1783909: While a library's source is being indexed, the code tools answer with an MCP task for clients that declare the Tasks extension (`io.modelcontextprotocol/tasks`). The client waits for the index and the agent gets the real result. The Context7 API keeps the task, so the server needs no new setup. Other clients get the same answer as before.
+- 91bd0aa: The hosted HTTP server reports team skill calls (skills/list, skills/get and file reads) to the Context7 app once a minute and at shutdown, with pseudonymous caller IDs, for the Skills over MCP admin page.
+
 ## 4.9.1
 
 ### Patch Changes

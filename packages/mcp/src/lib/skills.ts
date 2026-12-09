@@ -12,7 +12,13 @@ import {
 } from "@modelcontextprotocol/server/ext/skills";
 import { CONTEXT7_MCP_SKILL } from "./skill-md.js";
 import { canonicalSkillUri, safeDecode } from "./skill-uri.js";
-import { fetchTeamSkillFile, teamSkillsFor } from "./team-skills-snapshot.js";
+import {
+  fetchTeamSkillFile,
+  teamSkillsFor,
+  type TeamMember,
+  type TeamSkills,
+} from "./team-skills-snapshot.js";
+import { recordTeamSkillUse, type TeamSkillUse } from "./team-skills-usage.js";
 
 /**
  * The skills one caller sees through the MCP skills extension (SEP-2640): the repo's
@@ -200,21 +206,28 @@ function directoryChildren(skills: readonly Skill[], dir: string): DirectoryReso
 }
 
 /**
- * The skills source for one caller. `teamspaceId` is the caller's teamspace (`teamspaceOf`); the
- * snapshot is read on every call, so a request sees the skills of that moment.
+ * The skills source for one caller. `member` is the caller in its teamspace (`teamMemberOf`); the
+ * snapshot is read on every call, so a request sees the skills of that moment. Team skill calls
+ * are reported with the member's pseudonym (team-skills-usage.ts).
  */
-export function skillSource(teamspaceId: string | undefined): SkillSource {
-  const team = () => teamSkillsFor(teamspaceId);
-  const skills = () => [CONTEXT7_MCP, ...(team()?.skills ?? [])];
+export function skillSource(member: TeamMember | undefined): SkillSource {
+  const team = () => teamSkillsFor(member?.teamspaceId);
+  const skillsOf = (current: TeamSkills | undefined) => [CONTEXT7_MCP, ...(current?.skills ?? [])];
+  const use = (teamUse: TeamSkillUse) => member && recordTeamSkillUse(member, teamUse);
   return {
     async list() {
-      return { skills: skills() };
+      const current = team();
+      if (current) use({ kind: "list" });
+      return { skills: skillsOf(current) };
     },
     async get(uri) {
       const key = canonicalSkillUri(uri);
       // The SDK checks the entry against the URI as sent, so only its exact canonical form matches.
       if (key === undefined || key !== uri) return undefined;
-      return key === CONTEXT7_MCP.uri ? CONTEXT7_MCP : team()?.entries.get(key);
+      if (key === CONTEXT7_MCP.uri) return CONTEXT7_MCP;
+      const entry = team()?.entries.get(key);
+      if (entry) use({ kind: "get", skill: entry.frontmatter.name });
+      return entry;
     },
     async read(uri) {
       const key = canonicalSkillUri(uri, { dropFragment: true });
@@ -223,11 +236,15 @@ export function skillSource(teamspaceId: string | undefined): SkillSource {
       const current = team();
       const file = current?.files.get(key);
       if (!current || !file) return undefined;
-      return readResult(key, await teamFile(current.teamspaceId, key, file));
+      const result = readResult(key, await teamFile(current.teamspaceId, key, file));
+      // A skill's files are under skill://<name>/, so the URI's host is the skill's name. Reading
+      // its SKILL.md (the key of its entry) is how a host loads the skill.
+      use({ kind: current.entries.has(key) ? "load" : "read", skill: new URL(key).host });
+      return result;
     },
     async readDirectory(uri) {
       const key = canonicalSkillUri(uri, { dropFragment: true })?.replace(/\/+$/, "");
-      const resources = key === undefined ? undefined : directoryChildren(skills(), key);
+      const resources = key === undefined ? undefined : directoryChildren(skillsOf(team()), key);
       return resources && { resources };
     },
     async listResources() {
@@ -242,13 +259,13 @@ export function skillSource(teamspaceId: string | undefined): SkillSource {
  */
 export function attachSkills(
   server: McpServer,
-  teamspaceId: string | undefined,
+  member: TeamMember | undefined,
   cacheHint: { ttlMs: number; cacheScope: "public" | "private" }
 ): void {
   // attach() is an @experimental SDK API: how an extension is wired to a server may change in a
   // minor SDK release, so recheck this call on every SDK upgrade.
   new SkillsExtension({
-    source: skillSource(teamspaceId),
+    source: skillSource(member),
     cacheHint,
     // Not strict: the SDK drops an invalid team entry instead of failing the team's skills/list.
     onWarning: ({ path, message }) => console.error(`[Context7] Skill ${path}: ${message}`),

@@ -39,16 +39,17 @@ import {
   SUBMIT_DOCS_FEEDBACK_TOOL,
   type ExperimentalTool,
 } from "./lib/tool-names.js";
+import {
+  createInstructionsExperiment,
+  loadInstructionsExperiment,
+} from "./lib/instructions-experiment.js";
 import { aliasArgs, GLOBAL_ALIASES, QUERY_DOCS_ALIASES } from "./lib/tool-args.js";
-import { DOCS_FEEDBACK_INSTRUCTIONS, registerExperimentalTools } from "./lib/experimental-tools.js";
-import { CODE_TOOLS_INSTRUCTIONS } from "./lib/code-tools.js";
+import { registerExperimentalTools } from "./lib/experimental-tools.js";
+import { serverInstructions } from "./lib/server-instructions.js";
+import { queryDocsDescription, resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
 import { TASKS_EXTENSION } from "./lib/code-task.js";
 import { installProcessShutdown } from "./lib/process-shutdown.js";
-import {
-  isSnapshotEnabled,
-  snapshotExperimentalTools,
-  startExperimentalToolsSnapshot,
-} from "./lib/experimental-tools-snapshot.js";
+import { isSnapshotEnabled, snapshotExperimentalTools } from "./lib/experimental-tools-snapshot.js";
 import {
   forceFlushTelemetry,
   initializeTelemetry,
@@ -77,9 +78,11 @@ import { mcpRouteFromUrl } from "./lib/mcp-route.js";
 import { attachSkills } from "./lib/skills.js";
 import {
   isTeamSkillsSnapshotEnabled,
-  startTeamSkillsSnapshot,
-  teamspaceOf,
+  teamMemberOf,
+  type TeamMember,
 } from "./lib/team-skills-snapshot.js";
+import { flushTeamSkillsUsage } from "./lib/team-skills-usage.js";
+import { startAppSync } from "./lib/app-sync.js";
 import { parseOAuthAudienceEnforcement } from "./lib/oauth-audience.js";
 
 /** Default HTTP server port */
@@ -177,6 +180,10 @@ if (TRANSPORT_TYPE === "stdio" && passedPortFlag) {
 }
 
 const requestContext = new AsyncLocalStorage<ClientContext>();
+// Server instructions A/B test; HTTP only, and off unless the env sets a control share.
+// No test until main() loads the config: stdio keeps this, the HTTP server replaces it before
+// it listens.
+let instructionsExperiment = createInstructionsExperiment(undefined);
 
 // Global state for stdio mode only
 let stdioApiKey: string | undefined;
@@ -281,16 +288,19 @@ function filterBatchSelfCancellations(body: unknown): {
 /**
  * Builds the server for one request (HTTP) or one connection (stdio). `experimentalTools` are
  * the experimental tools to list; `signedIn` says the caller sent a credential, whose dashboard
- * choice can change the list; `teamspaceId` is the caller's teamspace, whose skills it serves.
+ * choice can change the list; `teamMember` is the caller in its teamspace, whose skills it serves.
  */
 function createMcpServer(
   mcpContext: McpRequestContext,
   experimentalTools: readonly ExperimentalTool[],
   signedIn: boolean,
-  teamspaceId?: string
+  teamMember?: TeamMember
 ) {
   const enabled: ReadonlySet<ExperimentalTool> = new Set(experimentalTools);
-  const callerHint = signedIn || enabled.size > 0 ? PRIVATE_CACHE_HINT : STATIC_CACHE_HINT;
+  const session = instructionsExperiment.sessionConfig(requestContext.getStore()?.instructionsArm);
+  // The lists also differ by arm while the instructions A/B test runs.
+  const callerHint =
+    signedIn || enabled.size > 0 || session.privateLists ? PRIVATE_CACHE_HINT : STATIC_CACHE_HINT;
   const serverInfo = {
     name: "Context7",
     title: SERVER_TITLE,
@@ -326,9 +336,11 @@ function createMcpServer(
       "resources/templates/list": STATIC_CACHE_HINT,
       "server/discover": callerHint,
     },
-    instructions: `Use this server to fetch current documentation whenever the user asks about a library, framework, SDK, API, CLI tool, or cloud service — even well-known ones like React, Next.js, Prisma, Express, Tailwind, Django, or Spring Boot. This includes API syntax, configuration, version migration, porting code between libraries, platforms, or SQL dialects, library-specific debugging, setup instructions, and CLI tool usage. Use even when you think you know the answer — your training data may not reflect recent changes. Prefer this over web search for library docs.
-
-Do not use for: refactoring, debugging, or reviewing code that does not depend on a library or platform API, or general programming concepts.${enabled.has(CODE_TOOLS) ? `\n\n${CODE_TOOLS_INSTRUCTIONS}` : ""}${enabled.has(SUBMIT_DOCS_FEEDBACK_TOOL) ? `\n\n${DOCS_FEEDBACK_INSTRUCTIONS}` : ""}`,
+    instructions: serverInstructions({
+      base: session.instructions,
+      codeTools: enabled.has(CODE_TOOLS),
+      feedbackRequest: enabled.has(SUBMIT_DOCS_FEEDBACK_TOOL),
+    }),
   };
   const server = mcpInstrumentation
     ? mcpInstrumentation.createServer(serverInfo, serverOptions, mcpContext)
@@ -338,7 +350,7 @@ Do not use for: refactoring, debugging, or reviewing code that does not depend o
   // short private hint. Elsewhere (stdio, no assertion key) everyone gets the public one.
   attachSkills(
     server,
-    teamspaceId,
+    teamMember,
     signedIn && isTeamSkillsSnapshotEnabled() ? PRIVATE_CACHE_HINT : STATIC_CACHE_HINT
   );
 
@@ -346,43 +358,11 @@ Do not use for: refactoring, debugging, or reviewing code that does not depend o
     RESOLVE_LIBRARY_ID_TOOL,
     {
       title: "Resolve Context7 Library ID",
-      description: `Resolves a package/product name to a Context7-compatible library ID and returns matching libraries.
-
-You MUST call this function before 'Query Documentation' tool to obtain a valid Context7-compatible library ID UNLESS the user explicitly provides a library ID in the format '/org/project' or '/org/project/version' in their query.
-
-Each result includes:
-- Library ID: Context7-compatible identifier (format: /org/project)
-- Name: Library or package name
-- Description: Short summary
-- Code Snippets: Number of available code examples
-- Source Reputation: Authority indicator (High, Medium, Low, or Unknown)
-- Benchmark Score: Quality indicator (100 is the highest score)${
+      ...(session.toolMeta && { _meta: session.toolMeta }),
+      description: resolveLibraryIdDescription(
+        session.toolSummaries.resolveLibraryId,
         enabled.has(CODE_TOOLS)
-          ? `
-- Source code: present when 'grep-code', 'glob-code', 'read-code' and 'find-symbol' can usually search the library's source. '/websites/...' and '/llmstxt/...' IDs have docs only.`
-          : ""
-      }
-
-For best results, select libraries based on name match, source reputation, snippet coverage, benchmark score, and relevance to your use case.
-
-Selection Process:
-1. Analyze the query to understand what library/package the user is looking for
-2. Return the most relevant match based on:
-- Name similarity to the query (exact matches prioritized)
-- Description relevance to the query's intent
-- Documentation coverage (prioritize libraries with higher Code Snippet counts)
-- Source reputation (consider libraries with High or Medium reputation more authoritative)
-- Benchmark Score: Quality indicator (100 is the highest score)
-
-Response Format:
-- Return the selected library ID in a clearly marked section
-- Provide a brief explanation for why this library was chosen
-- If multiple good matches exist, acknowledge this but proceed with the most relevant one
-- If no good matches exist, clearly state this and suggest query refinements
-
-For ambiguous queries, request clarification before proceeding with a best-guess match.
-
-IMPORTANT: Do not call this tool more than 3 times per question. If you cannot find what you need after 3 calls, use the best result you have.`,
+      ),
       inputSchema: z.preprocess(
         aliasArgs(GLOBAL_ALIASES),
         z.object({
@@ -446,15 +426,8 @@ IMPORTANT: Do not call this tool more than 3 times per question. If you cannot f
     QUERY_DOCS_TOOL,
     {
       title: "Query Documentation",
-      description: `Retrieves and queries up-to-date documentation and code examples from Context7 for any programming library or framework.
-
-You must call 'Resolve Context7 Library ID' tool first to obtain the exact Context7-compatible library ID required to use this tool, UNLESS the user explicitly provides a library ID in the format '/org/project' or '/org/project/version' in their query.
-
-Do not call this tool more than 3 times per question.
-
-If you know the programming language the user is working in, pass it as \`language\` so the results match their setup.
-
-If the user's project or question names a version of the library (package.json, a lockfile, "Next.js 14"), pass it as \`version\`. Context7 serves that version's documentation, or the closest version it has, and says which one it served.`,
+      ...(session.toolMeta && { _meta: session.toolMeta }),
+      description: queryDocsDescription(session.toolSummaries.queryDocs),
       inputSchema: z.preprocess(
         aliasArgs({ ...GLOBAL_ALIASES, ...QUERY_DOCS_ALIASES }),
         z.object({
@@ -519,7 +492,7 @@ If the user's project or question names a version of the library (package.json, 
     }
   );
 
-  registerExperimentalTools(server, getClientContext, enabled);
+  registerExperimentalTools(server, getClientContext, enabled, session.toolMeta);
 
   return server;
 }
@@ -531,6 +504,7 @@ async function main() {
   });
 
   if (TRANSPORT_TYPE === "http") {
+    instructionsExperiment = await loadInstructionsExperiment(process.env);
     // Commander parsed and range-checked this already; 0 means ephemeral.
     const initialPort = cliOptions.port;
 
@@ -616,7 +590,7 @@ async function main() {
           mcpContext,
           context?.experimentalTools ?? [],
           !!context?.apiKey,
-          context?.teamspaceId
+          context?.teamMember
         );
       },
       {
@@ -706,7 +680,16 @@ async function main() {
           mcpEndpoint: endpoint,
           plugin,
           transport: "http",
+          instructionsArm: instructionsExperiment.assign({ apiKey }),
         };
+        // Count an exposure only when the SDK answered the request, not for a 406 or 500.
+        res.once("finish", () => {
+          if (res.statusCode < 200 || res.statusCode >= 300) return;
+          instructionsExperiment.observeRequest(
+            { arm: context.instructionsArm, fallbackClient: context.clientInfo?.ide },
+            filteredBody.body
+          );
+        });
         // Every experimental tool by URL flag; else the signed-in user's dashboard choice, from the
         // in-memory snapshot when the hosted server has one, or else the cached API lookup. Only
         // POST carries MCP messages.
@@ -719,7 +702,7 @@ async function main() {
               : await fetchExperimentalTools(context);
         // The caller's teamspace, from the in-memory snapshot: its skills are listed next to
         // context7-mcp. Over stdio, or without the snapshot, there is none.
-        context.teamspaceId = req.method === "POST" ? teamspaceOf(apiKey) : undefined;
+        context.teamMember = req.method === "POST" ? teamMemberOf(apiKey) : undefined;
 
         const oauthClientRegistration = classifyOAuthClientRegistration(apiKey);
         observeCredentialedInitialize(res, req.body, {
@@ -884,7 +867,17 @@ async function main() {
         },
       },
       {
-        flush: forceFlushTelemetry,
+        // Calls answered while the server closed are reported before the process exits, even
+        // when the telemetry flush fails (the usage and exposure flushes never throw).
+        flush: async () => {
+          const usage = flushTeamSkillsUsage();
+          const exposures = instructionsExperiment.flushExposures();
+          try {
+            await forceFlushTelemetry();
+          } finally {
+            await Promise.all([usage, exposures]);
+          }
+        },
         onerror: (error) => console.error("Failed to close MCP HTTP server:", error),
       }
     );
@@ -917,18 +910,7 @@ async function main() {
       });
     };
 
-    // At most one 5 s request each; a failed first read starts with nothing on.
-    await Promise.all([startExperimentalToolsSnapshot(), startTeamSkillsSnapshot()]);
-    if (!isSnapshotEnabled()) {
-      console.warn(
-        "[Context7] Experimental tools snapshot off (no MCP_CLIENT_IP_ASSERTION_KEY): dashboard choices are looked up through the Context7 API, once per credential every 5 minutes"
-      );
-    }
-    if (!isTeamSkillsSnapshotEnabled()) {
-      console.warn(
-        "[Context7] Team skills snapshot off (no MCP_CLIENT_IP_ASSERTION_KEY): only the context7-mcp skill is served"
-      );
-    }
+    await startAppSync();
     startServer(initialPort);
   } else {
     const keySources = [cliOptions.apiKey, process.env.CONTEXT7_API_KEY];
