@@ -3,6 +3,8 @@ import { CODE_TOOLS_INSTRUCTIONS } from "../src/lib/code-tools.js";
 import { DOCS_FEEDBACK_INSTRUCTIONS } from "../src/lib/experimental-tools.js";
 import {
   CLAUDE_CODE_INSTRUCTIONS_LIMIT,
+  CODEX_FIRST_LINE,
+  CODEX_FIRST_LINE_LIMIT,
   SERVER_INSTRUCTIONS,
   serverInstructions,
 } from "../src/lib/server-instructions.js";
@@ -44,5 +46,12 @@ describe("serverInstructions", () => {
         CLAUDE_CODE_INSTRUCTIONS_LIMIT
       )
     ).toContain(trigger);
+  });
+});
+
+describe("SERVER_INSTRUCTIONS", () => {
+  test("starts with a directive first line that Codex shows whole", () => {
+    expect(SERVER_INSTRUCTIONS.split("\n")[0]).toBe(CODEX_FIRST_LINE);
+    expect(CODEX_FIRST_LINE.length).toBeLessThanOrEqual(CODEX_FIRST_LINE_LIMIT);
   });
 });
