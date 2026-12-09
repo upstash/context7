@@ -678,7 +678,13 @@
             }
           },
           "500": {
-            "$ref": "#/components/responses/InternalServerError"
+            "description": "Internal Server Error - the usage counts could not be read",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "Failed to read usage" }
+              }
+            }
           }
         },
         "security": [
