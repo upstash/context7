@@ -180,7 +180,6 @@ function siteSummary(site: Record<string, unknown>): Record<string, unknown> {
       : undefined,
     customDomainStatus: site.customDomain ? site.customDomainStatus : undefined,
     libraryId: site.context7LibraryName,
-    improveSchedule: site.improveSchedule,
     buildFixSchedule: site.buildFixSchedule,
     pullRequestReview: review?.enabled,
     codeWatchRepositories: watch?.enabled ? watch.repositories?.length : undefined,
@@ -1357,10 +1356,6 @@ export const TOOLS = [
       custom_domain_routing: z.enum(["dns", "proxy"]).nullable().optional(),
       hosting: z.literal("on").optional().describe("Publish an agent-only site. One-way."),
       context7_index: z.boolean().optional().describe("Keep the site's library on Context7."),
-      improve_schedule: z
-        .enum(["off", "daily", "weekly"])
-        .optional()
-        .describe("How often the Context7 Agent turns reader suggestions into a pull request."),
       build_fix_schedule: z
         .enum(["off", "after_build", "daily", "weekly"])
         .optional()
@@ -1403,7 +1398,6 @@ export const TOOLS = [
         customDomainRouting: fields.custom_domain_routing,
         hosting: fields.hosting,
         context7Index: fields.context7_index,
-        improveSchedule: fields.improve_schedule,
         buildFixSchedule: fields.build_fix_schedule,
         snippetSchedule: fields.example_check_schedule,
         analyticsUrl: fields.analytics_url,
@@ -1564,7 +1558,7 @@ export const TOOLS = [
     name: "docs7_get_agent_runs",
     title: "Get agent runs",
     description:
-      "Get the agent run history of a Docs7 site, newest first: `improve` (Context7 Agent and Build Fix Agent), `review` (PR Review Agent) or `watch` (Code Watch Agent). Each run has its state (running, completed, failed or superseded) and its pull request. The agents run on their schedules (docs7_update_site); this server does not start them.",
+      "Get the agent run history of a Docs7 site, newest first: `improve` (Context7 Agent and Build Fix Agent), `review` (PR Review Agent) or `watch` (Code Watch Agent). Each run has its state (running, completed, failed or superseded) and its pull request. The Context7 Agent runs when an owner presses Fix in Library Owners; the other agents follow their settings (docs7_update_site). This server does not start them.",
     kind: "read",
     untrusted: true,
     args: {

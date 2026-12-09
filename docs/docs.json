@@ -20,6 +20,10 @@
     },
     {
       "source": "/enterprise/azure-apim",
+      "destination": "/enterprise/enterprise-managed-auth/entra-apim"
+    },
+    {
+      "source": "/enterprise/enterprise-managed-auth/entra-sso",
       "destination": "/enterprise/enterprise-managed-auth/entra"
     },
     {
@@ -97,10 +101,15 @@
                       {
                         "group": "Microsoft Entra ID",
                         "pages": [
-                          "enterprise/enterprise-managed-auth/entra-sso",
                           "enterprise/enterprise-managed-auth/entra",
-                          "enterprise/enterprise-managed-auth/mcp-gateway-entra",
-                          "enterprise/enterprise-managed-auth/entra-scim"
+                          "enterprise/enterprise-managed-auth/entra-scim",
+                          {
+                            "group": "MCP gateways (optional)",
+                            "pages": [
+                              "enterprise/enterprise-managed-auth/entra-apim",
+                              "enterprise/enterprise-managed-auth/mcp-gateway-entra"
+                            ]
+                          }
                         ]
                       },
                       "enterprise/enterprise-managed-auth/okta"
@@ -129,6 +138,7 @@
                         "group": "Security",
                         "pages": [
                           "enterprise/security/entra-sso",
+                          "enterprise/security/adfs-sso",
                           "enterprise/security/oidc-sso",
                           "enterprise/security/saml-sso",
                           "enterprise/security/library-access",
@@ -142,6 +152,7 @@
                           "enterprise/deployment/docker",
                           "enterprise/deployment/kubernetes",
                           "enterprise/deployment/helm",
+                          "enterprise/deployment/ecs",
                           "enterprise/deployment/scaling",
                           "enterprise/deployment/vector-stores"
                         ]

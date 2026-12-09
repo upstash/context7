@@ -6,10 +6,19 @@ import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { readFile } from "node:fs/promises";
 import { execSync } from "node:child_process";
 import { spawn, type ChildProcess } from "node:child_process";
-import { createDecipheriv, createHash } from "node:crypto";
+import { createDecipheriv, createHash, createHmac } from "node:crypto";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { createInstructionsExperiment } from "../src/lib/instructions-experiment.js";
+import type { InstructionsVariant } from "../src/lib/types.js";
+import {
+  CLAUDE_CODE_INSTRUCTIONS_LIMIT,
+  SERVER_INSTRUCTIONS,
+  serverInstructions,
+  TOOL_SUMMARIES,
+} from "../src/lib/server-instructions.js";
+import { QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL } from "../src/lib/tool-names.js";
 
 // End-to-end tests: the real built binary (dist/index.js) is exercised over
 // both transports (spawned HTTP server, spawned stdio child) by both protocol
@@ -124,12 +133,48 @@ function getFreePort(): Promise<number> {
   });
 }
 
+const definitionBodies: string[] = [];
+/** Sealed bodies of the exposure batches the stub accepted. */
+const exposureBatchBodies: string[] = [];
+// The treatment text comes from the config, as on the hosted server.
+const stubExperimentConfig = {
+  experimentId: "it-test",
+  controlPercent: 50,
+  treatment: {
+    instructions: "Remote treatment first line.\n\nRemote treatment rules.",
+    toolSummaries: {
+      resolveLibraryId: "Remote resolve summary.",
+      queryDocs: "Remote query-docs summary.",
+    },
+  },
+};
+
 function startStubApi(): Promise<string> {
   stubServer = http.createServer((req, res) => {
     const url = new URL(req.url!, "http://stub.local");
     const apiPath = url.pathname.replace(/^\/api/, "");
     requests.push({ path: apiPath, query: url.searchParams, headers: req.headers });
     const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "";
+    if (apiPath === "/v2/mcp/instructions-experiment" && req.method === "GET") {
+      // The A/B test's config, which the app keeps in Redis.
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(stubExperimentConfig));
+      return;
+    }
+    if (
+      apiPath === "/v2/mcp/instructions-experiment" ||
+      apiPath === "/v2/mcp/instructions-exposures"
+    ) {
+      const bodies = apiPath.endsWith("experiment") ? definitionBodies : exposureBatchBodies;
+      let body = "";
+      req.on("data", (chunk: Buffer) => (body += chunk.toString()));
+      req.on("end", () => {
+        bodies.push(body);
+        res.statusCode = 204;
+        res.end();
+      });
+      return;
+    }
     if (apiPath === "/v2/feedback") {
       let body = "";
       req.on("data", (chunk: Buffer) => (body += chunk.toString()));
@@ -822,19 +867,20 @@ describe("experimental tools", () => {
   const stdioTransport = (env: Record<string, string>) =>
     new StdioClientTransport({ command: process.execPath, args: [DIST], env });
 
-  async function withClient<T>(
-    url: string,
-    run: (client: Client) => Promise<T>,
-    apiKey?: string
+  async function withTransport<T>(
+    transport: StreamableHTTPClientTransport | StdioClientTransport,
+    run: (client: Client) => Promise<T>
   ): Promise<T> {
     const client = new Client({ name: "experimental-test", version: "1.0.0" });
-    await client.connect(httpTransport(url, apiKey));
+    await client.connect(transport);
     try {
       return await run(client);
     } finally {
       await client.close();
     }
   }
+  const withClient = <T>(url: string, run: (client: Client) => Promise<T>, apiKey?: string) =>
+    withTransport(httpTransport(url, apiKey), run);
   const toolNames = (url: string) =>
     withClient(url, async (client) => (await client.listTools()).tools.map((tool) => tool.name));
 
@@ -848,6 +894,326 @@ describe("experimental tools", () => {
     expect(
       await toolsListCacheScope(stdioTransport({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" }))
     ).toBe("private");
+  });
+
+  test("serves the production text over HTTP and stdio without a test, with the experimental sections only when those tools are on", async () => {
+    const instructions = (transport: StreamableHTTPClientTransport | StdioClientTransport) =>
+      withTransport(transport, async (client) => client.getInstructions() ?? "");
+    const httpText = await instructions(httpTransport(httpUrl));
+    expect(httpText).toBe(serverInstructions({ base: SERVER_INSTRUCTIONS }));
+    expect(await instructions(stdioTransport(childEnv))).toBe(httpText);
+
+    expect(await instructions(httpTransport(`${httpUrl}?experimental=1`))).toBe(
+      serverInstructions({
+        base: SERVER_INSTRUCTIONS,
+        codeTools: true,
+        feedbackRequest: true,
+      })
+    );
+  });
+
+  test("asks clients to load the docs tools up front without a test", async () => {
+    const tools = await withClient(httpUrl, async (client) => (await client.listTools()).tools);
+    for (const name of [RESOLVE_LIBRARY_ID_TOOL, QUERY_DOCS_TOOL]) {
+      expect(tools.find((t) => t.name === name)?._meta).toMatchObject({
+        "anthropic/alwaysLoad": true,
+        "antigravity/alwaysLoad": true,
+      });
+    }
+  });
+
+  describe("instructions A/B test", () => {
+    let abChild: ChildProcess;
+    let abUrl: string;
+    let abMetricsUrl: string;
+    // The server reads the config from the stub API at startup.
+    const experimentEnv = { CONTEXT7_INSTRUCTIONS_EXPERIMENT: "remote" };
+    // The same experiment and key as the server, so the test knows each key's arm.
+    const experiment = createInstructionsExperiment(stubExperimentConfig, {
+      reportBatch: async () => true,
+      hmac: (message) =>
+        createHmac("sha256", Buffer.from(CLIENT_IP_ASSERTION_KEY, "hex")).update(message).digest(),
+    });
+    const keyFor = (arm: InstructionsVariant) => {
+      for (let i = 0; ; i++) {
+        const apiKey = `ctx7sk-ab-${i}`;
+        if (experiment.assign({ apiKey })?.variant === arm) return apiKey;
+      }
+    };
+    const instructionsFor = (arm: InstructionsVariant) =>
+      experiment.sessionConfig(experiment.assign({ apiKey: keyFor(arm) })).instructions;
+    const keyTransport = (apiKey: string) =>
+      new StreamableHTTPClientTransport(new URL(abUrl), {
+        requestInit: { headers: { Authorization: `Bearer ${apiKey}` } },
+      });
+
+    beforeAll(async () => {
+      exposureBatchBodies.length = 0;
+      const metricsPort = await getFreePort();
+      abMetricsUrl = `http://127.0.0.1:${metricsPort}/metrics`;
+      ({ child: abChild, url: abUrl } = await startHttpChild({
+        port: 0,
+        environment: {
+          ...childEnv,
+          OTEL_EXPORTER_PROMETHEUS_PORT: String(metricsPort),
+          ...experimentEnv,
+        },
+      }));
+    }, 60_000);
+
+    afterAll(() => {
+      abChild?.kill();
+    });
+
+    test.each(["control", "treatment"] as const)(
+      "gives the %s arm its text, tool meta, and API header",
+      async (arm) => {
+        const apiKey = keyFor(arm);
+        const client = new Client({ name: "ab-test-client", version: "1.0.0" });
+        await client.connect(keyTransport(apiKey));
+        try {
+          expect(client.getInstructions()).toBe(instructionsFor(arm));
+          expect(client.getInstructions()?.startsWith("Remote treatment")).toBe(
+            arm === "treatment"
+          );
+          const { tools } = await client.listTools();
+          const { toolSummaries } = experiment.sessionConfig(experiment.assign({ apiKey }));
+          for (const [name, summary] of [
+            ["resolve-library-id", toolSummaries.resolveLibraryId],
+            ["query-docs", toolSummaries.queryDocs],
+          ] as const) {
+            const tool = tools.find((t) => t.name === name);
+            expect(tool?._meta?.["anthropic/alwaysLoad"]).toBe(true);
+            expect(tool?.description?.startsWith(`${summary}\n\n`)).toBe(true);
+          }
+          requests.length = 0;
+          await client.callTool({
+            name: "resolve-library-id",
+            arguments: { query: "app router", libraryName: "Next.js" },
+          });
+          const apiCall = requests.find((request) => request.path === "/v2/libs/search");
+          expect(apiCall?.headers.authorization).toBe(`Bearer ${apiKey}`);
+          // The arm reaches the app sealed, so a caller cannot set it.
+          const sealed = apiCall?.headers["x-context7-instructions-assertion"] as string;
+          expect(sealed).toMatch(/^a1:/);
+          expect(JSON.parse(decryptClientIpAssertion(sealed))).toEqual(
+            experiment.assign({ apiKey })
+          );
+        } finally {
+          await client.close();
+        }
+      }
+    );
+
+    test.each(["control", "treatment"] as const)(
+      "gives submit-docs-feedback the %s arm's up-front loading hint",
+      async (arm) => {
+        // Behind tool search, agents often skip loading the feedback tool after query-docs, so
+        // both arms load it up front.
+        const transport = new StreamableHTTPClientTransport(new URL(`${abUrl}?experimental=1`), {
+          requestInit: { headers: { Authorization: `Bearer ${keyFor(arm)}` } },
+        });
+        const tools = await withTransport(
+          transport,
+          async (client) => (await client.listTools()).tools
+        );
+        const alwaysLoad = (name: string) =>
+          tools.find((t) => t.name === name)?._meta?.["anthropic/alwaysLoad"];
+        expect(alwaysLoad("submit-docs-feedback")).toBe(true);
+        expect(alwaysLoad("grep-code")).toBeUndefined();
+      }
+    );
+
+    test("marks tools/list private while the test runs", async () => {
+      expect(await toolsListCacheScope(keyTransport(keyFor("treatment")))).toBe("private");
+      expect(await toolsListCacheScope(keyTransport(keyFor("control")))).toBe("private");
+    });
+
+    // server/discover carries the instructions, so a shared cache must not reuse it either.
+    async function discoverCacheScope(url: string, apiKey: string) {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization: `Bearer ${apiKey}`,
+          "mcp-protocol-version": "2026-07-28",
+          "mcp-method": "server/discover",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "server/discover",
+          params: {
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {},
+              "io.modelcontextprotocol/clientInfo": { name: "ab-test-client", version: "1.0.0" },
+            },
+          },
+        }),
+      });
+      const text = await response.text();
+      const json = text.trimStart().startsWith("{")
+        ? text
+        : text
+            .split("\n")
+            .filter((line) => line.startsWith("data:"))
+            .map((line) => line.slice(5))
+            .join("");
+      const result = (
+        JSON.parse(json) as { result?: { cacheScope?: string; instructions?: string } }
+      ).result;
+      return { scope: result?.cacheScope, instructions: result?.instructions };
+    }
+
+    test("marks server/discover private while the test runs", async () => {
+      for (const arm of ["control", "treatment"] as const) {
+        const discovered = await discoverCacheScope(abUrl, keyFor(arm));
+        expect(discovered.scope).toBe("private");
+        expect(discovered.instructions).toBe(instructionsFor(arm));
+      }
+    });
+
+    test.each(["control", "treatment"] as const)(
+      "keeps every %s tool description within Claude Code's limit, with code tools on and off",
+      async (arm) => {
+        for (const query of ["", "?experimental=1"]) {
+          const transport = new StreamableHTTPClientTransport(new URL(`${abUrl}${query}`), {
+            requestInit: { headers: { Authorization: `Bearer ${keyFor(arm)}` } },
+          });
+          const tools = await withTransport(
+            transport,
+            async (client) => (await client.listTools()).tools
+          );
+          for (const tool of tools) {
+            expect(tool.description?.length ?? 0, `${tool.name}${query}`).toBeLessThanOrEqual(
+              CLAUDE_CODE_INSTRUCTIONS_LIMIT
+            );
+          }
+        }
+      }
+    );
+
+    test("counts instruction requests per arm and client, and tool calls per arm", async () => {
+      const lines = (await (await fetch(abMetricsUrl)).text()).split("\n");
+      const count = (metric: string, labels: string[]) =>
+        lines
+          .filter((line) => line.startsWith(`${metric}{`) && labels.every((l) => line.includes(l)))
+          .reduce((sum, line) => sum + Number(line.split(" ").at(-1)), 0);
+      for (const arm of ["control", "treatment"]) {
+        const variant = `context7_mcp_instructions_variant="${arm}"`;
+        expect(
+          count("context7_mcp_instructions_experiment_instruction_requests_total", [
+            variant,
+            'context7_mcp_client_name="ab-test-client"',
+          ])
+        ).toBeGreaterThanOrEqual(1);
+        expect(
+          count("mcp_server_operation_duration_count", [
+            variant,
+            'gen_ai_tool_name="resolve-library-id"',
+          ])
+        ).toBeGreaterThanOrEqual(1);
+      }
+      // Modern clients send their name in the _meta envelope, not in clientInfo.
+      expect(
+        count("context7_mcp_instructions_experiment_instruction_requests_total", [
+          'context7_mcp_client_name="unknown"',
+        ])
+      ).toBe(0);
+    });
+
+    test("leaves the default server out of the test", async () => {
+      requests.length = 0;
+      await withClient(httpUrl, (client) =>
+        client.callTool({
+          name: "resolve-library-id",
+          arguments: { query: "app router", libraryName: "Next.js" },
+        })
+      );
+      const apiCall = requests.find((request) => request.path === "/v2/libs/search");
+      expect(apiCall).toBeDefined();
+      expect(apiCall?.headers["x-context7-instructions-assertion"]).toBeUndefined();
+    });
+    // Last: it stops the server, whose shutdown sends the queued exposures.
+    test("sends each unit's exposure once, in a batch, without the caller's credentials", async () => {
+      // A request the SDK refused (406 without text/event-stream in Accept) is no exposure.
+      const refused = await fetch(abUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "text/plain",
+          authorization: `Bearer ${keyFor("treatment")}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            clientInfo: { name: "refused-client", version: "1.0.0" },
+          },
+        }),
+      });
+      expect(refused.status).toBeGreaterThanOrEqual(400);
+      for (const arm of ["control", "treatment", "treatment"] as const) {
+        const client = new Client({ name: "ab-test-client", version: "1.0.0" });
+        await client.connect(keyTransport(keyFor(arm)));
+        await client.close();
+      }
+      requests.length = 0;
+      const exited = new Promise((resolve) => abChild.once("exit", resolve));
+      abChild.kill("SIGTERM");
+      await exited;
+
+      // Shutdown sent the queued batch; earlier ones came from the minute timer, if any.
+      const exposuresRequest = requests.find((r) => r.path === "/v2/mcp/instructions-exposures");
+      expect(exposuresRequest).toBeDefined();
+      expect(exposuresRequest?.headers.authorization).toBeUndefined();
+      expect(exposureBatchBodies.every((body) => body.startsWith("e1:"))).toBe(true);
+      const sent = exposureBatchBodies.map((body) => JSON.parse(decryptClientIpAssertion(body)));
+      const batch = { ...sent.at(-1), exposures: sent.flatMap((b) => b.exposures) };
+      expect(batch).toEqual({
+        experimentId: "it-test",
+        controlPercent: 50,
+        date: new Date().toISOString().slice(0, 10),
+        exposures: expect.any(Array),
+      });
+      expect(
+        batch.exposures.map((e: { variant: string; client: string }) => [e.variant, e.client])
+      ).toEqual(
+        expect.arrayContaining([
+          ["control", "ab-test-client"],
+          ["treatment", "ab-test-client"],
+        ])
+      );
+      for (const arm of ["control", "treatment"] as const) {
+        expect(
+          batch.exposures.filter(
+            (e: { unit: string; client: string }) =>
+              e.unit === experiment.assign({ apiKey: keyFor(arm) })!.unit &&
+              e.client === "ab-test-client"
+          )
+        ).toHaveLength(1);
+      }
+      expect(JSON.stringify(batch)).not.toContain("refused-client");
+
+      // The first exposure also sends what each arm gets, once per process.
+      expect(definitionBodies).toHaveLength(1);
+      const definition = JSON.parse(decryptClientIpAssertion(definitionBodies[0]!));
+      expect(definitionBodies[0]!.startsWith("p1:")).toBe(true);
+      expect(definition.arms.control).toEqual({
+        instructions: SERVER_INSTRUCTIONS,
+        alwaysLoad: true,
+        toolSummaries: TOOL_SUMMARIES,
+      });
+      expect(definition.arms.treatment).toEqual({
+        ...stubExperimentConfig.treatment,
+        alwaysLoad: true,
+      });
+    });
   });
 
   test("lists every experimental tool with ?experimental=1 or its old name", async () => {
@@ -947,7 +1313,7 @@ describe("experimental tools", () => {
       const discover = client.getDiscoverResult() as { cacheScope?: string; instructions?: string };
       expect(discover.cacheScope).toBe("private");
       expect(discover.instructions).toContain("submit-docs-feedback");
-      expect(discover.instructions).toContain("read the library's source with 'grep-code'");
+      expect(discover.instructions).toContain("read the repository's source with 'grep-code'");
     } finally {
       await client.close();
     }
@@ -961,7 +1327,7 @@ describe("experimental tools", () => {
     await client.connect(httpTransport(httpUrl, "ctx7sk-no-tools-1"));
     try {
       const discover = client.getDiscoverResult() as { instructions?: string };
-      expect(discover.instructions).toContain("Use this server to fetch current documentation");
+      expect(discover.instructions).toBe(serverInstructions({ base: SERVER_INSTRUCTIONS }));
       expect(discover.instructions).not.toContain("grep-code");
     } finally {
       await client.close();
@@ -1235,6 +1601,7 @@ describe("team skills", () => {
       for (const apiKey of ["ctx7sk-team-4", "ctx7sk-team-5"]) {
         await withSkills(httpTransport(url, apiKey), async (skills) => {
           const { skills: entries } = await skills.list();
+          await skills.read(entries[1]);
           await skills.read(entries[1], "references/notes.md");
         });
       }
@@ -1257,10 +1624,12 @@ describe("team skills", () => {
     expect(calls).toEqual(
       expect.arrayContaining([
         { teamspace: "team_a", skill: undefined, kind: "list", count: 2, callers: 2 },
+        // Reading SKILL.md is the skill's load; other files are reads.
+        { teamspace: "team_a", skill: "team-guide", kind: "load", count: 2, callers: 2 },
         { teamspace: "team_a", skill: "team-guide", kind: "read", count: 2, callers: 2 },
       ])
     );
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
   });
 
   test("serves only context7-mcp outside a teamspace, publicly cached only for anonymous callers", async () => {
@@ -2320,30 +2689,30 @@ describe("code tools", () => {
         "-w",
         "glob",
         "head_limit",
-        "libraryId",
         "multiline",
         "offset",
         "output_mode",
         "path",
         "pattern",
+        "repo",
         "type",
         "version",
       ]);
       expect(fields("glob-code")).toEqual([
         "head_limit",
-        "libraryId",
         "offset",
         "path",
         "pattern",
+        "repo",
         "version",
       ]);
-      expect(fields("read-code")).toEqual(["file_path", "libraryId", "limit", "offset", "version"]);
+      expect(fields("read-code")).toEqual(["file_path", "limit", "offset", "repo", "version"]);
       expect(fields("find-symbol")).toEqual([
         "head_limit",
-        "libraryId",
         "offset",
         "operation",
         "path",
+        "repo",
         "symbol",
         "version",
       ]);
