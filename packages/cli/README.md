@@ -239,6 +239,17 @@ The CLI automatically detects which AI coding agents you have installed and conf
 | GitHub Copilot CLI                                                  | `.agents/skills/` |
 | Antigravity                                                         | `.agent/skills/`  |
 
+## Using a Proxy
+
+The CLI sends its requests through the proxy in `HTTPS_PROXY` or `HTTP_PROXY`, and connects directly to the hosts in `NO_PROXY`:
+
+```bash
+export HTTPS_PROXY=http://proxy.example.com:8080
+ctx7 login
+```
+
+If the proxy inspects HTTPS traffic, also point `NODE_EXTRA_CA_CERTS` at your organization's root CA.
+
 ## Disabling Telemetry
 
 The CLI collects anonymous usage data to help improve the product. To disable telemetry, set the `CTX7_TELEMETRY_DISABLED` environment variable:

@@ -358,7 +358,7 @@ const BLOCKED_HINT =
   "The connection was refused or reset, which usually means a firewall or proxy is blocking it.";
 const TIMEOUT_HINT = "The connection timed out. A proxy or firewall may be dropping the request.";
 const DEFAULT_HINT =
-  "If you are behind a corporate proxy, note that Node does not use HTTPS_PROXY automatically.";
+  "If you are behind a corporate proxy, set HTTPS_PROXY to its URL, and NO_PROXY for hosts that bypass it.";
 
 const CONNECTION_HINTS: Record<string, string> = {
   UNABLE_TO_VERIFY_LEAF_SIGNATURE: TLS_HINT,
