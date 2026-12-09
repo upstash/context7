@@ -588,7 +588,7 @@
     "/usage/export": {
       "get": {
         "summary": "Export usage",
-        "description": "Export daily API usage per endpoint and user, for loading into a data warehouse. Returns JSON pages or one CSV file. Requires an admin session or an admin's personal API key. A member's API key gets 403, and a member's session gets 401. The current UTC day is still counting, so load only days before today, or upsert. Requires 2.1.0 or later.",
+        "description": "Export daily API usage per endpoint and user, for loading into a data warehouse. Returns JSON pages or one CSV file. Requires an admin session or an admin's personal API key. Requires 2.1.0 or later.",
         "operationId": "exportUsage",
         "tags": ["Usage"],
         "parameters": [
@@ -651,13 +651,31 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/BadRequestError"
+            "description": "Bad Request - a query parameter is not valid",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "from must be a date in YYYY-MM-DD format" }
+              }
+            }
           },
           "401": {
-            "$ref": "#/components/responses/UnauthorizedError"
+            "description": "Unauthorized - no admin session and no valid API key. A member's session also gets this response",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "An admin login or an admin's API key is required" }
+              }
+            }
           },
           "403": {
-            "$ref": "#/components/responses/ForbiddenError"
+            "description": "Forbidden - the API key belongs to a member",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "This action requires an admin's API key" }
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
@@ -944,8 +962,8 @@
         "description": "API calls to one endpoint by one user on one day",
         "properties": {
           "day": { "type": "string", "format": "date", "description": "UTC day" },
-          "endpoint": { "type": "string", "description": "HTTP method and the first three path segments, such as `GET /api/v2/context`. The MCP tools `query-docs` and `resolve-library-id` are counted as `GET /api/v2/context` and `GET /api/v2/libs`, like the REST calls they make; other MCP tools appear as `MCP /mcp/<tool>`." },
-          "userId": { "type": "string", "nullable": true, "description": "The user behind the session, API key or OAuth token. Null when the call could not be tied to a user." },
+          "endpoint": { "type": "string", "description": "HTTP method and the first three path segments, such as `GET /api/v2/context`. Only successful calls (status below 400) to `/api/v2/libs` and `/api/v2/context` and the MCP tools `resolve-library-id`, `query-docs`, `search` and `get-document` are counted. `query-docs` and `resolve-library-id` are counted as `GET /api/v2/context` and `GET /api/v2/libs`, like the REST calls they make. `search` and `get-document` appear as `MCP /mcp/search` and `MCP /mcp/get-document`. Parse, refresh and other API calls never appear, and `give_feedback` is not recorded." },
+          "userId": { "type": "string", "nullable": true, "description": "The user behind the API key or, for MCP tools, the OAuth token or session. Null for anonymous calls and for REST calls made from a dashboard session." },
           "username": { "type": "string", "nullable": true, "description": "The user's current username. Null when there is no user or the user was deleted." },
           "calls": { "type": "integer", "description": "Number of calls" }
         },
