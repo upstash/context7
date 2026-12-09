@@ -1,5 +1,31 @@
 # @upstash/context7-mcp
 
+## 4.9.8
+
+### Patch Changes
+
+- f190b6a: Set `antigravity/alwaysLoad` on the tools that already set `anthropic/alwaysLoad`, so Antigravity loads them up front instead of showing the model only their names.
+
+## 4.9.7
+
+### Patch Changes
+
+- 605fce7: Make the directive first line and the "when to call" tool descriptions the default for every server, including stdio and self-hosted installs, so Codex and other agents call Context7 more often before they write library code.
+- 54d76b9: The hosted server can take the instructions A/B treatment text from the experiment config at startup, so a new prompt can be tested without a release. Stdio and self-hosted servers are not affected.
+
+## 4.9.6
+
+### Patch Changes
+
+- 25091db: The instructions A/B test's treatment arm now starts with a first line that says when to call Context7 and when to skip it, which Codex shows for deferred tools.
+
+## 4.9.5
+
+### Patch Changes
+
+- 67e9334: The hosted HTTP server counts a team skill as loaded (`load`) when an agent reads its `SKILL.md`, which is how hosts load a listed skill. Reads of the skill's other files are still file reads (`read`), and `skills/get` calls are still counted as `get`.
+- 12a2f20: The treatment arm of the hosted instructions A/B test also gets new first sentences in the `resolve-library-id` and `query-docs` descriptions. They say when to call the tool and when to skip it, so clients that hide the server instructions (Copilot CLI, Cursor, Antigravity) still see when to call. The control arm, stdio and self-hosted servers keep the current descriptions.
+
 ## 4.9.4
 
 ### Patch Changes

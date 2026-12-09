@@ -12,7 +12,12 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { createInstructionsExperiment } from "../src/lib/instructions-experiment.js";
 import type { InstructionsVariant } from "../src/lib/types.js";
-import { SERVER_INSTRUCTIONS, serverInstructions } from "../src/lib/server-instructions.js";
+import {
+  CLAUDE_CODE_INSTRUCTIONS_LIMIT,
+  SERVER_INSTRUCTIONS,
+  serverInstructions,
+  TOOL_SUMMARIES,
+} from "../src/lib/server-instructions.js";
 import { QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL } from "../src/lib/tool-names.js";
 
 // End-to-end tests: the real built binary (dist/index.js) is exercised over
@@ -131,7 +136,18 @@ function getFreePort(): Promise<number> {
 const definitionBodies: string[] = [];
 /** Sealed bodies of the exposure batches the stub accepted. */
 const exposureBatchBodies: string[] = [];
-const stubExperimentConfig = { experimentId: "it-test", controlPercent: 50 };
+// The treatment text comes from the config, as on the hosted server.
+const stubExperimentConfig = {
+  experimentId: "it-test",
+  controlPercent: 50,
+  treatment: {
+    instructions: "Remote treatment first line.\n\nRemote treatment rules.",
+    toolSummaries: {
+      resolveLibraryId: "Remote resolve summary.",
+      queryDocs: "Remote query-docs summary.",
+    },
+  },
+};
 
 function startStubApi(): Promise<string> {
   stubServer = http.createServer((req, res) => {
@@ -899,7 +915,10 @@ describe("experimental tools", () => {
   test("asks clients to load the docs tools up front without a test", async () => {
     const tools = await withClient(httpUrl, async (client) => (await client.listTools()).tools);
     for (const name of [RESOLVE_LIBRARY_ID_TOOL, QUERY_DOCS_TOOL]) {
-      expect(tools.find((t) => t.name === name)?._meta?.["anthropic/alwaysLoad"]).toBe(true);
+      expect(tools.find((t) => t.name === name)?._meta).toMatchObject({
+        "anthropic/alwaysLoad": true,
+        "antigravity/alwaysLoad": true,
+      });
     }
   });
 
@@ -954,10 +973,18 @@ describe("experimental tools", () => {
         await client.connect(keyTransport(apiKey));
         try {
           expect(client.getInstructions()).toBe(instructionsFor(arm));
+          expect(client.getInstructions()?.startsWith("Remote treatment")).toBe(
+            arm === "treatment"
+          );
           const { tools } = await client.listTools();
-          for (const name of ["resolve-library-id", "query-docs"]) {
+          const { toolSummaries } = experiment.sessionConfig(experiment.assign({ apiKey }));
+          for (const [name, summary] of [
+            ["resolve-library-id", toolSummaries.resolveLibraryId],
+            ["query-docs", toolSummaries.queryDocs],
+          ] as const) {
             const tool = tools.find((t) => t.name === name);
             expect(tool?._meta?.["anthropic/alwaysLoad"]).toBe(true);
+            expect(tool?.description?.startsWith(`${summary}\n\n`)).toBe(true);
           }
           requests.length = 0;
           await client.callTool({
@@ -1047,6 +1074,26 @@ describe("experimental tools", () => {
         expect(discovered.instructions).toBe(instructionsFor(arm));
       }
     });
+
+    test.each(["control", "treatment"] as const)(
+      "keeps every %s tool description within Claude Code's limit, with code tools on and off",
+      async (arm) => {
+        for (const query of ["", "?experimental=1"]) {
+          const transport = new StreamableHTTPClientTransport(new URL(`${abUrl}${query}`), {
+            requestInit: { headers: { Authorization: `Bearer ${keyFor(arm)}` } },
+          });
+          const tools = await withTransport(
+            transport,
+            async (client) => (await client.listTools()).tools
+          );
+          for (const tool of tools) {
+            expect(tool.description?.length ?? 0, `${tool.name}${query}`).toBeLessThanOrEqual(
+              CLAUDE_CODE_INSTRUCTIONS_LIMIT
+            );
+          }
+        }
+      }
+    );
 
     test("counts instruction requests per arm and client, and tool calls per arm", async () => {
       const lines = (await (await fetch(abMetricsUrl)).text()).split("\n");
@@ -1160,8 +1207,12 @@ describe("experimental tools", () => {
       expect(definition.arms.control).toEqual({
         instructions: SERVER_INSTRUCTIONS,
         alwaysLoad: true,
+        toolSummaries: TOOL_SUMMARIES,
       });
-      expect(definition.arms.treatment.alwaysLoad).toBe(true);
+      expect(definition.arms.treatment).toEqual({
+        ...stubExperimentConfig.treatment,
+        alwaysLoad: true,
+      });
     });
   });
 
@@ -1550,6 +1601,7 @@ describe("team skills", () => {
       for (const apiKey of ["ctx7sk-team-4", "ctx7sk-team-5"]) {
         await withSkills(httpTransport(url, apiKey), async (skills) => {
           const { skills: entries } = await skills.list();
+          await skills.read(entries[1]);
           await skills.read(entries[1], "references/notes.md");
         });
       }
@@ -1572,10 +1624,12 @@ describe("team skills", () => {
     expect(calls).toEqual(
       expect.arrayContaining([
         { teamspace: "team_a", skill: undefined, kind: "list", count: 2, callers: 2 },
+        // Reading SKILL.md is the skill's load; other files are reads.
+        { teamspace: "team_a", skill: "team-guide", kind: "load", count: 2, callers: 2 },
         { teamspace: "team_a", skill: "team-guide", kind: "read", count: 2, callers: 2 },
       ])
     );
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
   });
 
   test("serves only context7-mcp outside a teamspace, publicly cached only for anonymous callers", async () => {
