@@ -1,20 +1,34 @@
 ---
-title: Agent
-description: Turn the questions AI agents ask about your docs into docs fixes
+title: Context7 Agent
+description: Turn the gaps in your docs into pull requests
 ---
 
-The Context7 Agent works from your GitHub repository and keeps every proposed change reviewable. It turns the questions that AI agents ask Context7 about your docs into docs fixes.
+The Context7 Agent turns the gaps that the benchmark finds in your docs into docs fixes. It works from your GitHub repository and opens a pull request for every change, so you review each one.
 
-The agent works on the Free plan with a monthly allowance for each site. Pro has unlimited use. See [Plans & Pricing](/docs7/plans).
+Open the library in [Library Owners](https://context7.com/owners) and select the **Gaps** tab.
 
-## Context7 Agent
+## Gaps
 
-The Context7 Agent works from gaps. Gaps come from the questions that AI agents ask Context7 about your docs, and they are listed on the library's **Gaps** tab in Library Owners. Press **Fix** on a gap to start a run for it; there is no schedule.
+The **Gaps** card lists what the benchmark found missing from your docs in the last 30 days and is still open. Each gap shows its benchmark score, a short title, the source file, and when it was found. Hover over the title to read the whole gap.
 
-A run verifies the gap against the repository, edits only the configured docs path and opens one pull request. The gap shows its pull request while the pull request is open.
+## Fix a gap
+
+Select **Fix** on a gap. The agent checks the gap against the repository, edits the docs, and opens a pull request for that one gap. While it runs, the gap shows **Running**. When the pull request is open, the gap shows a link to it.
+
+The agent runs only when you select **Fix**. It does not run on its own.
+
+Fix needs a library from a GitHub repository, and only owners and admins of the teamspace can run it.
+
+If the library has no Docs7 site yet, the first Fix connects the repository to Docs7 for the agent only. Docs7 does not build or host a site for it. The connection counts toward the three Docs7 sites of the teamspace. See [Plans & Pricing](/docs7/plans).
+
+## Activity
+
+The **Activity** card below the gaps lists the agent's runs, newest first, with how many of their pull requests are open, merged, and closed. A run that needed no change says so.
+
+The agent works with a monthly allowance for each site. It resets at the start of each month. See [Plans & Pricing](/docs7/plans).
 
 ## Safety and scope
 
-Agent runs receive read access to the connected repository. The agent can inspect repository source to verify a documentation change, but trusted Docs7 code publishes the resulting files through GitHub.
+Agent runs receive read access to the connected repository. The agent can read repository source to check a documentation change, but trusted Docs7 code publishes the resulting files through GitHub.
 
 Changes are limited to the configured docs path. When the docs path is the repository root, Docs7 still blocks common application paths, package manifests, lockfiles, `.github`, and `.git` from agent changes.
