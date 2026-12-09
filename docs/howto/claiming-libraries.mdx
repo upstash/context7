@@ -38,27 +38,20 @@ If the list does not show your library, or the library is a website, llms.txt so
     You can access the admin page in two ways:
 
     **From the Dashboard:**
-    Find your library in the **Owned Sources** list on the dashboard and click its row to open the admin configuration page. You can also click the **Admin** button on the library page.
+    Find your library in the **Owned Sources** list on the dashboard and click its row to open it in [Library Owners](/library-owners). Members of the owning teamspace and Upstash admins can also click the **Admin** button on the library page.
 
     <Frame>
       <img src="/images/dashboard/admin/library-manage-button.png" alt="Admin button on library page" />
     </Frame>
 
     **Via Direct URL:**
-    Go directly to your library's admin page at:
+    Go to your library's page at:
 
     ```
-    https://context7.com/{owner}/{repo}/admin
+    https://context7.com/{owner}/{repo}
     ```
 
-    For example: `https://context7.com/vercel/next.js/admin`
-
-    <Note>
-      Once Library Owners is available to you, this URL no longer opens an admin page of its own:
-      library owners and Upstash admins land on the library in [Library Owners](/library-owners),
-      and everyone else lands on the library page. Use the **Claim** button on the library page to
-      claim an unclaimed library.
-    </Note>
+    For example: `https://context7.com/vercel/next.js`. The old `https://context7.com/{owner}/{repo}/admin` URL redirects: owners and Upstash admins land on the library in Library Owners, everyone else on the library page.
 
   </Step>
 
@@ -141,15 +134,7 @@ If the list does not show your library, or the library is a website, llms.txt so
 
 ## Admin Panel Overview
 
-After claiming your library, its configuration editor shows these tabs:
-
-- **Configuration**: Edit all library settings
-- **Chat**: Embed an AI chat assistant on your documentation site
-- **Benchmark**: Evaluation of the quality of your library's documentation
-- **Metrics**: View usage statistics
-- **Versions**: Manage different versions and tags of your library (Git repositories and websites)
-
-When [Library Owners](/library-owners) is available to you, the admin page goes away and the same settings open on the library's page in Library Owners: the **Configuration**, **Chat**, and **Versions** tabs under **Settings**, and the metrics under **Metrics**. A member of the teamspace that owns the library, or an Upstash admin, reaches it with the **Admin** button on the library page.
+Claimed libraries are managed on their page in [Library Owners](/library-owners): **Settings** (ownership, source and sync, what agents read, versions, the chat widget, and visibility), **Metrics** and **Gaps**. The **Admin** button on the library page opens it for members of the owning teamspace and for Upstash admins.
 
 ## Configuration Fields
 
@@ -295,16 +280,6 @@ The metrics page also includes a usage chart showing trends over time, topic que
 ## Removing Ownership
 
 In [Library Owners](https://context7.com/owners), open the library, select **Settings**, and select **Remove ownership** in the **Ownership** section.
-
-You can also remove ownership from the admin page:
-
-<Steps>
-  <Step title="Go to the Admin Page">
-    Open your library's configuration: the admin page at `https://context7.com/{owner}/{repo}/admin`, or, when [Library Owners](/library-owners) is available to you, the library's page in Library Owners.
-  </Step>
-  <Step title="Open the Ownership Menu">Click the "⋮" ownership menu in the header area.</Step>
-  <Step title="Remove Ownership">Select "Remove ownership" and confirm the action.</Step>
-</Steps>
 
 <Warning>
   Removing ownership keeps the admin configuration intact. Another user can claim the library and
