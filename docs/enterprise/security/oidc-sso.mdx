@@ -138,7 +138,7 @@ All users who have signed in appear on the **Members** page in Workspace Setting
 
 Roles are controlled by group membership in your IdP. To change someone's role, update their group assignment in your identity provider. The change takes effect on their next sign-in.
 
-To revoke access, remove the user from the relevant group in your IdP. Existing Context7 sessions stay valid until they expire, after at most 7 days, or until the user signs out. To block the user in Context7 too, open **Members** and choose **Disable sign-in** in the user's row menu. SSO members can be disabled, but not removed.
+To revoke access, remove the user from the relevant group in your IdP. This stops their next sign-in only. Existing Context7 sessions stay valid until they expire, after at most 7 days, or until the user signs out, and MCP client authorizations and personal API keys keep working. To end all of it at once, open **Members** and choose **Disable sign-in** in the user's row menu. SSO members can be disabled, but not removed.
 
 ## Troubleshooting
 

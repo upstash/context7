@@ -11,11 +11,19 @@
   },
   "redirects": [
     {
+      "source": "/docs7/cli",
+      "destination": "/docs7/quickstart"
+    },
+    {
       "source": "/howto/research-preview",
       "destination": "/howto/experimental-tools"
     },
     {
       "source": "/enterprise/azure-apim",
+      "destination": "/enterprise/enterprise-managed-auth/entra-apim"
+    },
+    {
+      "source": "/enterprise/enterprise-managed-auth/entra-sso",
       "destination": "/enterprise/enterprise-managed-auth/entra"
     },
     {
@@ -24,15 +32,15 @@
     },
     {
       "source": "/ask/overview",
-      "destination": "/overview"
+      "destination": "/library-owners"
     },
     {
       "source": "/ask/quickstart",
-      "destination": "/overview"
+      "destination": "/library-owners"
     },
     {
       "source": "/ask/dashboard",
-      "destination": "/overview"
+      "destination": "/library-owners"
     }
   ],
   "colors": {
@@ -93,10 +101,15 @@
                       {
                         "group": "Microsoft Entra ID",
                         "pages": [
-                          "enterprise/enterprise-managed-auth/entra-sso",
                           "enterprise/enterprise-managed-auth/entra",
-                          "enterprise/enterprise-managed-auth/mcp-gateway-entra",
-                          "enterprise/enterprise-managed-auth/entra-scim"
+                          "enterprise/enterprise-managed-auth/entra-scim",
+                          {
+                            "group": "MCP gateways (optional)",
+                            "pages": [
+                              "enterprise/enterprise-managed-auth/entra-apim",
+                              "enterprise/enterprise-managed-auth/mcp-gateway-entra"
+                            ]
+                          }
                         ]
                       },
                       "enterprise/enterprise-managed-auth/okta"
@@ -125,6 +138,7 @@
                         "group": "Security",
                         "pages": [
                           "enterprise/security/entra-sso",
+                          "enterprise/security/adfs-sso",
                           "enterprise/security/oidc-sso",
                           "enterprise/security/saml-sso",
                           "enterprise/security/library-access",
@@ -138,6 +152,7 @@
                           "enterprise/deployment/docker",
                           "enterprise/deployment/kubernetes",
                           "enterprise/deployment/helm",
+                          "enterprise/deployment/ecs",
                           "enterprise/deployment/scaling",
                           "enterprise/deployment/vector-stores"
                         ]
@@ -319,7 +334,6 @@
                 "expanded": false,
                 "pages": ["docs7/seo", "docs7/agent-readiness"]
               },
-              "docs7/cli",
               {
                 "group": "Components",
                 "expanded": false,

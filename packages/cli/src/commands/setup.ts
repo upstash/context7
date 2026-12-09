@@ -2,13 +2,14 @@ import { Command } from "commander";
 import pc from "picocolors";
 import ora from "ora";
 import { password, select } from "@inquirer/prompts";
-import { mkdir, readFile, writeFile } from "fs/promises";
-import { dirname, join } from "path";
+import { readFile } from "fs/promises";
+import { dirname } from "path";
 
 import { log } from "../utils/logger.js";
 import { checkboxWithHover } from "../utils/prompts.js";
 import { trackEvent } from "../utils/tracking.js";
 import { installSkillFiles } from "../utils/installer.js";
+import { writeChecked } from "../utils/checked-path.js";
 import { performLogin } from "./auth.js";
 import { saveTokens, getValidAccessToken } from "../utils/auth.js";
 import type { SkillFile } from "../types.js";
@@ -18,13 +19,17 @@ import {
   type AuthOptions,
   type Transport,
   AUTH_MODE_LABELS,
+  type Scope,
   ALL_AGENT_NAMES,
   LISTED_AGENT_NAMES,
   agentOptionKey,
   type AgentOptionKey,
   getAgent,
   detectAgents,
-  resolveAppendRuleFile,
+  ruleTarget,
+  setupMcpTarget,
+  skillsTarget,
+  type AgentTarget,
 } from "../setup/agents.js";
 import {
   customizeSkillFilesForAgent,
@@ -48,7 +53,6 @@ import {
   mergeServerEntry,
   writeJsonConfig,
   patchJsonConfig,
-  resolveMcpPath,
   appendTomlServer,
   patchTomlStdioApiKey,
   isStdioContext7Entry,
@@ -58,7 +62,6 @@ import {
 import { writeOpenCodeServer } from "../setup/opencode-editor.js";
 import { configuredBaseUrl, OAUTH_SETUP_COMMAND } from "../utils/api.js";
 
-type Scope = "global" | "project";
 type SetupMode = "mcp" | "cli";
 interface McpSkillPayload {
   files: SkillFile[];
@@ -358,23 +361,17 @@ async function resolveAgents(options: SetupOptions, scope: Scope): Promise<Setup
 /** Install a rule for an agent, handling both "file" (standalone) and "append" (AGENTS.md) types. */
 async function installRule(
   agentName: SetupAgent,
-  scope: Scope,
+  target: AgentTarget,
   content: string
 ): Promise<{ status: string; path: string }> {
-  const agent = getAgent(agentName);
-  const rule = agent.rule;
+  const rule = getAgent(agentName).rule;
+  const filePath = await target.checked("write");
 
   if (rule.kind === "file") {
-    const ruleContent = `${rule.contentPrefix ?? ""}${content}`;
-    const ruleDir =
-      scope === "global" ? rule.dir("global") : join(process.cwd(), rule.dir("project"));
-    const rulePath = join(ruleDir, rule.filename);
-    await mkdir(dirname(rulePath), { recursive: true });
-    await writeFile(rulePath, ruleContent, "utf-8");
-    return { status: "installed", path: rulePath };
+    await writeChecked(filePath, `${rule.contentPrefix ?? ""}${content}`);
+    return { status: "installed", path: filePath };
   }
 
-  const filePath = await resolveAppendRuleFile(rule, scope);
   const escapedMarker = rule.sectionMarker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const section = `${rule.sectionMarker}\n${content}${rule.sectionMarker}`;
 
@@ -393,14 +390,13 @@ async function installRule(
     const updated = existing.replace(regex, (_match, eol: string) =>
       section.replace(/\r?\n/g, eol)
     );
-    await writeFile(filePath, updated, "utf-8");
+    await writeChecked(filePath, updated);
     return { status: "updated", path: filePath };
   }
 
   const separator =
     existing.length > 0 && !existing.endsWith("\n") ? "\n\n" : existing.length > 0 ? "\n" : "";
-  await mkdir(dirname(filePath), { recursive: true });
-  await writeFile(filePath, existing + separator + section + "\n", "utf-8");
+  await writeChecked(filePath, existing + separator + section + "\n");
   return { status: "installed", path: filePath };
 }
 
@@ -456,16 +452,13 @@ async function setupAgent(
   signInCommand?: string;
 }> {
   const agent = getAgent(agentName);
-
-  const mcpCandidates =
-    scope === "global" || agent.mcp.projectPaths.length === 0
-      ? agent.mcp.globalPaths
-      : agent.mcp.projectPaths.map((p) => join(process.cwd(), p));
-  const mcpPath = await resolveMcpPath(mcpCandidates);
+  const mcp = await setupMcpTarget(agentName, scope);
+  const skills = skillsTarget(agentName, scope);
 
   let mcpStatus: string;
   let signInCommand: string | undefined;
   try {
+    const mcpPath = await mcp.checked("write");
     let alreadyExists: boolean;
     if (mcpPath.endsWith(".toml")) {
       const apiKey = auth.mode === "api-key" ? auth.apiKey : undefined;
@@ -513,7 +506,7 @@ async function setupAgent(
       deployment.kind === "custom"
         ? getBundledRuleContent("mcp", agentName)
         : await getRuleContent("mcp", agentName);
-    const result = await installRule(agentName, scope, ruleContent);
+    const result = await installRule(agentName, await ruleTarget(agentName, scope), ruleContent);
     ruleStatus = result.status;
     rulePath = result.path;
   } catch (err) {
@@ -521,15 +514,11 @@ async function setupAgent(
     rulePath = "";
   }
 
-  const skillDir =
-    scope === "global"
-      ? agent.skill.dir("global")
-      : join(process.cwd(), agent.skill.dir("project"));
-  const skillPath = join(skillDir, agent.skill.name, "SKILL.md");
+  const skillPath = skills.child(agent.skill.name, "SKILL.md").path;
 
   let skillStatus: string;
   try {
-    await installSkillFiles(agent.skill.name, skillPayload.files, skillDir);
+    await installSkillFiles(agent.skill.name, skillPayload.files, skills);
     skillStatus = skillPayload.status;
   } catch (err) {
     skillStatus = `failed: ${err instanceof Error ? err.message : String(err)}`;
@@ -538,7 +527,7 @@ async function setupAgent(
   return {
     agent: agent.displayName,
     mcpStatus,
-    mcpPath,
+    mcpPath: mcp.path,
     ruleStatus,
     rulePath,
     skillStatus,
@@ -621,26 +610,26 @@ async function setupCliAgent(
   scope: Scope,
   skillFiles: Array<{ path: string; content: string }>
 ): Promise<{ skillPath: string; skillStatus: string; rulePath: string; ruleStatus: string }> {
-  const agent = getAgent(agentName);
+  const skills = skillsTarget(agentName, scope);
 
-  const skillDir =
-    scope === "global"
-      ? agent.skill.dir("global")
-      : join(process.cwd(), agent.skill.dir("project"));
   let skillStatus: string;
   try {
     const files = customizeSkillFilesForAgent(agentName, "find-docs", skillFiles);
-    await installSkillFiles("find-docs", files, skillDir);
+    await installSkillFiles("find-docs", files, skills);
     skillStatus = "installed";
   } catch (err) {
     skillStatus = `failed: ${err instanceof Error ? err.message : String(err)}`;
   }
-  const skillPath = join(skillDir, "find-docs");
+  const skillPath = skills.child("find-docs").path;
 
   let ruleStatus: string;
   let rulePath: string;
   try {
-    const result = await installRule(agentName, scope, await getRuleContent("cli", agentName));
+    const result = await installRule(
+      agentName,
+      await ruleTarget(agentName, scope),
+      await getRuleContent("cli", agentName)
+    );
     ruleStatus = result.status;
     rulePath = result.path;
   } catch (err) {
