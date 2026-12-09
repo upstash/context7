@@ -58,7 +58,7 @@ Go to **Personal settings > API keys** and click the delete icon next to the key
 | Role | Access |
 |---|---|
 | `admin` | Full access to all endpoints including settings, user management, and delete operations |
-| `member` | Can parse, refresh, search, and use MCP. Cannot delete libraries, cancel parses, import libraries, or access admin endpoints. An admin can limit adding and refreshing to admins (see [Who can do what](#who-can-do-what)) |
+| `member` | Can parse, refresh, search, and use MCP. Cannot import libraries or access admin endpoints. Deleting, cancelling parses, and the support bundle are admin-only by default, and an admin can limit adding and refreshing to admins (see [Who can do what](#who-can-do-what)) |
 
 A personal API key acts with the role of its owner:
 
@@ -66,7 +66,7 @@ A personal API key acts with the role of its owner:
 |---|---|---|
 | Parse and refresh libraries | Yes, if they can read an existing library and the action is set to **Members** or **Anyone** (see [Who can do what](#who-can-do-what)) | Yes |
 | Refresh Notion and Google Drive libraries | No | Yes |
-| Delete libraries, cancel parses, download the support bundle | No | Yes |
+| Delete libraries, cancel parses, download the support bundle | Only when the action is set to **Members** or **Anyone** | Yes |
 | Import libraries (`/api/import-libraries`) | No | Yes |
 | `/mcp` and `/api/v2` search and context | Yes | Yes |
 
@@ -84,10 +84,10 @@ Default credentials on a fresh install are `admin` / `admin`. Change them immedi
 |---|---|---|
 | Add libraries | Admins, Members, Anyone | Members |
 | Refresh libraries | Admins, Members, Anyone | Members |
-| Download the support bundle | Admins, Anyone | Admins |
-| Delete libraries and cancel parses | Admins, Anyone | Admins |
+| Download the support bundle | Admins, Members, Anyone | Admins |
+| Delete libraries and cancel parses | Admins, Members, Anyone | Admins |
 
-The **Admins** and **Members** choices for adding and refreshing require 2.1.0 or later. Earlier versions always let members add and refresh.
+The **Members** choice for the support bundle and deletion, and the **Admins** choice for adding and refreshing, require 2.1.0 or later. Earlier versions always let members add and refresh, and opened the support bundle and deletion to members only through **Anyone**.
 
 When adding is set to **Admins**, members and their API keys get `403` on every parse route (`/api/parse`, `/api/parse-website`, `/api/parse-llmstxt`, `/api/parse-openapi`, `/api/parse-openapi-upload`, `/api/parse-confluence`) and on `/api/generate-codedocs`. When refreshing is set to **Admins**, they get `403` on `/api/projects/{name}/refresh`. Members keep dashboard read access, `/mcp`, and `/api/v2` search and context.
 
