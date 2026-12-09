@@ -93,7 +93,7 @@ When adding is set to **Admins**, members and their API keys get `403` on every 
 
 Only admins refresh Notion and Google Drive libraries. To re-parse or replace an existing library, a member needs read access to it. Source code indexing and CodeDocs generation always need a session or a personal API key, so **Anyone** does not open them to signed-out callers. A parse with source code indexing and CodeDocs generation follow the add setting for members, and a refresh of a library with source code indexing follows the refresh setting.
 
-Choosing **Anyone** for deletion asks for confirmation, because signed-out callers can then delete libraries. Each change is recorded in the access audit log.
+A member, or a signed-out caller, can delete or cancel only libraries they can read under the [library access rules](/enterprise/security/library-access). Other libraries answer `404`. Choosing **Anyone** for deletion asks for confirmation, because signed-out callers can then delete libraries. Each change is recorded in the access audit log.
 
 <Note>
 Earlier versions allowed anonymous parse and refresh by default.
