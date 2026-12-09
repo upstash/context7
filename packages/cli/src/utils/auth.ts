@@ -359,7 +359,7 @@ const BLOCKED_HINT =
   "The connection was refused or reset, which usually means a firewall or proxy is blocking it.";
 const TIMEOUT_HINT = "The connection timed out. A proxy or firewall may be dropping the request.";
 const PROXY_HINT =
-  "The request went through the proxy in HTTPS_PROXY or HTTP_PROXY. Check the proxy URL and its credentials.";
+  "A proxy is set in HTTPS_PROXY or HTTP_PROXY. Check its URL and credentials, or add this host to NO_PROXY if it should connect directly.";
 const DEFAULT_HINT =
   "If you are behind a corporate proxy, set HTTPS_PROXY to its URL, and NO_PROXY for hosts that bypass it.";
 
