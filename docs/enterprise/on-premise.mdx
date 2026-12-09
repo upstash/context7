@@ -361,7 +361,7 @@ The GitLab token is sent only to `gitlab.com` and the host in **Server URL**.
 
 The server creates an `admin` account with the password `admin` at first boot. Change these credentials immediately after setup from **Personal settings > Password > Change password**.
 
-**Workspace Settings › Authorization** lists each action with the smallest audience that may take it: **Admins**, **Members** (signed-in users and their API keys), or **Anyone** (also signed-out callers with no session or API key). Admins can always do everything.
+**Workspace Settings › Authorization** lists each action with the smallest audience that may take it: **Admins**, **Members** (signed-in users and their API keys), or **Anyone** (members and also signed-out callers with no session or API key). Admins can always do everything.
 
 <Frame>
   <img src="/images/enterprise/settings/non-admin-permissions.png" alt="Who can do what, with Add libraries and Refresh libraries set to Members, and Download the support bundle and Delete libraries and cancel parses set to Admins" />
@@ -374,7 +374,7 @@ The server creates an `admin` account with the password `admin` at first boot. C
 | Download the support bundle | Admins | Who can download the support bundle |
 | Delete libraries and cancel parses | Admins | Who can delete libraries and cancel parses. Choosing **Anyone** asks for confirmation |
 
-Choosing **Admins** for adding or refreshing makes members read-only for that action (requires 2.1.0 or later). They then get `403` when they add, re-parse, or refresh a library from the dashboard or with an API key, and can still browse the dashboard and query libraries over MCP. To re-parse or replace an existing library, a member needs read access to it under the [library access rules](/enterprise/security/library-access). See [Who can do what](/enterprise/api/authentication#who-can-do-what) for the routes.
+Choosing **Admins** for adding or refreshing makes members read-only for that action (requires 2.1.0 or later). The dashboard then disables that action for them, and their API calls get `403`. They can still browse the dashboard and query libraries over MCP. To re-parse or replace an existing library, a member needs read access to it under the [library access rules](/enterprise/security/library-access). See [Who can do what](/enterprise/api/authentication#who-can-do-what) for the routes.
 
 Whether signed-out callers can search at all is set by the **MCP authentication** switch in **Workspace Settings › Authentication**. It is on for a new install and requires a session or personal API key for `/mcp`, `/api/v2`, and the library, log, and queue read endpoints. The mode chooses whether `/mcp` accepts personal API keys, OAuth access tokens, or both. See [Anonymous access](/enterprise/api/authentication#anonymous-access) and [OAuth Sign-In for MCP Clients](/enterprise/security/mcp-oauth).
 
