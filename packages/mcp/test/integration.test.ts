@@ -2743,8 +2743,8 @@ describe("code tools", () => {
       expect(grep.result.isError).toBeFalsy();
       expect(grep.result.content).toMatchObject([{ type: "text", text: STUB_CODE }]);
       expect(grep.query?.get("operation")).toBe("grep");
-      // The API answers "being indexed" after a short wait, so the agent is not held.
-      expect(grep.query?.get("wait")).toBe("5");
+      // The API answers "being indexed" before its own 40 s wait, so the agent is not held long.
+      expect(grep.query?.get("wait")).toBe("25");
       expect(grep.query?.get("pattern")).toBe("use(Router|Params)");
       expect(grep.query?.get("path")).toBe("packages/next");
       expect(grep.query?.getAll("glob")).toEqual([
