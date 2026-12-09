@@ -367,6 +367,8 @@ Who can do what by default:
 - **Signed-in members and their API keys** can parse and refresh libraries. To re-parse or replace an existing library, a member needs read access to it under the [library access rules](/enterprise/security/library-access).
 - **Anonymous callers** (no session and no API key) can do none of these.
 
+To make members read-only, turn off **Add and refresh libraries** in the **Member permissions** card under **Workspace Settings › Authorization**. Members then get `403` when they add, re-parse, or refresh a library from the dashboard or with an API key. They can still browse the dashboard and query libraries over MCP with OAuth or a personal API key. The switch is on by default, and admins are never limited by it.
+
 Delete, cancel parse, and support bundle downloads are for admins only. Use the switches in **Workspace Settings › Authorization** to open some actions to anonymous callers. The **MCP authentication** switch in **Workspace Settings › Authentication** requires authentication for MCP and API search.
 
 <Frame>
