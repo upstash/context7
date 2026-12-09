@@ -248,6 +248,11 @@ export async function submitDocsFeedback(
  * do not hold the agent the API's full 40 s, and it goes on with query-docs instead.
  */
 export const CODE_INDEX_WAIT_SECONDS = 25;
+/**
+ * The same wait for a client that declared the Tasks extension: it gets a task for an index that
+ * is not done and waits for it in the background, so the call returns the task without delay.
+ */
+export const CODE_TASK_WAIT_SECONDS = 5;
 
 /** A sentence of the server's 202 message that tells the agent to wait and call again. */
 const WAIT_ADVICE = /\b(call again|keep calling|meanwhile)\b/i;
@@ -261,9 +266,10 @@ export function indexingMessage(message: string | undefined): string {
 }
 
 /**
- * The answer while a library's source is being indexed. The code tools never make the agent
- * wait: an index can take minutes, or stall, and the user's session must go on. So the server's
- * own "keep calling" advice is dropped, and the agent answers from query-docs now.
+ * The answer while a library's source is still being indexed after CODE_INDEX_WAIT_SECONDS. The
+ * code tools make the agent wait no longer: an index can take minutes, or stall, and the user's
+ * session must go on. So the server's own "keep calling" advice is dropped, and the agent answers
+ * from query-docs now.
  */
 export function indexingAnswer(message: string | undefined, tool: string): string {
   const base = indexingMessage(message);
@@ -372,7 +378,10 @@ export async function fetchLibraryCode(
     if (request.head_limit !== undefined)
       url.searchParams.set("head_limit", String(request.head_limit));
     if (request.offset) url.searchParams.set("offset", String(request.offset));
-    url.searchParams.set("wait", String(CODE_INDEX_WAIT_SECONDS));
+    url.searchParams.set(
+      "wait",
+      String(options.task ? CODE_TASK_WAIT_SECONDS : CODE_INDEX_WAIT_SECONDS)
+    );
     if (options.task) url.searchParams.set("task", "1");
 
     const headers = generateHeaders(context);
