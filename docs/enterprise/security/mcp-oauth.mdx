@@ -48,9 +48,11 @@ If clients connect to an MCP gateway that relays to `/mcp`, they send the gatewa
 CONTEXT7_MCP_RESOURCE_ALIASES=https://mcp-gateway.yourcompany.com/servers/context7/mcp
 ```
 
-Separate several URLs with commas or spaces. Each must use `https` (`http` only for `localhost`) and have no query string, fragment or user info. A trailing slash is ignored. Aliases need `CONTEXT7_PUBLIC_URL`. Tokens stay bound to `<public URL>/mcp`, so the gateway forwards them to `/mcp` unchanged.
+Separate several URLs with commas or spaces. Each must name one host (no wildcards), use `https` (`http` only for `localhost`) and have no query string, fragment or user info. A trailing slash is ignored. Aliases need `CONTEXT7_PUBLIC_URL`. Tokens stay bound to `<public URL>/mcp`, so the gateway forwards them to `/mcp` unchanged.
 
 The gateway answers `401` with `WWW-Authenticate: Bearer resource_metadata="<gateway metadata URL>"` and serves that protected-resource metadata with its own URL as `resource` and `<public URL>` in `authorization_servers`. Browsers and clients still use the public URL for sign-in, registration and tokens, so they must reach it.
+
+List only gateways you run or trust. A gateway on the list receives users' access tokens and can call `/mcp` as those users. The consent page does not show the resource, so users cannot see which gateway they approve.
 
 **Workspace Settings › Authentication** lists the accepted aliases. An entry that is not valid is ignored and the others still work: the settings card and the server log name it by its position and host. A client that sends a URL not on the list gets `invalid_target`.
 
