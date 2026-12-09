@@ -42,7 +42,7 @@ Switching back to **Personal API keys** ends every authorization; users approve 
 
 ## Behind an MCP gateway
 
-If clients connect to an MCP gateway that relays to `/mcp`, they send the gateway's URL as the OAuth `resource`. List that URL in `CONTEXT7_MCP_RESOURCE_ALIASES` and restart the container:
+If clients connect to an MCP gateway that relays to `/mcp`, they send the gateway's URL as the OAuth `resource`. List that URL in `CONTEXT7_MCP_RESOURCE_ALIASES` and restart the container. This requires 2.1.0 or later:
 
 ```bash
 CONTEXT7_MCP_RESOURCE_ALIASES=https://mcp-gateway.yourcompany.com/servers/context7/mcp
