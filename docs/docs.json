@@ -187,6 +187,10 @@
                               "enterprise/api/parse/refresh-a-library",
                               "enterprise/api/parse/get-parse-status"
                             ]
+                          },
+                          {
+                            "group": "Usage",
+                            "pages": ["enterprise/api/usage/export-usage"]
                           }
                         ]
                       }
