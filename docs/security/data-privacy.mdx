@@ -45,7 +45,7 @@ Context7 sends MCP-formulated queries to LLMs, which rerank the documentation an
 
 **Benchmarking and Quality Improvement**
 
-Context7 stores MCP-formulated queries anonymously and uses them to measure and improve retrieval accuracy. Context7 does not store queries from Enterprise teamspaces for benchmarking.
+Context7 stores MCP-formulated queries anonymously and uses them to measure and improve retrieval accuracy. Context7 does not store queries from Enterprise teamspaces for benchmarking. A `GET /api/v2/context` caller can also leave a request out of it by sending the header `X-Context7-Benchmark: skip`; the request still returns its normal results.
 
 ### Enterprise Controls
 

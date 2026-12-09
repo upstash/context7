@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { mkdtemp, readFile, rm, writeFile } from "fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
+import { writable } from "./writable.js";
 import { patchTomlStdioApiKey } from "../setup/toml-editor.js";
 
 const PACKAGE = "@upstash/context7-mcp";
@@ -299,7 +300,7 @@ describe("patchTomlStdioApiKey compatibility matrix", () => {
   test.each(rotations)("rotates API key: $name", async ({ source, oldToken }) => {
     await writeFile(configPath, source, "utf-8");
 
-    expect(await patchTomlStdioApiKey(configPath, "context7", "NEW")).toBe(true);
+    expect(await patchTomlStdioApiKey(writable(configPath), "context7", "NEW")).toBe(true);
     expect(await readFile(configPath, "utf-8")).toBe(source.replace(oldToken, '"NEW"'));
   });
 
@@ -307,7 +308,7 @@ describe("patchTomlStdioApiKey compatibility matrix", () => {
     const source = `[mcp_servers.context7]\ncommand = "npx"\nargs = ${args}\ncwd = "/keep"\n`;
     await writeFile(configPath, source, "utf-8");
 
-    expect(await patchTomlStdioApiKey(configPath, "context7", apiKey)).toBe(true);
+    expect(await patchTomlStdioApiKey(writable(configPath), "context7", apiKey)).toBe(true);
     expect(await readFile(configPath, "utf-8")).toBe(
       `[mcp_servers.context7]\ncommand = "npx"\nargs = ${expectedArgs}\ncwd = "/keep"\n`
     );
@@ -320,7 +321,7 @@ describe("patchTomlStdioApiKey compatibility matrix", () => {
       const source = `model = "gpt-5"${lineEnding}[mcp_servers.context7]${lineEnding}args = ["${PACKAGE}", "--api-key", "OLD"]${lineEnding}${suffix}`;
       await writeFile(configPath, source, "utf-8");
 
-      expect(await patchTomlStdioApiKey(configPath, "context7", "NEW")).toBe(true);
+      expect(await patchTomlStdioApiKey(writable(configPath), "context7", "NEW")).toBe(true);
       expect(await readFile(configPath, "utf-8")).toBe(source.replace('"OLD"', '"NEW"'));
     }
   );
@@ -330,7 +331,7 @@ describe("patchTomlStdioApiKey compatibility matrix", () => {
     async ({ source }) => {
       if (source !== undefined) await writeFile(configPath, source, "utf-8");
 
-      expect(await patchTomlStdioApiKey(configPath, "context7", "NEW")).toBe(false);
+      expect(await patchTomlStdioApiKey(writable(configPath), "context7", "NEW")).toBe(false);
       if (source !== undefined) expect(await readFile(configPath, "utf-8")).toBe(source);
     }
   );
@@ -340,7 +341,7 @@ describe("patchTomlStdioApiKey compatibility matrix", () => {
     async ({ source }) => {
       await writeFile(configPath, source, "utf-8");
 
-      await expect(patchTomlStdioApiKey(configPath, "context7", "NEW")).rejects.toThrow();
+      await expect(patchTomlStdioApiKey(writable(configPath), "context7", "NEW")).rejects.toThrow();
       expect(await readFile(configPath, "utf-8")).toBe(source);
     }
   );
@@ -352,7 +353,7 @@ describe("patchTomlStdioApiKey compatibility matrix", () => {
         : `[mcp_servers.context7]\ncommand = "npx"\nargs = ${value}\n`;
     await writeFile(configPath, source, "utf-8");
 
-    await expect(patchTomlStdioApiKey(configPath, "context7", "NEW")).rejects.toThrow();
+    await expect(patchTomlStdioApiKey(writable(configPath), "context7", "NEW")).rejects.toThrow();
     expect(await readFile(configPath, "utf-8")).toBe(source);
   });
 });

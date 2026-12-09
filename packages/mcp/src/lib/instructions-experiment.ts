@@ -8,12 +8,16 @@ import {
 } from "./encryption.js";
 import { credentialOwner } from "./credential-owner.js";
 import { findJsonRpcMessage } from "./json-rpc.js";
+import { CODE_TOOLS_INSTRUCTIONS } from "./code-tools.js";
 import {
+  CLAUDE_CODE_INSTRUCTIONS_LIMIT,
+  CODEX_FIRST_LINE_LIMIT,
   SERVER_INSTRUCTIONS,
-  TREATMENT_INSTRUCTIONS,
-  WHEN_TO_CALL_TOOL_SUMMARIES,
+  serverInstructions,
+  TOOL_SUMMARIES,
   type ToolSummaries,
 } from "./server-instructions.js";
+import { queryDocsDescription, resolveLibraryIdDescription } from "./tool-descriptions.js";
 import { recordInstructionRequest } from "./telemetry-runtime.js";
 import type { InstructionsArm, InstructionsVariant } from "./types.js";
 import { envelopeClientInfo } from "./utils.js";
@@ -29,14 +33,6 @@ import { envelopeClientInfo } from "./utils.js";
  * requests in the same arm.
  */
 
-/** The production tool summaries. */
-export const PRODUCTION_TOOL_SUMMARIES: ToolSummaries = {
-  resolveLibraryId:
-    "Resolves a package/product name to a Context7-compatible library ID and returns matching libraries.",
-  queryDocs:
-    "Retrieves and queries up-to-date documentation and code examples from Context7 for any programming library or framework.",
-};
-
 /**
  * The test's settings. context7app keeps them in Redis (set on /admin/prompt-experiments) and
  * the hosted server reads them once at startup, so a change needs only a pod restart.
@@ -44,10 +40,19 @@ export const PRODUCTION_TOOL_SUMMARIES: ToolSummaries = {
  *   each caller's arm is sealed for the app to count (0 and 100 are allowed).
  * - Without one: everyone gets the same text, uncounted: control at 100, treatment at 0.
  * Callers without an arm (no experiment, or no identity) get control unless the share is 0.
+ * - `treatment`: the treatment arm's text, so a new prompt needs no release. A part that is
+ *   missing keeps the production text. Control always gets the text in this package.
  */
 export interface InstructionsExperimentConfig {
   experimentId: string | null;
   controlPercent: number;
+  treatment?: TreatmentText;
+}
+
+/** Text for the treatment arm from the config. Each part replaces the production one. */
+export interface TreatmentText {
+  instructions?: string;
+  toolSummaries?: ToolSummaries;
 }
 
 const EXPERIMENT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -57,18 +62,80 @@ export function parseInstructionsExperimentConfig(
   value: unknown
 ): InstructionsExperimentConfig | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const { experimentId, controlPercent } = value as Record<string, unknown>;
+  const { experimentId, controlPercent, treatment } = value as Record<string, unknown>;
   if (!Number.isInteger(controlPercent)) return undefined;
   const percent = controlPercent as number;
   if (percent < 0 || percent > 100) return undefined;
+  let config: InstructionsExperimentConfig;
   if (experimentId === null) {
-    return percent === 0 || percent === 100
-      ? { experimentId: null, controlPercent: percent }
-      : undefined;
+    if (percent !== 0 && percent !== 100) return undefined;
+    config = { experimentId: null, controlPercent: percent };
+  } else if (typeof experimentId === "string" && EXPERIMENT_ID_PATTERN.test(experimentId)) {
+    config = { experimentId, controlPercent: percent };
+  } else {
+    return undefined;
   }
-  return typeof experimentId === "string" && EXPERIMENT_ID_PATTERN.test(experimentId)
-    ? { experimentId, controlPercent: percent }
-    : undefined;
+  if (treatment === undefined || treatment === null) return config;
+  const text = parseTreatmentText(treatment);
+  if (typeof text === "string") {
+    console.error(`Instructions A/B test: the treatment text in the config is not used: ${text}`);
+    return undefined;
+  }
+  return text ? { ...config, treatment: text } : config;
+}
+
+const nonEmpty = (value: unknown): value is string =>
+  typeof value === "string" && value.trim().length > 0;
+
+/**
+ * The treatment text, undefined when it has no parts, or why it cannot be served. The checks
+ * keep the limits the code text is tested against: Codex shows only the first line of the
+ * instructions (250 characters), and Claude Code cuts instructions and each tool description
+ * after 2048 characters.
+ */
+export function parseTreatmentText(value: unknown): TreatmentText | undefined | string {
+  if (typeof value !== "object" || value === null) return "it is not an object";
+  const { instructions, toolSummaries } = value as Record<string, unknown>;
+  const text: TreatmentText = {};
+  if (instructions !== undefined && instructions !== null) {
+    if (!nonEmpty(instructions)) return "the instructions are empty";
+    const firstLine = instructions.split("\n")[0]!;
+    // Codex shows only this line, so a blank one would show nothing.
+    if (!nonEmpty(firstLine)) return "the first line is empty";
+    if (firstLine.length > CODEX_FIRST_LINE_LIMIT) {
+      return `the first line has ${firstLine.length} characters; Codex shows ${CODEX_FIRST_LINE_LIMIT}`;
+    }
+    const withFeedback = serverInstructions({ base: instructions, feedbackRequest: true });
+    if (withFeedback.length > CLAUDE_CODE_INSTRUCTIONS_LIMIT) {
+      return `the instructions with the feedback request have ${withFeedback.length} characters; Claude Code keeps ${CLAUDE_CODE_INSTRUCTIONS_LIMIT}`;
+    }
+    // Claude Code cuts the code tools section after its first sentence, which says when to call.
+    const trigger = CODE_TOOLS_INSTRUCTIONS.slice(0, CODE_TOOLS_INSTRUCTIONS.indexOf(". ") + 1);
+    const everySection = serverInstructions({
+      base: instructions,
+      codeTools: true,
+      feedbackRequest: true,
+    });
+    if (!everySection.slice(0, CLAUDE_CODE_INSTRUCTIONS_LIMIT).includes(trigger)) {
+      return "the instructions push the code tools sentence past Claude Code's limit";
+    }
+    text.instructions = instructions;
+  }
+  if (toolSummaries !== undefined && toolSummaries !== null) {
+    const { resolveLibraryId, queryDocs } = (
+      typeof toolSummaries === "object" ? toolSummaries : {}
+    ) as Record<string, unknown>;
+    if (!nonEmpty(resolveLibraryId) || !nonEmpty(queryDocs)) {
+      return "the tool summaries need both resolveLibraryId and queryDocs";
+    }
+    const resolve = resolveLibraryIdDescription(resolveLibraryId, true).length;
+    const query = queryDocsDescription(queryDocs).length;
+    if (Math.max(resolve, query) > CLAUDE_CODE_INSTRUCTIONS_LIMIT) {
+      return `a tool description has ${Math.max(resolve, query)} characters; Claude Code keeps ${CLAUDE_CODE_INSTRUCTIONS_LIMIT}`;
+    }
+    text.toolSummaries = { resolveLibraryId, queryDocs };
+  }
+  return text.instructions || text.toolSummaries ? text : undefined;
 }
 
 /** Everyone gets the production instructions: what a pod serves when it cannot read the config. */
@@ -80,7 +147,11 @@ export const PRODUCTION_ONLY: InstructionsExperimentConfig = {
 const CONFIG_ATTEMPTS = 3;
 const CONFIG_TIMEOUT_MS = 5_000;
 
-/** Reads the config from context7app, with retries; undefined when it cannot. */
+/**
+ * Reads the config from context7app, with retries; undefined when it cannot. The treatment
+ * text in it becomes the server instructions, so the read trusts only the API host over TLS,
+ * like the docs this server serves, and refuses redirects.
+ */
 export async function fetchInstructionsExperimentConfig(
   options: { attempts?: number; retryDelayMs?: number } = {}
 ): Promise<InstructionsExperimentConfig | undefined> {
@@ -89,6 +160,7 @@ export async function fetchInstructionsExperimentConfig(
     try {
       const response = await fetch(`${CONTEXT7_API_BASE_URL}/v2/mcp/instructions-experiment`, {
         headers: { "X-Context7-Source": "mcp-server" },
+        redirect: "error",
         signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS),
       });
       // 404: no experiment is configured, which is an answer, not an error to retry.
@@ -138,6 +210,10 @@ export async function loadInstructionsExperiment(
     console.error(
       "Instructions A/B test: no valid config from context7app; serving the production instructions"
     );
+  }
+  if (config?.treatment) {
+    const parts = Object.keys(config.treatment).join(" and ");
+    console.error(`Instructions A/B test: the treatment arm gets the ${parts} from the config`);
   }
   // Without a config this pod cannot tell which callers other pods put in treatment, so its
   // lists stay private: a shared cache must not hand them the control lists for an hour.
@@ -288,23 +364,15 @@ const INSTRUCTION_METHODS = ["initialize", "server/discover"];
 const PRODUCTION_SESSION = {
   instructions: SERVER_INSTRUCTIONS,
   toolMeta: ALWAYS_LOAD_META,
-  toolSummaries: PRODUCTION_TOOL_SUMMARIES,
+  toolSummaries: TOOL_SUMMARIES,
 };
 
-/**
- * What each arm gets. Treatment: tool summaries that also say when to call (CTX7-4300), and a
- * first line that says when to call (CTX7-4333).
- */
-const ARM_SESSIONS: Record<InstructionsVariant, typeof PRODUCTION_SESSION> = {
-  control: PRODUCTION_SESSION,
-  treatment: {
-    ...PRODUCTION_SESSION,
-    instructions: TREATMENT_INSTRUCTIONS,
-    toolSummaries: WHEN_TO_CALL_TOOL_SUMMARIES,
-  },
-};
-
-const armSession = (variant: InstructionsVariant) => ARM_SESSIONS[variant];
+/** The treatment session: the production one with the parts the config's text replaces. */
+const treatmentSession = (text: TreatmentText | undefined): typeof PRODUCTION_SESSION => ({
+  ...PRODUCTION_SESSION,
+  ...(text?.instructions && { instructions: text.instructions }),
+  ...(text?.toolSummaries && { toolSummaries: text.toolSummaries }),
+});
 
 /**
  * The test for one process. Undefined config: no test, everyone gets the production session.
@@ -326,6 +394,11 @@ export function createInstructionsExperiment(
   // test cannot place. Without an experiment ID nobody gets an arm, and a share of 0 is how the
   // app gives everyone the treatment arm.
   const defaultVariant: InstructionsVariant = controlPercent === 0 ? "treatment" : "control";
+  const sessions: Record<InstructionsVariant, typeof PRODUCTION_SESSION> = {
+    control: PRODUCTION_SESSION,
+    treatment: treatmentSession(config?.treatment),
+  };
+  const armSession = (variant: InstructionsVariant) => sessions[variant];
   const hmac = options.hmac ?? assertionKeyHmac;
   const reportBatch = options.reportBatch ?? reportExposureBatch;
   const sendDefinition = options.reportDefinition ?? reportDefinition;
@@ -428,10 +501,12 @@ export function createInstructionsExperiment(
       };
     },
     sessionConfig(arm) {
-      // Lists differ by arm only while callers get arms.
+      // Lists differ by arm while callers get arms, and change on a pod restart, not only on a
+      // deploy, while they carry the config's text.
       return {
         ...armSession(arm?.variant ?? defaultVariant),
-        privateLists: experimentId !== null || options.privateLists === true,
+        privateLists:
+          experimentId !== null || config?.treatment !== undefined || options.privateLists === true,
       };
     },
     observeRequest({ arm, fallbackClient }, body) {

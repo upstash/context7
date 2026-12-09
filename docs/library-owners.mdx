@@ -1,22 +1,67 @@
 ---
 title: Library Owners
-description: Claim your library and control how Context7 parses it with context7.json
+description: Manage the libraries you own, their Docs7 and Ask sites, and how Context7 parses them
 ---
 
-If you maintain a library or framework, Context7 lets you control how its documentation is parsed and presented — so developers always receive current, trustworthy docs inside their coding environment.
+If you maintain a library or framework, Context7 lets you control how its documentation is parsed and presented, so developers get current docs inside their coding environment.
 
-To simply add a public library, see [Adding Libraries](/adding-libraries). This page covers ownership and advanced configuration.
+To add a public library, see [Adding Libraries](/adding-libraries). This page covers the Library Owners page, ownership, and configuration with `context7.json`.
+
+## The Library Owners page
+
+[Library Owners](https://context7.com/owners) lists the libraries that the selected teamspace owns. You need to be signed in. Search the list, filter it by hosted or private libraries, and sort it by open gaps or by requests in the last 30 days.
+
+Select a library to open its page. It has these tabs:
+
+| Tab | What it shows |
+| --- | --- |
+| **Overview** | Requests in the last 30 days, the benchmark score, open gaps, agent pull requests, and the status of the verified badge, Docs7 site, and chat widget. |
+| **Metrics** | Page views, API and MCP requests over time, the topics users ask for, and where requests come from. |
+| **Gaps** | What the benchmark found missing from your docs, and a **Fix** action for each gap. See [Context7 Agent](/docs7/agent). |
+| **Ask** | The Ask site of the library. See [Ask](#ask). |
+| **Docs7** | The library's [Docs7](/docs7/overview) site: its builds, traffic, build settings, and custom domain. |
+| **Settings** | Ownership, source and sync, what agents read, versions, the chat widget, and visibility. |
+
+All members of the teamspace can view a library. Owners and admins of the teamspace can change it. See [Teamspace Management](/howto/teamspace).
 
 ## Claiming Your Library
 
-If you're the library owner, you can claim your library on Context7 to unlock a web-based admin panel for managing configuration. This allows you to:
+Claim your library to manage it in Library Owners. On the Library Owners page, select **Claim library**:
+
+- If you have not connected GitHub, Context7 asks you to connect it first.
+- The **From your GitHub account, you may own** list shows public repositories you can push to through the Context7 GitHub App. Select **Claim** for a repository that is on Context7, or **Add and claim** for one that is not on Context7 yet.
+
+You can also claim a library with a `context7.json` file or from your website. A private repository needs no claim: the teamspace that adds it owns it. See [Claim Your Library](/howto/claiming-libraries).
+
+After the claim, the library page shows **Get set up**: choose what to index, index the docs, and run the first benchmark.
+
+## Ask
+
+Ask gives your docs site a search endpoint for the AI agents that read it. On the library's **Ask** tab, enter the address of your docs site and select **Add site**. Then add the verification tag to the head of your pages and the short note that agents read, or paste the setup prompt into your coding agent. Context7 checks the page for both.
+
+A site added on the Ask tab of a public library answers from that library. The tab then shows which agents ask your site, the questions that found nothing, and the questions agents repeat most.
+
+## Sites without a library
+
+Library Owners shows each Docs7 site and each Ask site on its library. The [Docs7 page](https://context7.com/docs7) still manages every Docs7 site of the teamspace. The old `/ask` page opens Library Owners.
+
+Sites that are not on a library are listed on [Sites without a library](https://context7.com/owners/unlinked). They keep working; they only do not show on a library. Each row says why the site has no library and how to fix it:
+
+- **Claim** or **Add and claim** the site's library.
+- **Connect GitHub** for a site that has no repository.
+- **Move** the site to your other teamspace, when that teamspace claimed the library.
+- Finish the Ask setup, then select **Check again**.
+- Write to [context7@upstash.com](mailto:context7@upstash.com) when another teamspace claimed the library.
+
+## Configuration in the Admin Panel
+
+A claimed library can also be configured on its admin page, `https://context7.com/{owner}/{repo}/admin`. There you can:
 
 - Edit settings through a user interface instead of committing file changes
-- Invite team members to collaborate on configuration
 - Add and manage multiple versions of your library documentation
 - Get higher rate limits for refresh operations
 
-**[Learn more about claiming libraries →](/howto/claiming-libraries)**
+**[Learn more about claiming libraries](/howto/claiming-libraries)**
 
 ## Who Can Manage Configuration?
 
