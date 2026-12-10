@@ -20,6 +20,7 @@ Select a library to open its page. It has these tabs:
 | **Gaps** | What the benchmark found missing from your docs, and a **Fix** action for each gap. See [Context7 Agent](/docs7/agent). |
 | **Ask** | The Ask site of the library. See [Ask](#ask). |
 | **Docs7** | The library's [Docs7](/docs7/overview) site: its builds, traffic, build settings, and custom domain. |
+| **MCP feedback** | How agents rate these docs through the MCP server, the problems they report, and how agents use the library: which other libraries the same clients ask about, what they name next to it, and which parts of the docs they look up. See [MCP feedback](#mcp-feedback). |
 | **Settings** | Ownership, source and sync, what agents read, versions, the chat widget, and visibility. |
 
 All members of the teamspace can view a library. Owners and admins of the teamspace can change it. See [Teamspace Management](/howto/teamspace).
@@ -40,6 +41,18 @@ After the claim, the library page shows **Get set up**: choose what to index, in
 Ask gives your docs site a search endpoint for the AI agents that read it. On the library's **Ask** tab, enter the address of your docs site and select **Add site**. Then add the verification tag to the head of your pages and the short note that agents read, or paste the setup prompt into your coding agent. Context7 checks the page for both.
 
 A site added on the Ask tab of a public library answers from that library. The tab then shows which agents ask your site, the questions that found nothing, and the questions agents repeat most.
+
+## MCP feedback
+
+The **MCP feedback** tab of a claimed library shows how agents use it. Agents send scores and comments through the MCP server's documentation feedback tool; the tab shows how many they sent, the average score, which problems they report, and the doc gaps their comments name, in Context7's words. It never shows a query, a date, who asked, or the comments themselves.
+
+Under the agent feedback, three cards show what the library's clients do in the same week:
+
+- **Used together with** — which other libraries the same clients asked about, most shared first, and the ones most specific to this library.
+- **Named in the same request** — the products and platforms agents mention next to this library, sized by share.
+- **What agents look up** — the parts of the library agents come to the docs for.
+
+These cards come from request logs, not feedback, so they also show for a library that has no feedback yet. They need at least 20 clients in a week and refresh weekly; until a library has them, one card says when they appear. Their shares are of a sample of recent clients.
 
 ## Sites without a library
 
