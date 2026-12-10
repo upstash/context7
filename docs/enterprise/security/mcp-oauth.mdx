@@ -42,19 +42,36 @@ Switching back to **Personal API keys** ends every authorization; users approve 
 
 ## Behind an MCP gateway
 
-If clients connect to an MCP gateway that relays to `/mcp`, they send the gateway's URL as the OAuth `resource`. List that URL in `CONTEXT7_MCP_RESOURCE_ALIASES` and restart the container. This requires 2.1.0 or later:
+If clients connect to an MCP gateway that relays to `/mcp`, they send the gateway URL as the OAuth `resource`. Add that URL to the accepted list, or sign-in fails with `invalid_target`. Requires 2.1.0 or later.
+
+Set `CONTEXT7_MCP_RESOURCE_ALIASES` to the gateway URL and restart the container. `CONTEXT7_PUBLIC_URL` must also be set.
 
 ```bash
 CONTEXT7_MCP_RESOURCE_ALIASES=https://mcp-gateway.yourcompany.com/servers/context7/mcp
 ```
 
-Separate several URLs with commas or spaces. Each must name one host (no wildcards), use `https` (`http` only for `localhost`) and have no query string, fragment or user info. A trailing slash is ignored. Aliases need `CONTEXT7_PUBLIC_URL`. Tokens stay bound to `<public URL>/mcp`, so the gateway forwards them to `/mcp` unchanged.
+Configure the gateway as follows:
 
-The gateway answers `401` with `WWW-Authenticate: Bearer resource_metadata="<gateway metadata URL>"` and serves that protected-resource metadata with its own URL as `resource` and `<public URL>` in `authorization_servers`. Browsers and clients still use the public URL for sign-in, registration and tokens, so they must reach it.
+- Answer `401` with `WWW-Authenticate: Bearer resource_metadata="<gateway metadata URL>"`.
+- At that URL, serve protected resource metadata with the gateway URL as `resource` and `<public URL>` in `authorization_servers`.
+- Forward the access token to `/mcp` unchanged. Tokens stay bound to `<public URL>/mcp`.
 
-List only gateways you run or trust. A gateway on the list receives users' access tokens and can call `/mcp` as those users. The consent page does not show the resource, so users cannot see which gateway they approve.
+Browsers and clients still use the public URL for sign-in, registration, and tokens, so they must be able to reach it.
 
-**Workspace Settings › Authentication** lists the accepted aliases. An entry that is not valid is ignored and the others still work: the settings card and the server log name it by its position and host. A client that sends a URL not on the list gets `invalid_target`.
+**Workspace Settings › Authentication** lists the accepted aliases.
+
+<Warning>
+List only gateways that you run or trust. A gateway on the list receives the access tokens of users and can call `/mcp` as those users. The consent page does not show the resource, so users cannot see which gateway they approve.
+</Warning>
+
+Rules for the list:
+
+- Separate several URLs with commas or spaces.
+- Each URL must name one host. Wildcards do not work.
+- Each URL must use `https`. `http` is allowed only for `localhost`.
+- A URL must not have a query string, fragment, or user info. A trailing slash is ignored.
+
+Context7 ignores an entry that is not valid and keeps the others. The settings card and the server log name the entry by its position and host. The log line starts with `[oauth] Ignoring part of CONTEXT7_MCP_RESOURCE_ALIASES`.
 
 ## Client registration
 
