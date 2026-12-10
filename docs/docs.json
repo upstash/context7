@@ -11,6 +11,10 @@
   },
   "redirects": [
     {
+      "source": "/docs7/cli",
+      "destination": "/docs7/quickstart"
+    },
+    {
       "source": "/howto/research-preview",
       "destination": "/howto/experimental-tools"
     },
@@ -28,15 +32,15 @@
     },
     {
       "source": "/ask/overview",
-      "destination": "/overview"
+      "destination": "/library-owners"
     },
     {
       "source": "/ask/quickstart",
-      "destination": "/overview"
+      "destination": "/library-owners"
     },
     {
       "source": "/ask/dashboard",
-      "destination": "/overview"
+      "destination": "/library-owners"
     }
   ],
   "colors": {
@@ -150,7 +154,8 @@
                           "enterprise/deployment/helm",
                           "enterprise/deployment/ecs",
                           "enterprise/deployment/scaling",
-                          "enterprise/deployment/vector-stores"
+                          "enterprise/deployment/vector-stores",
+                          "enterprise/deployment/metrics"
                         ]
                       },
                       {
@@ -187,6 +192,10 @@
                               "enterprise/api/parse/refresh-a-library",
                               "enterprise/api/parse/get-parse-status"
                             ]
+                          },
+                          {
+                            "group": "Usage",
+                            "pages": ["enterprise/api/usage/export-usage"]
                           }
                         ]
                       }
@@ -330,7 +339,6 @@
                 "expanded": false,
                 "pages": ["docs7/seo", "docs7/agent-readiness"]
               },
-              "docs7/cli",
               {
                 "group": "Components",
                 "expanded": false,

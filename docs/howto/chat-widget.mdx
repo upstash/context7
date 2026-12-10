@@ -27,13 +27,7 @@ The widget is a lightweight JavaScript snippet that renders a floating chat butt
   </Step>
 
   <Step title="Enable the Widget">
-    Navigate to your library's admin page:
-
-    ```
-    https://context7.com/{owner}/{repo}/admin
-    ```
-
-    Open the **Chat** tab and toggle **Enabled** on.
+    Open the library in [Library Owners](/library-owners), select **Settings**, and turn on **Enable** in the **Chat widget** section.
   </Step>
 
   <Step title="Add Allowed Domains">
@@ -49,12 +43,8 @@ The widget is a lightweight JavaScript snippet that renders a floating chat butt
     </Warning>
   </Step>
 
-  <Step title="Save Settings">
-    Click **Save changes** to persist your widget configuration.
-  </Step>
-
   <Step title="Add the Script Tag">
-    Copy the embed code from the admin panel and add it to your site's HTML:
+    Copy the embed code from the **Chat widget** section and add it to your site's HTML:
 
     ```html
     <script
@@ -219,10 +209,4 @@ You can configure up to **20 allowed domains** per library. The widget validates
 
 ### Adding and Removing Domains
 
-Manage domains from the **Chat** tab on your library's admin page:
-
-1. Click **Add domain** to add a new entry
-2. Enter the domain (e.g., `docs.example.com` or `*.example.com`)
-3. Click **Save changes** to apply changes
-
-To remove a domain, click the X icon next to it and save.
+Manage domains in **Allowed domains**, in the **Chat widget** section of the library's **Settings** in [Library Owners](/library-owners). Type a domain (e.g., `docs.example.com` or `*.example.com`) to add it, and select the X next to a domain to remove it. Changes are saved at once.

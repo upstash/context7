@@ -58,16 +58,17 @@ Go to **Personal settings > API keys** and click the delete icon next to the key
 | Role | Access |
 |---|---|
 | `admin` | Full access to all endpoints including settings, user management, and delete operations |
-| `member` | Can parse, refresh, search, and use MCP. Cannot delete libraries, cancel parses, import libraries, or access admin endpoints |
+| `member` | Can parse, refresh, search, and use MCP. Cannot import libraries or access admin endpoints. Deleting, cancelling parses, and the support bundle are admin-only by default, and an admin can limit adding and refreshing to admins (see [Who can do what](#who-can-do-what)) |
 
 A personal API key acts with the role of its owner:
 
 | Operation | Member key | Admin key |
 |---|---|---|
-| Parse and refresh libraries | Yes, if they can read an existing library | Yes |
-| Refresh Notion and Google Drive libraries | No | Yes |
-| Delete libraries, cancel parses, download the support bundle | No | Yes |
+| Parse and refresh libraries | Yes, if they can read an existing library and the action is set to **Members** or **Anyone** (see [Who can do what](#who-can-do-what)) | Yes |
+| Refresh Notion, Google Drive, and Azure DevOps libraries | No | Yes |
+| Delete libraries, cancel parses, download the support bundle | Only when the action is set to **Members** or **Anyone** | Yes |
 | Import libraries (`/api/import-libraries`) | No | Yes |
+| Export usage (`/api/usage/export`) | No | Yes |
 | `/mcp` and `/api/v2` search and context | Yes | Yes |
 
 In **OAuth only** mode with MCP authentication on, `/mcp` refuses personal API keys. `/api/v2` accepts them in every mode.
@@ -76,26 +77,52 @@ Settings, user management, and other admin routes need an admin signed in to the
 
 Default credentials on a fresh install are `admin` / `admin`. Change them immediately from **Personal settings > Password > Change password**.
 
-## Non-admin permissions
+## Who can do what
 
-Certain operations can be opened to anonymous callers (no session and no API key). Configure them in the **Non-admin permissions** card under **Workspace Settings › Authorization**:
+In **Workspace Settings › Authorization**, choose who can take each action. Admins can always do everything. Each action has three choices:
 
-| Permission | Default |
+- **Admins**: only admins.
+- **Members**: admins, and also signed-in users and their API keys.
+- **Anyone**: members, and also signed-out callers with no session or API key.
+
+| Action | Default |
 |---|---|
-| Parse repositories | Off |
-| Refresh repositories | Off |
-| Delete repositories | Off |
-| Download support bundle | Off |
+| Add libraries | Members |
+| Refresh libraries | Members |
+| Download the support bundle | Admins |
+| Delete libraries and cancel parses | Admins |
 
-These switches do not limit signed-in users. Members and their API keys can always parse and refresh, except Notion and Google Drive libraries, which only admins refresh. To re-parse or replace an existing library, a member needs read access to it.
+The support bundle includes the name of every library and the server logs, also for libraries that members cannot read. Choose **Members** or **Anyone** for it only if that is acceptable.
 
-The parse and refresh switches do not cover source code indexing or CodeDocs generation. A parse or refresh with source code indexing, and CodeDocs generation, always need a session or a personal API key.
+To make members read-only, choose **Admins** for adding and refreshing. Members can still browse the dashboard and use `/mcp` and `/api/v2` search and context.
 
-The delete switch also covers cancelling a parse. When it is on, members can delete and cancel too. The support bundle switch works the same way for downloads.
+When an action is set to **Admins**, the dashboard disables it for members. Members and their API keys get `403` on its routes:
+
+| Action set to **Admins** | Routes | Error |
+|---|---|---|
+| Add libraries | `/api/parse`, `/api/parse-website`, `/api/parse-llmstxt`, `/api/parse-openapi`, `/api/parse-openapi-upload`, `/api/parse-confluence`, `/api/generate-codedocs` | `Only admins can add libraries` |
+| Refresh libraries | `/api/projects/{name}/refresh` | `Only admins can refresh libraries` |
+| Download the support bundle | `/api/support-bundle` | `Only admins can download the support bundle` |
+| Delete libraries and cancel parses | `DELETE /api/projects/{name}`, `/api/projects/{name}/cancel` | `Only admins can delete libraries and cancel parses` |
+
+A signed-out caller gets `403` with `This action requires admin login` for each action that is not set to **Anyone**.
+
+These rules apply with every choice:
+
+- Only admins refresh Notion, Google Drive, and Azure DevOps libraries. A caller that the refresh setting allows, but who is not an admin, gets `403` with `Admin login required`.
+- To re-parse or replace an existing library, a member needs read access to it. Otherwise the parse gets `403` with `You do not have access to this library`.
+- A member or a signed-out caller can delete or cancel only libraries they can read under the [library access rules](/enterprise/security/library-access). Other libraries answer `404`.
+- Source code indexing and CodeDocs generation always need a session or a personal API key, so **Anyone** does not open them to signed-out callers. For members, a parse with source code indexing and CodeDocs generation follow the add setting. A refresh of a library with source code indexing follows the refresh setting.
+
+Choosing **Anyone** for deletion asks for confirmation, because signed-out callers can then delete libraries. **Workspace Settings › Audit log** records each change to these settings as **Permissions**.
 
 <Note>
-Earlier versions allowed anonymous parse and refresh by default.
+The **Admins** choice for adding and refreshing, and the **Members** choice for the support bundle and deletion, require 2.1.0 or later. Before 2.1.0, **Workspace Settings › Authorization** shows the **Non-admin permissions** card instead. There, a switch that is on equals **Anyone**. A switch that is off equals **Members** for parse and refresh, and **Admins** for the support bundle and deletion.
+
+Some older versions allowed anonymous parse and refresh by default. See [Access Control](/enterprise/on-premise#access-control) for the effect of an upgrade.
 </Note>
+
+## Anonymous access
 
 MCP authentication is configured separately in **Workspace Settings › Authentication**. When enabled, these endpoints require a dashboard session or a personal API key:
 

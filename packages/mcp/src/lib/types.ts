@@ -111,6 +111,8 @@ export interface ClientContext {
   mcpAuthMode?: "observe" | "required";
   transport?: "stdio" | "http";
   sessionId?: string;
+  /** The client's own conversation ID from the tool call's `_meta`; sent for analytics only. */
+  conversationId?: string;
   /**
    * The experimental tools this server lists; a non-empty list is sent as
    * `X-Context7-Experimental: 1` so the app counts experimental use. With the code tools on,
