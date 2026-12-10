@@ -16,6 +16,7 @@ import {
   formatSearchResults,
   extractClientInfoFromUserAgent,
   envelopeClientInfo,
+  clientConversationId,
 } from "./lib/utils.js";
 import express from "express";
 import { Command, InvalidArgumentError, Option } from "commander";
@@ -198,10 +199,11 @@ let stdioExperimentalTools: readonly ExperimentalTool[] = [];
 function getClientContext(toolCtx: ServerContext): ClientContext {
   const ctx = requestContext.getStore();
   const requestClientInfo = envelopeClientInfo(toolCtx.mcpReq.envelope);
+  const conversationId = clientConversationId(toolCtx.mcpReq._meta);
 
   // Use protocol client info when available; fall back to the HTTP User-Agent.
   if (ctx) {
-    return { ...ctx, clientInfo: requestClientInfo ?? ctx.clientInfo };
+    return { ...ctx, clientInfo: requestClientInfo ?? ctx.clientInfo, conversationId };
   }
 
   // stdio mode: envelope (modern clients) or globals (legacy initialize)
@@ -210,6 +212,7 @@ function getClientContext(toolCtx: ServerContext): ClientContext {
     clientInfo: requestClientInfo ?? stdioClientInfo,
     transport: "stdio",
     sessionId: stdioSessionId,
+    conversationId,
     experimentalTools: stdioExperimentalTools,
   };
 }

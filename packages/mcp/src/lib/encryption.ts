@@ -129,6 +129,9 @@ export function generateHeaders(context: ClientContext): Record<string, string> 
   if (context.sessionId) {
     headers["mcp-session-id"] = context.sessionId;
   }
+  if (context.conversationId) {
+    headers["X-Context7-Conversation-Id"] = context.conversationId;
+  }
   if (context.apiKey) {
     headers["Authorization"] = `Bearer ${context.apiKey}`;
   }
