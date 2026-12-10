@@ -1,5 +1,11 @@
 # @upstash/context7-mcp
 
+## 4.9.9
+
+### Patch Changes
+
+- ab2af75: Send the client's conversation ID (from a tool call's `_meta`) to the Context7 API, so calls from one agent conversation can be grouped in usage analytics.
+
 ## 4.9.8
 
 ### Patch Changes
