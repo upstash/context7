@@ -2029,6 +2029,17 @@ describe.each([
         : { ide: "test-harness", version: "1.0.0" };
     expect(apiCall.headers["x-context7-client-ide"]).toBe(expected.ide);
     expect(apiCall.headers["x-context7-client-version"]).toBe(expected.version);
+    expect(apiCall.headers["x-context7-conversation-id"]).toBeUndefined();
+  });
+
+  test("forwards the client's conversation ID from the tool call's _meta", async () => {
+    await client.callTool({
+      name: "query-docs",
+      arguments: { libraryId: "/vercel/next.js", query: "app router" },
+      _meta: { "openai/session": "conv_1" },
+    });
+    const apiCall = requests.find((r) => r.path === "/v2/context")!;
+    expect(apiCall.headers["x-context7-conversation-id"]).toBe("conv_1");
   });
 });
 

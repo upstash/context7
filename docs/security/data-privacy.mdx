@@ -23,6 +23,7 @@ When you use Context7 through an MCP client, the AI assistant (not the user dire
 - API key (if provided, for authentication)
 - MCP client name and version (e.g., IDE info, for analytics)
 - MCP session ID
+- Your AI client's conversation ID, when the client includes one in its tool call (for grouping requests into sessions in analytics). It is an identifier only; the conversation itself is never sent
 - Plugin name, when you connect through a Context7 plugin (for example, the Claude Code plugin)
 - Context7 MCP server version
 - An experimental tools flag, when at least one experimental tool is on
