@@ -1,0 +1,125 @@
+---
+title: "Metrics (OpenTelemetry)"
+sidebarTitle: "Metrics"
+description: "Send Context7 On-Premise metrics to your observability stack over OTLP"
+---
+
+Context7 On-Premise can push metrics over OTLP to an OpenTelemetry Collector or to any backend that accepts OTLP, such as Grafana, Datadog, New Relic, or Prometheus with its OTLP receiver. Requires 2.1.0 or later.
+
+Metrics are off by default. Context7 sends nothing until you set an OTLP endpoint.
+
+## Turn on metrics
+
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the base URL of the OTLP/HTTP receiver of your collector, then restart the container. With [Docker Compose](/enterprise/deployment/docker):
+
+```yaml
+services:
+  context7:
+    image: ghcr.io/context7/enterprise:latest
+    environment:
+      - LICENSE_KEY=${LICENSE_KEY}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+```
+
+With [Helm](/enterprise/deployment/helm), add the same variable to `env`.
+
+Context7 sends metrics to `<endpoint>/v1/metrics` every 60 seconds. On a clean shutdown, it sends the last values before it exits.
+
+To check the setup, read the container log:
+
+- At startup, the log shows `[metrics] Exporting OpenTelemetry metrics over OTLP`. If this line is missing, metrics are off or did not start.
+- If an export fails, for example because the collector is unreachable or rejects the headers, the log shows a `[metrics]` warning.
+- If metrics cannot start, for example because the protocol is not supported, the log shows `[metrics] Failed to start; the server runs on without metrics` and the reason. The server continues to run.
+
+## Environment variables
+
+Context7 reads only the standard OpenTelemetry variables. It has no Context7-specific metrics settings.
+
+| Variable | Description |
+|---|---|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Base URL of the OTLP receiver, such as `http://otel-collector:4318`. Setting it turns metrics on |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Full URL for metrics only, such as `http://otel-collector:4318/v1/metrics`. Also turns metrics on, and wins over `OTEL_EXPORTER_OTLP_ENDPOINT` |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` (default) or `http/json`. gRPC is not supported |
+| `OTEL_EXPORTER_OTLP_METRICS_PROTOCOL` | Protocol for metrics only. Wins over `OTEL_EXPORTER_OTLP_PROTOCOL` |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Headers for each export, such as `api-key=abc123`. Separate several with commas, and percent-encode spaces: `Authorization=Bearer%20abc123` |
+| `OTEL_EXPORTER_OTLP_TIMEOUT` | Timeout of one export in milliseconds (default: `10000`) |
+| `OTEL_METRIC_EXPORT_INTERVAL` | Time between exports in milliseconds (default: `60000`) |
+| `OTEL_METRIC_EXPORT_TIMEOUT` | Time limit for one export cycle in milliseconds (default: `30000`, at most the export interval) |
+| `OTEL_METRICS_EXPORTER` | When set without `otlp`, such as `none`, metrics stay off. Use it when the endpoint is only for traces |
+| `OTEL_SERVICE_NAME` | The `service.name` resource attribute (default: `context7-enterprise`) |
+| `OTEL_RESOURCE_ATTRIBUTES` | Extra resource attributes, such as `deployment.environment.name=prod,team=platform` |
+| `OTEL_SDK_DISABLED` | `true` turns metrics off, even when an endpoint is set |
+
+If your collector uses a certificate from a private CA, set `NODE_EXTRA_CA_CERTS` as described in [Environment Variables](/enterprise/on-premise#environment-variables).
+
+## Metrics
+
+Every metric carries the resource attributes `service.name`, `service.version` (the image version), and `service.instance.id`. Each container generates its own `service.instance.id` at startup, so replicas report separate series.
+
+| Metric | Type | Unit | Attributes | Description |
+|---|---|---|---|---|
+| `http.server.request.duration` | Histogram | s | `http.request.method`, `http.route`, `http.response.status_code` | Duration of requests to `/api` and `/mcp`. `http.route` is the route template, such as `/api/projects/:name(*)`. It is absent when no route matched |
+| `context7.mcp.tool.calls` | Counter | | `mcp.tool.name`, `outcome`, `user.name` | MCP tool calls. `outcome` is `ok` or `error` |
+| `context7.mcp.tool.duration` | Histogram | s | `mcp.tool.name`, `outcome` | Duration of MCP tool calls |
+| `context7.parse.jobs` | Counter | | `source.type`, `outcome` | Finished parse jobs. `outcome` is `ok`, `error`, or `cancelled` |
+| `context7.parse.job.duration` | Histogram | s | `source.type`, `outcome` | Time from the start of a parse job to its end |
+| `context7.parse.queue.size` | Gauge | | `state` | Parse jobs that are `queued` or `running` |
+| `context7.libraries` | Gauge | | | Libraries on the server |
+
+`source.type` is `repo`, `website`, `llmstxt`, `openapi`, `confluence`, `notion`, `google-drive`, `azure-devops`, or `import`. A parse job with an unknown source type gets `other`.
+
+Context7 also sends the Node.js runtime metrics of each container, such as `nodejs.eventloop.delay.p99`, `nodejs.eventloop.utilization`, and `v8js.memory.heap.used`.
+
+<Note>
+When you run [multiple replicas](/enterprise/deployment/scaling), `context7.parse.queue.size` and `context7.libraries` read the shared database, so every replica reports the same value. Aggregate them with `max`, not `sum`. Counters and histograms count only the work of their own replica, so `sum` them across replicas.
+</Note>
+
+## User names in metrics
+
+Attributes never contain library names or queries. The only per-user attribute is `user.name`, on `context7.mcp.tool.calls`.
+
+`user.name` is the username behind the session, API key, or OAuth token of the MCP client. Anonymous calls have no `user.name`. If the user of an API key or OAuth token was deleted, `user.name` is the internal user ID. With SSO, the username is usually the email address of the user.
+
+If you send metrics to a hosted backend and do not want personal data to leave your network, remove the attribute in your collector:
+
+```yaml
+processors:
+  attributes/drop-user:
+    actions:
+      - key: user.name
+        action: delete
+```
+
+Add `attributes/drop-user` to the `processors` of your metrics pipeline. Per-user counts are then not available.
+
+## Example collector configuration
+
+This OpenTelemetry Collector configuration receives metrics from Context7 and exposes them on port 8889 for Prometheus to scrape:
+
+```yaml
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch: {}
+
+exporters:
+  prometheus:
+    endpoint: 0.0.0.0:8889
+
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [prometheus]
+```
+
+Prometheus converts the names, so `context7.mcp.tool.calls` becomes `context7_mcp_tool_calls_total`. For example, this query shows the MCP tool calls of each user per minute:
+
+```promql
+sum by (user_name) (rate(context7_mcp_tool_calls_total[5m])) * 60
+```

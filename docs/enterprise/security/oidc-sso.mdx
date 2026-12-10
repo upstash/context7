@@ -22,17 +22,37 @@ Only one SSO provider can be active at a time. If you already have SAML configur
 
 ## Part 1: Register Context7 in your identity provider
 
-The exact steps depend on your provider, but the end result is the same in every case: you need a **client ID**, a **client secret**, and your provider's **issuer URL**.
+The exact steps depend on your provider, but the end result is the same in every case: you need a **client ID**, your provider's **issuer URL** and, for a confidential client, a **client secret**.
 
 ### What to configure in your IdP
 
 Create a new application or client in your identity provider and set the following:
 
-- **Application type**: Confidential (server-side) web application.
+- **Application type**: Confidential (server-side) web application, with a client secret. Context7 runs on your server and can keep the secret safe, so this is the recommended choice. Use a [public client](#public-clients) only when your provider cannot issue a secret.
 - **Allowed grant type**: Authorization Code.
 - **Redirect URI / Callback URL**: `https://<your-context7-host>/api/auth/oidc/callback`. The exact URL is shown in the Context7 settings card once you open it, and there is a copy button next to it.
 
-If your provider supports PKCE (most modern ones do), leave it enabled. Context7 always sends a PKCE `code_challenge` regardless of whether the provider requires it.
+If your provider supports PKCE (most modern ones do), leave it enabled. Context7 always sends a PKCE `code_challenge` (S256) regardless of whether the provider requires it.
+
+<Note>
+**AD FS**: add Context7 to an application group as a **Server application** and generate a shared secret. Save the secret in **Client secret** in Context7. If your AD FS team offers only Native applications, see [Public clients](#public-clients). To map AD FS groups to roles on 2.1.0 or later, also follow the AD FS steps in [Group claims](#group-claims-for-role-mapping). On earlier versions, use [ADFS SSO](/enterprise/security/adfs-sso) (SAML 2.0).
+</Note>
+
+### Public clients
+
+A public client has no client secret. Use one only when your IdP cannot issue a secret, for example when AD FS offers only a **Native application**. Public clients and the **Remove the stored secret** option require 2.1.0 or later.
+
+To set up a public client:
+
+1. In your IdP, create the client without a secret. In Keycloak, turn **Client authentication** off. In AD FS, add a **Native application**.
+2. In Context7, make sure that password sign-in is on in the **Password sign-in** card.
+3. In Part 2, leave **Client secret** blank. To change a saved configuration, select **Remove the stored secret**. A blank field alone keeps the stored secret.
+4. Save, and test an OIDC sign-in.
+5. If all users sign in through SSO, turn password sign-in off again.
+
+Step 2 prevents a lockout. If your IdP still expects a secret, every sign-in fails. For this reason, Context7 does not make a configuration without a secret live while password sign-in is off. It shows this error: "Turn on password sign-in before you use OIDC without a client secret. Test an OIDC sign-in, then turn password sign-in off again."
+
+Without a secret, Context7 sends only the client ID and the PKCE verifier to the token endpoint. PKCE protects the code exchange, but it does not authenticate the client.
 
 ### Group claims (for role mapping)
 
@@ -46,6 +66,13 @@ In your IdP, configure the application to include the user's groups in the token
   - **Group limit**: Okta fails the sign-in when more than 100 of a user's groups match the filter. In large orgs, use a narrower filter such as **Starts with** `context7-`, and make sure it still matches your admin and member groups and every group you use in [library access rules](/enterprise/security/library-access).
 - **Keycloak**: enable the `groups` scope or add a Group Membership mapper to the client.
 - **Microsoft Entra ID**: in the app registration, open **Token configuration** and add a groups claim for the ID token. Entra sends group Object IDs. See [Microsoft Entra SSO](/enterprise/security/entra-sso#option-2-oidc).
+- **AD FS**: AD FS adds groups to the ID token only when the sign-in request uses `response_mode=form_post` (see Microsoft's [AD FS OpenID Connect/OAuth concepts](https://learn.microsoft.com/en-us/windows-server/identity/ad-fs/development/ad-fs-openid-connect-oauth-concepts#customize-id-token-extra-claims-in-id-token)). Its UserInfo endpoint returns only the subject claim (see the [AD FS FAQ](https://learn.microsoft.com/en-us/windows-server/identity/ad-fs/overview/ad-fs-faq#i-m-trying-to-get-more-claims-on-the-userinfo-endpoint--but-it-s-only-returning-subject--how-can-i-get-more-claims-)), so `form_post` is the only way to get groups over OIDC. This requires Context7 2.1.0 or later. On earlier versions, use [ADFS SSO](/enterprise/security/adfs-sso) (SAML 2.0) to map AD FS groups to roles.
+  1. In the Context7 application group, add a **Web API** whose identifier is the Context7 client ID.
+  2. On the Web API, add an issuance transform rule that sends the user's groups, for example **Send Group Membership as a Claim** or an LDAP rule that maps **Token-Groups - Unqualified Names** to **Group**.
+  3. Under **Client Permissions**, permit the Context7 client with the `openid`, `profile`, `email` and `allatclaims` scopes.
+  4. In Context7, add `allatclaims` to **Scopes**, for example `openid profile email allatclaims`, and select **Receive the sign-in response by form POST** in the **Group mapping** section.
+  5. Set **Groups claim** to the short claim name that AD FS puts in the ID token, for example `group` or `role`. Decode an ID token to confirm the name.
+  6. Use outgoing group values without spaces or commas, for example `context7-admins`. When a user has only one group, AD FS sends the claim as a single string, and Context7 splits a string on spaces and commas, so `Context7 Admins` never matches **Admin group value**.
 - **Auth0**: add a custom claim action that sets `groups` from the user's app metadata or roles.
 
 If your provider uses a different claim name, you can change what Context7 looks for in the **Groups claim** field in the settings card.
@@ -67,7 +94,7 @@ If your provider uses a different claim name, you can change what Context7 looks
     - **Button label**: the text shown on the sign-in button on the login page. Something like your company name or "Sign in with Acme" works well.
     - **Issuer URL**: your provider's base URL. Context7 appends `/.well-known/openid-configuration` to discover endpoints automatically. For Okta this is `https://your-org.okta.com` for the org authorization server or `https://your-org.okta.com/oauth2/default` for a custom one (see [Group claims](#group-claims-for-role-mapping)), for Keycloak it is `https://keycloak.example.com/realms/your-realm`.
     - **Client ID**: the client or application ID from your IdP registration.
-    - **Client secret**: the secret generated by your IdP. Context7 stores this encrypted and never returns it to the browser after saving.
+    - **Client secret**: the secret generated by your IdP. Context7 stores it encrypted and never returns it to the browser after saving. Leave it blank only for a [public client](#public-clients).
     - **Scopes**: space-separated scopes to request. The default `openid profile email` works for most setups. Add `groups` or any custom scope your IdP requires to include group membership.
 
     The **Callback URL** at the bottom of the form is what you registered as the redirect URI in your IdP. If you need to update it, copy it with the button and paste it into your IdP's application settings.
@@ -83,6 +110,7 @@ If your provider uses a different claim name, you can change what Context7 looks
     - **Groups claim**: the name of the claim in the token that contains the user's groups. Default is `groups`.
     - **Admin group value**: the exact group name that maps to the Context7 admin role. Admins can open workspace settings and manage other users.
     - **Member group value**: the exact group name that maps to the member role. Members can use the workspace but cannot access settings.
+    - **Receive the sign-in response by form POST**: requests `response_mode=form_post`. Turn this on for AD FS, which adds groups to the ID token only in this mode. Leave it off for other providers. Requires 2.1.0 or later.
 
     If you leave both group values blank, every authenticated user gets the member role automatically. This is useful when your IdP does not emit a groups claim and you want to allow any user from your organization in.
   </Step>
@@ -144,7 +172,18 @@ To revoke access, remove the user from the relevant group in your IdP. This stop
 
 ### "OIDC SSO is not configured"
 
-The toggle is on but some required fields are missing or the config was not saved. Open the OIDC tab in the SSO card and check that Issuer URL, Client ID, and Client secret are all filled in, then click **Save and apply**.
+The toggle is on but some required fields are missing or the config was not saved. Open the OIDC tab in the SSO card and check that Issuer URL and Client ID are filled in, then click **Save and apply**. Before 2.1.0, Client secret is also required.
+
+### Token request rejected for the client
+
+The sign-in returns an error such as `invalid_client`, `unauthorized_client`, or AD FS `MSIS9623`. The client type in your IdP does not match the **Client secret** in Context7:
+
+- For a confidential client, save its secret in **Client secret**.
+- For a public client, remove the stored secret as described in [Public clients](#public-clients). AD FS returns `MSIS9623` when Context7 sends a secret for a Native application.
+
+### The identity provider shows "Client not found"
+
+The **Client ID** in Context7 does not match a client in your IdP, so the IdP stops on its own error page and never returns to Context7. **Check configuration** does not test the client ID. Copy the client ID from your IdP again and save.
 
 ### Check configuration fails
 

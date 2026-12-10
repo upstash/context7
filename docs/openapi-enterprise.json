@@ -2,7 +2,7 @@
   "openapi": "3.0.0",
   "info": {
     "title": "Context7 On-Premise API",
-    "description": "REST API for the Context7 On-Premise server. Covers library parsing and documentation search.",
+    "description": "REST API for the Context7 On-Premise server. Covers library parsing, documentation search and usage export.",
     "version": "1.0.0"
   },
   "servers": [
@@ -207,6 +207,9 @@
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
           },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -268,6 +271,9 @@
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
           },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -324,6 +330,9 @@
           },
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
@@ -464,6 +473,9 @@
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
           },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -517,6 +529,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
           },
           "404": {
             "$ref": "#/components/responses/NotFoundError"
@@ -581,6 +596,113 @@
         },
         "security": [
           {},
+          { "bearerAuth": [] }
+        ]
+      }
+    },
+    "/usage/export": {
+      "get": {
+        "summary": "Export usage",
+        "description": "Export daily API usage per endpoint and user, for loading into a data warehouse. Returns JSON pages or one CSV file. Requires an admin session or an admin's personal API key. Requires 2.1.0 or later.",
+        "operationId": "exportUsage",
+        "tags": ["Usage"],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "date" },
+            "description": "First day to export (UTC, `YYYY-MM-DD`, inclusive). Defaults to 29 days before `to`."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "date" },
+            "description": "Last day to export (UTC, `YYYY-MM-DD`, inclusive). Defaults to today."
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["json", "csv"], "default": "json" },
+            "description": "`json` returns one page of rows. `csv` returns the whole range as a file download."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 10000, "default": 1000 },
+            "description": "Rows per page. JSON only."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "The `nextCursor` value from the previous page. JSON only."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Usage rows ordered by day, endpoint and user",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/UsageExportResponse" },
+                "example": {
+                  "from": "2026-11-10",
+                  "to": "2026-12-09",
+                  "rows": [
+                    { "day": "2026-11-20", "endpoint": "GET /api/v2/context", "userId": null, "username": null, "calls": 7 },
+                    { "day": "2026-11-20", "endpoint": "GET /api/v2/context", "userId": "2e8acbe3-d123-4039-bd32-f970425acdd1", "username": "jane", "calls": 40 }
+                  ],
+                  "nextCursor": "WyIyMDI2LTExLTIwIiwiR0VUIC9hcGkvdjIvY29udGV4dCIsIjJlOGFjYmUzIl0"
+                }
+              },
+              "text/csv": {
+                "schema": { "type": "string" },
+                "example": "day,endpoint,user_id,username,calls\r\n2026-11-20,GET /api/v2/context,,,7\r\n2026-11-20,GET /api/v2/context,2e8acbe3-d123-4039-bd32-f970425acdd1,jane,40\r\n"
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - a query parameter is not valid",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "from must be a date in YYYY-MM-DD format" }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - no admin session and no valid API key. A member's session also gets this response",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "An admin login or an admin's API key is required" }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the API key belongs to a member",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "This action requires an admin's API key" }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error - the usage counts could not be read",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "Failed to read usage" }
+              }
+            }
+          }
+        },
+        "security": [
           { "bearerAuth": [] }
         ]
       }
@@ -856,6 +978,31 @@
         },
         "required": ["activeParses"]
       },
+      "UsageExportRow": {
+        "type": "object",
+        "description": "API calls to one endpoint by one user on one day",
+        "properties": {
+          "day": { "type": "string", "format": "date", "description": "UTC day" },
+          "endpoint": { "type": "string", "description": "HTTP method and the first three path segments, such as `GET /api/v2/context`. Only successful calls (status below 400) to `/api/v2/libs` and `/api/v2/context` and the MCP tools `resolve-library-id`, `query-docs`, `search` and `get-document` are counted. `query-docs` and `resolve-library-id` are counted as `GET /api/v2/context` and `GET /api/v2/libs`, like the REST calls they make. `search` and `get-document` appear as `MCP /mcp/search` and `MCP /mcp/get-document`. Parse, refresh and other API calls never appear, and `give_feedback` is not recorded." },
+          "userId": { "type": "string", "nullable": true, "description": "The user behind the API key or, for MCP tools, the OAuth token or session. Null for anonymous calls and for REST calls made from a dashboard session." },
+          "username": { "type": "string", "nullable": true, "description": "The user's current username. Null when there is no user or the user was deleted." },
+          "calls": { "type": "integer", "description": "Number of calls" }
+        },
+        "required": ["day", "endpoint", "userId", "username", "calls"]
+      },
+      "UsageExportResponse": {
+        "type": "object",
+        "properties": {
+          "from": { "type": "string", "format": "date" },
+          "to": { "type": "string", "format": "date" },
+          "rows": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/UsageExportRow" }
+          },
+          "nextCursor": { "type": "string", "nullable": true, "description": "Pass as `cursor` to get the next page. Null on the last page." }
+        },
+        "required": ["from", "to", "rows", "nextCursor"]
+      },
       "Error": {
         "type": "object",
         "properties": {
@@ -947,6 +1094,10 @@
     {
       "name": "Parse",
       "description": "Parse and index new libraries"
+    },
+    {
+      "name": "Usage",
+      "description": "Export API usage"
     }
   ]
 }
