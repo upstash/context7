@@ -72,6 +72,7 @@ In your IdP, configure the application to include the user's groups in the token
   3. Under **Client Permissions**, permit the Context7 client with the `openid`, `profile`, `email` and `allatclaims` scopes.
   4. In Context7, add `allatclaims` to **Scopes**, for example `openid profile email allatclaims`, and select **Receive the sign-in response by form POST** in the **Group mapping** section.
   5. Set **Groups claim** to the short claim name that AD FS puts in the ID token, for example `group` or `role`. Decode an ID token to confirm the name.
+  6. Use outgoing group values without spaces or commas, for example `context7-admins`. When a user has only one group, AD FS sends the claim as a single string, and Context7 splits a string on spaces and commas, so `Context7 Admins` never matches **Admin group value**.
 - **Auth0**: add a custom claim action that sets `groups` from the user's app metadata or roles.
 
 If your provider uses a different claim name, you can change what Context7 looks for in the **Groups claim** field in the settings card.
