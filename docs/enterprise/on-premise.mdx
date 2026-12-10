@@ -254,6 +254,7 @@ These are set in your `docker-compose.yml` or `.env` file before starting the co
 | `LOG_MAX_FILES` | No | Number of rotated log files to keep (default: `3`) |
 | `AZURE_DEVOPS_ALLOW_HTTP` | No | `true` allows an `http://` [Azure DevOps Server](/enterprise/integrations/azure-devops#connect-azure-devops) URL. Without it, Context7 requires `https://` |
 | `NOTION_REQUESTS_PER_MINUTE` | No | Notion API rate (default: `180`). The only other accepted value is `600` |
+| `CONTEXT7_USAGE_RETENTION_DAYS` | No | Delete daily usage counts older than this many days, for example `365`. Unset keeps all usage. Requires 2.1.1 or later. See [Network and Data Flow](#network-and-data-flow) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` and other standard `OTEL_*` variables | No | Send metrics over OTLP to your observability stack. Off unless an endpoint is set. See [Metrics](/enterprise/deployment/metrics) (2.1.0 or later) |
 | `MAX_FILES`, `PARSE_CONCURRENCY`, `PARSE_TIMEOUT`, `NOTION_MAX_PAGES`, `GOOGLE_DRIVE_MAX_FILES`, `AZURE_DEVOPS_MAX_WORK_ITEMS` | No | Default values for the [parsing settings](#parsing-settings). A value saved in the dashboard wins |
 
@@ -413,7 +414,7 @@ Besides your AI providers, git hosts, and connected sources, an instance with an
 | Public library search | On each library search | The search text and library name, with secrets masked first |
 | Public library context | On a context query for a library that is not on this instance | The query, with secrets masked first, and the public library ID |
 
-A context query for one of your local libraries is answered on the instance and sends nothing. No local library content or ID is sent. Per-user usage stays on the instance. The instance keeps daily usage counts for the last 90 days, today included, and deletes older ones. An online install keeps days it has not reported yet. With an offline license, this requires 2.1.0 or later.
+A context query for one of your local libraries is answered on the instance and sends nothing. No local library content or ID is sent. Per-user usage stays on the instance. The instance keeps all daily usage counts unless you set `CONTEXT7_USAGE_RETENTION_DAYS`. With it set, the instance deletes counts older than that many days, but an online install keeps days it has not reported yet. This setting requires 2.1.1 or later. Earlier versions delete counts older than 90 days: with an online license, every version before 2.1.1 does this, and with an offline license, only 2.1.0 does.
 
 An offline license (`ctx7off.` prefix) is checked locally and makes none of these calls.
 
