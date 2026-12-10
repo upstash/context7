@@ -124,6 +124,33 @@ export function envelopeClientInfo(
 }
 
 /**
+ * `_meta` keys under which clients name the conversation a tool call belongs to: Claude,
+ * ChatGPT, Cursor (OpenTelemetry's name), VS Code and Codex. Key list from PostHog's MIT
+ * `@posthog/mcp` (client-conversation.ts). Claude Code and opencode send none.
+ */
+const CONVERSATION_ID_META_KEYS = [
+  "com.anthropic/session",
+  "openai/session",
+  "gen_ai.conversation.id",
+  "vscode.conversationId",
+  "sessionId",
+] as const;
+
+/**
+ * The client's conversation ID from a tool call's `_meta`, for grouping the calls of one agent
+ * session in analytics; the hosted server is stateless and has no session of its own. Only a
+ * header-safe value (printable ASCII, at most 128 characters) is returned.
+ */
+export function clientConversationId(meta: unknown): string | undefined {
+  if (!meta || typeof meta !== "object") return undefined;
+  for (const key of CONVERSATION_ID_META_KEYS) {
+    const value = (meta as Record<string, unknown>)[key];
+    if (typeof value === "string" && /^[\x21-\x7e]{1,128}$/.test(value)) return value;
+  }
+  return undefined;
+}
+
+/**
  * Extract client info from User-Agent header.
  * Parses formats like "Cursor/2.2.44 (darwin arm64)" or "claude-code/2.0.71"
  */
