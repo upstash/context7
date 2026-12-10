@@ -35,7 +35,7 @@ Create a new application or client in your identity provider and set the followi
 If your provider supports PKCE (most modern ones do), leave it enabled. Context7 always sends a PKCE `code_challenge` (S256) regardless of whether the provider requires it.
 
 <Note>
-**AD FS**: add Context7 to an application group as a **Server application** and generate a shared secret. Save the secret in **Client secret** in Context7. If your AD FS team offers only Native applications, see [Public clients](#public-clients). For group claims, see [Group claims](#group-claims-for-role-mapping). To use SAML 2.0 instead, see [ADFS SSO](/enterprise/security/adfs-sso).
+**AD FS**: add Context7 to an application group as a **Server application** and generate a shared secret. Save the secret in **Client secret** in Context7. If your AD FS team offers only Native applications, see [Public clients](#public-clients). AD FS does not send groups over OIDC to Context7, so all AD FS users sign in as members (see [Group claims](#group-claims-for-role-mapping)). To map AD FS groups to roles, use [ADFS SSO](/enterprise/security/adfs-sso) (SAML 2.0) instead.
 </Note>
 
 ### Public clients
@@ -66,7 +66,7 @@ In your IdP, configure the application to include the user's groups in the token
   - **Group limit**: Okta fails the sign-in when more than 100 of a user's groups match the filter. In large orgs, use a narrower filter such as **Starts with** `context7-`, and make sure it still matches your admin and member groups and every group you use in [library access rules](/enterprise/security/library-access).
 - **Keycloak**: enable the `groups` scope or add a Group Membership mapper to the client.
 - **Microsoft Entra ID**: in the app registration, open **Token configuration** and add a groups claim for the ID token. Entra sends group Object IDs. See [Microsoft Entra SSO](/enterprise/security/entra-sso#option-2-oidc).
-- **AD FS**: AD FS adds extra claims to the ID token only through a Web API in the same application group. Add a Web API with claim rules that send the user's groups, and use the Context7 client ID as its identifier. On its **Client Permissions** tab, permit the Context7 client with the `openid` and `allatclaims` scopes. Then set **Scopes** in Context7 to `openid profile email allatclaims`. Without `allatclaims`, the ID token has no groups and role mapping fails.
+- **AD FS**: AD FS adds groups to the ID token only when the sign-in request uses `response_mode=form_post` (see Microsoft's [AD FS OpenID Connect/OAuth concepts](https://learn.microsoft.com/en-us/windows-server/identity/ad-fs/development/ad-fs-openid-connect-oauth-concepts#customize-id-token-extra-claims-in-id-token)). Context7 does not use `form_post`, so it gets no groups from AD FS over OIDC. To map AD FS groups to roles or [library access rules](/enterprise/security/library-access), use [ADFS SSO](/enterprise/security/adfs-sso) (SAML 2.0). With OIDC, leave **Admin group value** and **Member group value** blank. Every AD FS user then signs in as a member, and admins use password sign-in.
 - **Auth0**: add a custom claim action that sets `groups` from the user's app metadata or roles.
 
 If your provider uses a different claim name, you can change what Context7 looks for in the **Groups claim** field in the settings card.

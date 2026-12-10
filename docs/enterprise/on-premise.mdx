@@ -373,7 +373,7 @@ The server creates an `admin` account with the password `admin` at first boot. C
 |---|---|---|
 | Add libraries | Members | Who can add sources and start a parse. Source code indexing and CodeDocs generation always need a session or a personal API key |
 | Refresh libraries | Members | Who can refresh libraries. Notion, Google Drive, and Azure DevOps libraries stay admin-only, and a library with source code indexing needs a session or a personal API key |
-| Download the support bundle | Admins | Who can download the support bundle |
+| Download the support bundle | Admins | Who can download the support bundle. It includes every library's name and the server logs, also for libraries hidden from members |
 | Delete libraries and cancel parses | Admins | Who can delete libraries and cancel parses. Choosing **Anyone** asks for confirmation |
 
 To make members read-only, choose **Admins** for adding and refreshing (requires 2.1.0 or later). Members can still browse the dashboard and query libraries over MCP. See [Who can do what](/enterprise/api/authentication#who-can-do-what) for the routes, the errors, and the rules that apply with every choice.
