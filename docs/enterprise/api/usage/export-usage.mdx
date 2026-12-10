@@ -26,4 +26,4 @@ curl -H "Authorization: Bearer $CONTEXT7_ADMIN_KEY" -o usage.csv \
   "https://your-instance.example.com/api/usage/export?from=2026-11-01&to=2026-11-30&format=csv"
 ```
 
-The instance keeps all usage unless you set `CONTEXT7_USAGE_RETENTION_DAYS`. If you set it, export on a schedule shorter than that period.
+From 2.1.1, the instance keeps all usage unless you set `CONTEXT7_USAGE_RETENTION_DAYS`. If you set it, export on a schedule shorter than that period. Version 2.1.0 keeps about 90 days, so on 2.1.0 export on a schedule shorter than that.
