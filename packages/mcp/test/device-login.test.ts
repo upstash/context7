@@ -67,6 +67,22 @@ test("only opens the prefilled link after consent and keeps polling after the to
   expect(new DeviceLogin().key).toBe(login.key);
 });
 
+test("a slow URL approval stays pending across retries", async () => {
+  const login = new DeviceLogin();
+  await login.prompt({}, request);
+  for (let n = 0; n < 7; n++) {
+    api.mockResolvedValueOnce(Response.json({ error: "authorization_pending" }, { status: 400 }));
+  }
+  api.mockResolvedValueOnce(Response.json({ access_token: "ctx7sk-approved" }));
+  const result = login.resume({ ...request, inputResponses: { signin: { action: "accept" } } });
+  await vi.advanceTimersByTimeAsync(30_000);
+  const pending = await result;
+  expect(pending?.content[0].text).toContain("Finish signing in");
+  expect(await login.prompt({}, request)).toEqual(pending);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(login.key).toBe("ctx7sk-approved");
+});
+
 test.each([codex, { clientInfo: { ide: "claude-code" } }])(
   "T3 Code can approve a form even if the provider offers URL mode (%o)",
   async (ctx) => {

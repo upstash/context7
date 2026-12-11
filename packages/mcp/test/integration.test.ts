@@ -3049,11 +3049,16 @@ describe("local monthly quota sign-in", () => {
   const lookup = { name: QUERY_DOCS_TOOL, arguments: { libraryId: "/a/b", query: "docs" } };
   const search = { name: RESOLVE_LIBRARY_ID_TOOL, arguments: { libraryName: "b", query: "docs" } };
 
-  async function connectLocal(dir: string, name: string, env: Record<string, string> = {}) {
+  async function connectLocal(
+    dir: string,
+    name: string,
+    env: Record<string, string> = {},
+    legacy = false
+  ) {
     const client = new Client(
       { name, version: "1.0" },
       {
-        versionNegotiation: { mode: { pin: "2026-07-28" } },
+        versionNegotiation: { mode: legacy ? "legacy" : { pin: "2026-07-28" } },
         capabilities: { elicitation: { url: {}, form: {} } },
       }
     );
@@ -3072,6 +3077,22 @@ describe("local monthly quota sign-in", () => {
     );
     return { client, prompts };
   }
+
+  test("legacy clients can sign in using capabilities from initialize", async ({
+    onTestFinished,
+  }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const { client, prompts } = await connectLocal(dir, "legacy-client", {}, true);
+    try {
+      expect(await client.callTool(lookup)).toMatchObject({
+        content: [{ text: "Authorized docs" }],
+      });
+      expect(prompts).toMatchObject([{ mode: "url" }]);
+    } finally {
+      await client.close();
+    }
+  });
 
   test("retries approved docs, persists across restarts and isolates API overrides", async ({
     onTestFinished,

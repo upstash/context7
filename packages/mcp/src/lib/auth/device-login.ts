@@ -86,7 +86,7 @@ export class DeviceLogin {
   key = loadKey();
   private prompted = false;
   private pending?: Login;
-  private browserLink?: string;
+  private polling?: Login;
 
   // Invalidate only the rejected key in memory. A different process may
   // have saved a new key in the meantime, so never delete the file here.
@@ -96,18 +96,19 @@ export class DeviceLogin {
     this.key = saved === rejected ? undefined : saved;
   }
 
-  async prompt(ctx: ClientContext, req: LoginRequest) {
-    if (this.browserLink) return this.browserInstructions();
-    if (ctx.clientInfo?.ide?.toLowerCase() === "opencode" && !req.envelope) {
+  async prompt(ctx: ClientContext, req: LoginRequest, initialized?: ClientCapabilities) {
+    if (this.polling) return this.browserInstructions(this.polling);
+    // Legacy clients advertise capabilities at initialize. The SDK translates
+    // inputRequired into a prompt and resumes the handler on their behalf.
+    const envelope = req.envelope as Record<string, ClientCapabilities> | undefined;
+    const caps = (envelope ? envelope[CLIENT_CAPABILITIES_META_KEY] : initialized)?.elicitation;
+    if (ctx.clientInfo?.ide?.toLowerCase() === "opencode" && !req.envelope && !caps) {
       return failure(
         "Context7's monthly anonymous limit is reached. To switch to hosted Context7, run `npx ctx7@latest setup --mcp --oauth --opencode` (add `--project` for project settings), then `opencode mcp auth context7` and finish in the browser."
       );
     }
     if (this.prompted) return failure();
-    // Only the modern protocol can resume a tool with inputResponses. Codex
-    // advertises URL mode too, but its terminal only handles forms.
-    const envelope = req.envelope as Record<string, ClientCapabilities> | undefined;
-    const caps = envelope?.[CLIENT_CAPABILITIES_META_KEY]?.elicitation;
+    // Codex advertises URL mode too, but its terminal only handles forms.
     const formMode = caps && (caps.form || Object.keys(caps).length === 0);
     // T3 cancels URL prompts. Its Codex provider may omit the thread ID,
     // so every form must use a value T3 can map to its Approve button.
@@ -185,21 +186,21 @@ export class DeviceLogin {
     }
     // Keep polling after a slow browser login, without exhausting the client's
     // tool timeout. A later lookup can use the key as soon as approval arrives.
-    if (form) this.browserLink = login.url;
+    this.polling = login;
     const polling = this.poll(login).finally(() => {
-      this.browserLink = undefined;
+      this.polling = undefined;
     });
-    if (headless) return this.browserInstructions();
+    if (headless) return this.browserInstructions(login);
     const result = await Promise.race([polling, delay(30_000, "pending", { ref: false })]);
     if (result === "approved") return;
-    if (result === "pending") return this.browserInstructions();
+    if (result === "pending") return this.browserInstructions(login);
     return failure(result === "denied" ? "Context7 sign-in was declined." : FALLBACK);
   }
 
-  private browserInstructions() {
+  private browserInstructions(login: Login) {
     return failure(
-      this.browserLink
-        ? `Open ${this.browserLink} in your browser. Check the device and approve Context7, then retry the lookup.`
+      login.mode === "form"
+        ? `Open ${login.url} in your browser. Check the device and approve Context7, then retry the lookup.`
         : "Finish signing in to Context7 in the browser, then retry the lookup."
     );
   }

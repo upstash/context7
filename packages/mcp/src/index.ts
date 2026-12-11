@@ -222,7 +222,11 @@ function getClientContext(toolCtx: ServerContext): ClientContext {
 }
 
 /** Only these read-only tools can resume a login or retry after key revocation. */
-async function runLookup<T>(toolCtx: ServerContext, lookup: (ctx: ClientContext) => Promise<T>) {
+async function runLookup<T>(
+  server: McpServer,
+  toolCtx: ServerContext,
+  lookup: (ctx: ClientContext) => Promise<T>
+) {
   const stopped = await deviceLogin?.resume(toolCtx.mcpReq);
   if (stopped) return { reply: stopped };
   let ctx = getClientContext(toolCtx);
@@ -234,7 +238,9 @@ async function runLookup<T>(toolCtx: ServerContext, lookup: (ctx: ClientContext)
   }
   if (deviceLogin && ctx.anonymousQuotaBlocked) {
     recordToolCallTelemetry(ctx, "error");
-    return { reply: await deviceLogin.prompt(ctx, toolCtx.mcpReq) };
+    return {
+      reply: await deviceLogin.prompt(ctx, toolCtx.mcpReq, server.server.getClientCapabilities()),
+    };
   }
   // Tool calls get a copy of the HTTP context. Signal the enclosing request only.
   const http = requestContext.getStore();
@@ -414,7 +420,9 @@ function createMcpServer(
       },
     },
     async ({ query, libraryName }: { query: string; libraryName: string }, toolCtx) => {
-      const lookup = await runLookup(toolCtx, (ctx) => searchLibraries(query, libraryName, ctx));
+      const lookup = await runLookup(server, toolCtx, (ctx) =>
+        searchLibraries(query, libraryName, ctx)
+      );
       if (lookup.reply) return lookup.reply;
       const { ctx, value: searchResponse } = lookup;
 
@@ -501,7 +509,7 @@ function createMcpServer(
       }: { query: string; libraryId: string; language?: string; version?: string },
       toolCtx
     ) => {
-      const lookup = await runLookup(toolCtx, (ctx) =>
+      const lookup = await runLookup(server, toolCtx, (ctx) =>
         fetchLibraryContext({ query, libraryId, language, version }, ctx)
       );
       if (lookup.reply) return lookup.reply;
