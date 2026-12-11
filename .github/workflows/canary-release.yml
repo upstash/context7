@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write # npm trusted publishing
     steps:
       - name: Checkout Repo
         uses: actions/checkout@v7
@@ -23,16 +24,12 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24" # npm 11.5.1+ for trusted publishing
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
           version: 10
-
-      - name: Configure npm authentication
-        run: |
-          echo "//registry.npmjs.org/:_authToken=${{ secrets.NPM_TOKEN }}" > ~/.npmrc
 
       - name: Install Dependencies
         run: pnpm install --frozen-lockfile
@@ -42,5 +39,3 @@ jobs:
 
       - name: Publish Snapshot
         run: pnpm release:snapshot
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
