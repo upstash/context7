@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
 import { toNodeHandler } from "@modelcontextprotocol/node";
-import { StdioServerTransport, serveStdio } from "@modelcontextprotocol/server/stdio";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { Context7StdioTransport } from "./lib/stdio-transport.js";
 import {
   McpServer,
   PROTOCOL_VERSION_META_KEY,
@@ -962,7 +963,7 @@ async function main() {
               `Could not read your experimental tools choice: ${cause}. The server lists no experimental tools until it restarts.`
             )
         );
-    const rawStdioTransport = new StdioServerTransport();
+    const rawStdioTransport = new Context7StdioTransport();
     const stdioTransport = mcpInstrumentation
       ? mcpInstrumentation.instrumentStdioTransport(rawStdioTransport)
       : rawStdioTransport;

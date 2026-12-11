@@ -26,9 +26,9 @@ const token = z.object({
   error: z.string().optional(),
   reason: z.string().optional(),
 });
-const SIGN_IN = "Sign in (opens browser)";
+const APPROVE = "Approve";
 const FALLBACK =
-  "Context7's monthly anonymous limit is reached. For higher limits, sign in free with npx ctx7@latest setup --mcp --oauth.";
+  "Context7's monthly anonymous limit is reached. Run `npx ctx7@latest setup --mcp --oauth`, then sign in through your MCP client.";
 
 function configDir() {
   const xdg = process.env.XDG_CONFIG_HOME;
@@ -86,6 +86,7 @@ export class DeviceLogin {
   key = loadKey();
   private prompted = false;
   private pending?: Login;
+  private browserLink?: string;
 
   // Invalidate only the rejected key in memory. A different process may
   // have saved a new key in the meantime, so never delete the file here.
@@ -96,13 +97,22 @@ export class DeviceLogin {
   }
 
   async prompt(ctx: ClientContext, req: LoginRequest) {
+    if (this.browserLink) return this.browserInstructions();
+    if (ctx.clientInfo?.ide?.toLowerCase() === "opencode" && !req.envelope) {
+      return failure(
+        "Context7's monthly anonymous limit is reached. To switch to hosted Context7, run `npx ctx7@latest setup --mcp --oauth --opencode` (add `--project` for project settings), then `opencode mcp auth context7` and finish in the browser."
+      );
+    }
     if (this.prompted) return failure();
     // Only the modern protocol can resume a tool with inputResponses. Codex
     // advertises URL mode too, but its terminal only handles forms.
     const envelope = req.envelope as Record<string, ClientCapabilities> | undefined;
     const caps = envelope?.[CLIENT_CAPABILITIES_META_KEY]?.elicitation;
-    const urlMode = caps?.url && !ctx.clientInfo?.ide?.toLowerCase().includes("codex");
     const formMode = caps && (caps.form || Object.keys(caps).length === 0);
+    // T3 cancels URL prompts. Its Codex provider may omit the thread ID,
+    // so every form must use a value T3 can map to its Approve button.
+    const t3 = Boolean(process.env.T3CODE_THREAD_ID);
+    const urlMode = !t3 && caps?.url && !ctx.clientInfo?.ide?.toLowerCase().includes("codex");
     if (!urlMode && !formMode) return failure();
 
     this.prompted = true;
@@ -124,11 +134,15 @@ export class DeviceLogin {
       const signin = urlMode
         ? inputRequired.elicitUrl({ message, url })
         : inputRequired.elicit({
-            message: `${message} If the browser doesn't open, visit ${url}`,
+            message: `${message} Choose Approve to continue. If the browser doesn't open, visit ${url}`,
             requestedSchema: {
               type: "object",
               properties: {
-                choice: { type: "string", title: "Connect Context7?", enum: [SIGN_IN, "Not now"] },
+                choice: {
+                  type: "string",
+                  title: "Sign in to Context7?",
+                  enum: [APPROVE, "Not now"],
+                },
               },
               required: ["choice"],
             },
@@ -148,14 +162,21 @@ export class DeviceLogin {
     if (
       answer.kind !== "elicit" ||
       answer.action !== "accept" ||
-      (login.mode === "form" && answer.content?.choice !== SIGN_IN)
+      (login.mode === "form" && answer.content?.choice !== APPROVE)
     ) {
       return failure("Context7 monthly limit reached. Sign-in skipped.");
     }
 
-    if (login.mode === "form") {
-      // Only open a browser after an explicit selection. The prompt also
-      // includes the link for remote terminals and machines without a GUI.
+    // T3 Full access can auto-approve the form without showing its link.
+    // A remote Linux host has no browser to open on the user's machine.
+    const form = login.mode === "form";
+    const headless =
+      form &&
+      process.platform === "linux" &&
+      !process.env.DISPLAY &&
+      !process.env.WAYLAND_DISPLAY &&
+      !process.env.BROWSER;
+    if (form && !headless) {
       void import("open")
         .then(({ default: open }) => open(login.url))
         .catch(() => {
@@ -164,12 +185,23 @@ export class DeviceLogin {
     }
     // Keep polling after a slow browser login, without exhausting the client's
     // tool timeout. A later lookup can use the key as soon as approval arrives.
-    const result = await Promise.race([this.poll(login), delay(30_000, "pending", { ref: false })]);
+    if (form) this.browserLink = login.url;
+    const polling = this.poll(login).finally(() => {
+      this.browserLink = undefined;
+    });
+    if (headless) return this.browserInstructions();
+    const result = await Promise.race([polling, delay(30_000, "pending", { ref: false })]);
     if (result === "approved") return;
-    if (result === "pending") {
-      return failure("Finish signing in to Context7 in the browser, then retry the lookup.");
-    }
+    if (result === "pending") return this.browserInstructions();
     return failure(result === "denied" ? "Context7 sign-in was declined." : FALLBACK);
+  }
+
+  private browserInstructions() {
+    return failure(
+      this.browserLink
+        ? `Open ${this.browserLink} in your browser. Check the device and approve Context7, then retry the lookup.`
+        : "Finish signing in to Context7 in the browser, then retry the lookup."
+    );
   }
 
   private async poll(login: Login) {

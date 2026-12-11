@@ -19,7 +19,7 @@ const request = {
 };
 const accept = {
   ...request,
-  inputResponses: { signin: { action: "accept", content: { choice: "Sign in (opens browser)" } } },
+  inputResponses: { signin: { action: "accept", content: { choice: "Approve" } } },
 };
 const codex = { clientInfo: { ide: "codex-mcp-client" } };
 const api = vi.fn<typeof fetch>();
@@ -28,6 +28,8 @@ let dir: string;
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "context7-device-"));
   vi.stubEnv("XDG_CONFIG_HOME", dir);
+  vi.stubEnv("T3CODE_THREAD_ID", undefined);
+  vi.stubEnv("DISPLAY", ":1");
   vi.stubGlobal("fetch", api);
   vi.useFakeTimers();
   api.mockResolvedValueOnce(
@@ -65,6 +67,51 @@ test("only opens the prefilled link after consent and keeps polling after the to
   expect(new DeviceLogin().key).toBe(login.key);
 });
 
+test.each([codex, { clientInfo: { ide: "claude-code" } }])(
+  "T3 Code can approve a form even if the provider offers URL mode (%o)",
+  async (ctx) => {
+    vi.stubEnv("T3CODE_THREAD_ID", "test");
+    const login = new DeviceLogin();
+    expect(await login.prompt(ctx, request)).toMatchObject({
+      inputRequests: {
+        signin: {
+          params: {
+            requestedSchema: { properties: { choice: { enum: ["Approve", "Not now"] } } },
+          },
+        },
+      },
+    });
+    expect(open).not.toHaveBeenCalled();
+    api.mockResolvedValueOnce(Response.json({ access_token: "ctx7sk-approved" }));
+    const result = login.resume(accept);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await result).toBeUndefined();
+    expect(open).toHaveBeenCalledOnce();
+    expect(login.key).toBe("ctx7sk-approved");
+  }
+);
+
+test.runIf(process.platform === "linux")(
+  "remote T3 returns the public link until browser approval",
+  async () => {
+    // Project MCP servers under T3 Codex do not receive T3CODE_THREAD_ID.
+    for (const name of ["DISPLAY", "WAYLAND_DISPLAY", "BROWSER"]) vi.stubEnv(name, undefined);
+    const login = new DeviceLogin();
+    await login.prompt(codex, request);
+    api.mockResolvedValueOnce(Response.json({ access_token: "ctx7sk-approved" }));
+    const result = await login.resume(accept);
+    expect(result?.content[0].text).toContain(
+      "https://context7.com/oauth/device?user_code=BCDF-GHJK"
+    );
+    expect(result?.content[0].text).not.toContain("private");
+    expect(await login.prompt(codex, request)).toEqual(result);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(login.key).toBe("ctx7sk-approved");
+    expect(open).not.toHaveBeenCalled();
+    expect(await login.prompt(codex, request)).not.toEqual(result);
+  }
+);
+
 test("Not now never opens the browser or polls, even on a replay", async () => {
   const login = new DeviceLogin();
   await login.prompt(codex, request);
@@ -101,6 +148,17 @@ test("unsupported clients get setup instructions without creating a device code"
   expect(await login.prompt({}, { ...request, envelope: undefined })).toMatchObject({
     isError: true,
     content: [{ text: expect.stringContaining("--oauth") }],
+  });
+  expect(api).not.toHaveBeenCalled();
+});
+
+test("legacy OpenCode setup needs a separate sign-in command", async () => {
+  const reply = await new DeviceLogin().prompt(
+    { clientInfo: { ide: "opencode" } },
+    { envelope: undefined }
+  );
+  expect(reply).toMatchObject({
+    content: [{ text: expect.stringMatching(/setup .*--opencode.*opencode mcp auth context7/) }],
   });
   expect(api).not.toHaveBeenCalled();
 });
