@@ -845,6 +845,16 @@ export const TOOLS = [
     },
   }),
   tool({
+    name: "get_library_insights",
+    title: "Get library insights",
+    description:
+      "Get the Insights of a library the teamspace owns, as its Library Owners Insights tab shows them. Agent feedback: count and average score over `feedback.days`, responses per score, per agent and per issue type, and the doc gaps agents point to (in Context7's words). How agents use the library over a week: the libraries the same clients ask about (most shared, and most specific with `lift` against the average client), products named in the same request, and the topics agents look up. Aggregates only, never a query or a comment. Each list and figure has a `status`: `partial` or `locked` means the teamspace's plan shows only part of it (`hiddenRows` more on `requiredPlan`); `pending` means it is not computed yet (usage needs 20 clients a week). get_library_suggestions gives the gaps to fix.",
+    kind: "read",
+    untrusted: true,
+    args: { library_id: libraryId },
+    run: ({ teamspace, library_id }, api) => api.get(`${lib(teamspace, library_id)}/insights`),
+  }),
+  tool({
     name: "manage_owned_library",
     title: "Manage owned library",
     description:
