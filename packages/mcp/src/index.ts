@@ -236,6 +236,11 @@ async function runLookup<T>(
     ctx = getClientContext(toolCtx);
     value = await lookup(ctx);
   }
+  // Another lookup may have signed in while this anonymous request was in flight.
+  if (deviceLogin?.key && ctx.anonymousQuotaBlocked) {
+    ctx = getClientContext(toolCtx);
+    value = await lookup(ctx);
+  }
   if (deviceLogin && ctx.anonymousQuotaBlocked) {
     recordToolCallTelemetry(ctx, "error");
     return {

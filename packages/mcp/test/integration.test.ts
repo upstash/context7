@@ -3078,6 +3078,25 @@ describe("local monthly quota sign-in", () => {
     return { client, prompts };
   }
 
+  test("a late anonymous block retries with the concurrently approved key", async ({
+    onTestFinished,
+  }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const { client, prompts } = await connectLocal(dir, "claude-code");
+    try {
+      const results = await Promise.all([
+        client.callTool({ ...lookup, arguments: { ...lookup.arguments, query: "late-block" } }),
+        client.callTool(lookup),
+      ]);
+      for (const result of results)
+        expect(result).toMatchObject({ content: [{ text: "Authorized docs" }] });
+      expect(prompts).toHaveLength(1);
+    } finally {
+      await client.close();
+    }
+  });
+
   test("legacy clients can sign in using capabilities from initialize", async ({
     onTestFinished,
   }) => {

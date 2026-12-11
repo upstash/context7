@@ -1,5 +1,5 @@
 // Exercise the cloud-only stdio login without allowing the child to reach the network.
-let clientId;
+let clientId, releaseBlocked;
 globalThis.fetch = async (input, init) => {
   const { pathname, searchParams } = new URL(input);
   if (pathname === "/api/oauth/device/code") {
@@ -26,7 +26,13 @@ globalThis.fetch = async (input, init) => {
   if (auth === "Bearer ctx7sk-revoked") {
     return Response.json({ error: "invalid_api_key", message: "Invalid key" }, { status: 401 });
   }
-  if (auth === "Bearer ctx7sk-fixture") return new Response("Authorized docs");
+  if (auth === "Bearer ctx7sk-fixture") {
+    releaseBlocked?.();
+    return new Response("Authorized docs");
+  }
+  if (searchParams.get("query") === "late-block") {
+    await new Promise((resolve) => (releaseBlocked = resolve));
+  }
   if (auth === "Bearer ctx7sk-explicit") return new Response("Explicit docs");
   return Response.json(
     { error: "Quota Exceeded", message: "Monthly quota exceeded." },

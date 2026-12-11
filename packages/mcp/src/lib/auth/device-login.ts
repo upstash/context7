@@ -74,6 +74,7 @@ function failure(text = FALLBACK) {
 type LoginRequest = Pick<ServerContext["mcpReq"], "envelope" | "inputResponses">;
 
 type Login = {
+  phase: "prompt" | "polling";
   mode: "form" | "url";
   url: string;
   deviceCode: string;
@@ -84,9 +85,7 @@ type Login = {
 // One instance per local process. The secret device code never travels over MCP.
 export class DeviceLogin {
   key = loadKey();
-  private prompted = false;
-  private pending?: Login;
-  private polling?: Login;
+  private attempt: "idle" | "starting" | "finished" | Login = "idle";
 
   // Invalidate only the rejected key in memory. A different process may
   // have saved a new key in the meantime, so never delete the file here.
@@ -97,7 +96,15 @@ export class DeviceLogin {
   }
 
   async prompt(ctx: ClientContext, req: LoginRequest, initialized?: ClientCapabilities) {
-    if (this.polling) return this.browserInstructions(this.polling);
+    const attempt = this.attempt;
+    if (typeof attempt === "object" && Date.now() >= attempt.expires) return failure();
+    if (attempt === "starting" || (typeof attempt === "object" && attempt.phase === "prompt")) {
+      return failure(
+        "Context7 sign-in is in progress. Finish the current prompt, then retry the lookup."
+      );
+    }
+    if (typeof attempt === "object") return this.browserInstructions(attempt);
+    if (attempt === "finished") return failure();
     // Legacy clients advertise capabilities at initialize. The SDK translates
     // inputRequired into a prompt and resumes the handler on their behalf.
     const envelope = req.envelope as Record<string, ClientCapabilities> | undefined;
@@ -107,7 +114,6 @@ export class DeviceLogin {
         "Context7's monthly anonymous limit is reached. To switch to hosted Context7, run `npx ctx7@latest setup --mcp --oauth --opencode` (add `--project` for project settings), then `opencode mcp auth context7` and finish in the browser."
       );
     }
-    if (this.prompted) return failure();
     // Codex advertises URL mode too, but its terminal only handles forms.
     const formMode = caps && (caps.form || Object.keys(caps).length === 0);
     // T3 cancels URL prompts. Its Codex provider may omit the thread ID,
@@ -116,15 +122,19 @@ export class DeviceLogin {
     const urlMode = !t3 && caps?.url && !ctx.clientInfo?.ide?.toLowerCase().includes("codex");
     if (!urlMode && !formMode) return failure();
 
-    this.prompted = true;
+    this.attempt = "starting";
     try {
       const response = await post("code", { hostname: hostname() });
-      if (!response.ok) return failure();
+      if (!response.ok) {
+        this.attempt = "finished";
+        return failure();
+      }
       const { user_code, device_code, expires_in, interval } = authorization.parse(
         await response.json()
       );
       const url = `https://context7.com/oauth/device?user_code=${user_code}`;
-      this.pending = {
+      this.attempt = {
+        phase: "prompt",
         mode: urlMode ? "url" : "form",
         url,
         deviceCode: device_code,
@@ -150,6 +160,7 @@ export class DeviceLogin {
           });
       return inputRequired({ inputRequests: { signin } });
     } catch {
+      this.attempt = "finished";
       return failure();
     }
   }
@@ -157,14 +168,15 @@ export class DeviceLogin {
   async resume(req: LoginRequest) {
     const answer = inputResponse(req.inputResponses, "signin");
     if (answer.kind === "missing") return;
-    const login = this.pending;
-    this.pending = undefined;
-    if (!login || Date.now() >= login.expires) return failure();
+    const login = this.attempt;
+    if (typeof login !== "object" || Date.now() >= login.expires) return failure();
+    if (login.phase === "polling") return this.browserInstructions(login);
     if (
       answer.kind !== "elicit" ||
       answer.action !== "accept" ||
       (login.mode === "form" && answer.content?.choice !== APPROVE)
     ) {
+      this.attempt = "finished";
       return failure("Context7 monthly limit reached. Sign-in skipped.");
     }
 
@@ -186,9 +198,9 @@ export class DeviceLogin {
     }
     // Keep polling after a slow browser login, without exhausting the client's
     // tool timeout. A later lookup can use the key as soon as approval arrives.
-    this.polling = login;
+    login.phase = "polling";
     const polling = this.poll(login).finally(() => {
-      this.polling = undefined;
+      this.attempt = "finished";
     });
     if (headless) return this.browserInstructions(login);
     const result = await Promise.race([polling, delay(30_000, "pending", { ref: false })]);

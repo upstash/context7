@@ -67,6 +67,17 @@ test("only opens the prefilled link after consent and keeps polling after the to
   expect(new DeviceLogin().key).toBe(login.key);
 });
 
+test("concurrent lookups wait for the existing sign-in prompt", async () => {
+  const login = new DeviceLogin();
+  const first = login.prompt({}, request);
+  const starting = await login.prompt({}, request);
+  await first;
+  for (const reply of [starting, await login.prompt({}, request)]) {
+    expect(reply).toMatchObject({ content: [{ text: expect.stringContaining("in progress") }] });
+  }
+  expect(api).toHaveBeenCalledOnce();
+});
+
 test("a slow URL approval stays pending across retries", async () => {
   const login = new DeviceLogin();
   await login.prompt({}, request);
