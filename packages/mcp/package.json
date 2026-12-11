@@ -53,7 +53,7 @@
     "@opentelemetry/exporter-prometheus": "^0.222.0",
     "@opentelemetry/instrumentation-runtime-node": "^0.35.0",
     "@opentelemetry/resources": "^2.11.0",
-    "@opentelemetry/sdk-metrics": "^2.11.0",
+    "@opentelemetry/sdk-metrics": "^3.1.1",
     "@types/express": "^5.0.4",
     "commander": "^13.1.0",
     "express": "^5.1.0",
