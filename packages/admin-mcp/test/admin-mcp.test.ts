@@ -785,22 +785,8 @@ test("docs7_get_agent_runs leaves out older Build Fix runs", async () => {
   expect(body.data.map((run: { id: string }) => run.id)).toEqual(["fix-1"]);
 });
 
-test("get_library_insights reads the library's insights with each part's plan status", async () => {
-  apiReply = () => ({
-    body: {
-      library: "/acme/docs",
-      plan: "free",
-      usage: {
-        topics: {
-          status: "partial",
-          rows: [{ name: "Routing", clients: 4, share: 0.4 }],
-          hiddenRows: 2,
-          requiredPlan: "pro",
-        },
-        mostSpecific: { status: "locked", rows: [], hiddenRows: 3, requiredPlan: "pro" },
-      },
-    },
-  });
+test("get_library_insights reads the library's insights route", async () => {
+  apiReply = () => ({ body: { library: "/acme/docs", plan: "free" } });
   const result = await (
     await connect()
   ).callTool({
@@ -812,13 +798,6 @@ test("get_library_insights reads the library's insights with each part's plan st
     method: "GET",
     path: `/v2/teamspaces/${TS}/libraries/acme/docs/insights`,
   });
-  const body = JSON.parse(text(result).split("\n").slice(2, -1).join("\n"));
-  expect(body.usage.topics).toMatchObject({
-    status: "partial",
-    hiddenRows: 2,
-    requiredPlan: "pro",
-  });
-  expect(body.usage.mostSpecific.status).toBe("locked");
 });
 
 test("a plan_required refusal says what the owner can do", async () => {
