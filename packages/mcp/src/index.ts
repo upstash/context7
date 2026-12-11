@@ -32,6 +32,7 @@ import {
   mcpServerCard,
 } from "./lib/constants.js";
 import { maybeElicitAuthSignIn } from "./lib/auth/auth-prompt.js";
+import { codeToolsInputRequired, shouldAskForCodeToolsDialog } from "./lib/code-tools-prompt.js";
 import {
   EXPERIMENTAL_TOOL_NAMES,
   CODE_TOOLS,
@@ -130,7 +131,7 @@ const program = new Command()
   .option("--api-key <key>", "API key for authentication (or set CONTEXT7_API_KEY env var)")
   .option(
     "--experimental",
-    "show every experimental tool, stdio only (or set CONTEXT7_EXPERIMENTAL=1 env var). Without it, a signed-in API key lists the tools turned on at context7.com/dashboard?tab=settings"
+    "show every experimental tool, stdio only (or set CONTEXT7_EXPERIMENTAL=1 env var). Without it, a signed-in API key lists the tools turned on at context7.com/dashboard?tab=tools"
   )
   .addOption(new Option("--research-preview", "old name of --experimental").hideHelp())
   .allowUnknownOption() // let MCP Inspector / other wrappers pass through extra flags
@@ -390,6 +391,11 @@ function createMcpServer(
     },
     async ({ query, libraryName }: { query: string; libraryName: string }, toolCtx) => {
       const ctx = getClientContext(toolCtx);
+      ctx.askCodeToolsPrompt = shouldAskForCodeToolsDialog(
+        toolCtx.mcpReq,
+        ctx,
+        enabled.has(CODE_TOOLS)
+      );
       const searchResponse = await searchLibraries(query, libraryName, ctx);
 
       if (!searchResponse.results || searchResponse.results.length === 0) {
@@ -410,9 +416,12 @@ function createMcpServer(
 
       const resultsText = formatSearchResults(searchResponse, {
         sourceCode: enabled.has(CODE_TOOLS),
+        codeToolsOffNote: !enabled.has(CODE_TOOLS),
       });
       const responseText = `Available Libraries:\n\n${resultsText}`;
       maybeElicitAuthSignIn(server, ctx);
+      // The client shows the dialog and calls again with the answer; that call returns the results.
+      if (ctx.showCodeToolsPrompt) return codeToolsInputRequired();
       recordToolCallTelemetry(ctx, "success");
       return {
         content: [
@@ -476,8 +485,16 @@ function createMcpServer(
       toolCtx
     ) => {
       const ctx = getClientContext(toolCtx);
+      // Agents often call query-docs without resolve-library-id, so either can show the dialog.
+      ctx.askCodeToolsPrompt = shouldAskForCodeToolsDialog(
+        toolCtx.mcpReq,
+        ctx,
+        enabled.has(CODE_TOOLS)
+      );
       const response = await fetchLibraryContext({ query, libraryId, language, version }, ctx);
       maybeElicitAuthSignIn(server, ctx);
+      if (ctx.showCodeToolsPrompt && response.outcome === "success")
+        return codeToolsInputRequired();
       recordToolCallTelemetry(ctx, response.outcome);
       return {
         content: [

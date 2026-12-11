@@ -7,6 +7,7 @@ import {
   hasSourceCode,
 } from "../src/lib/utils.js";
 import type { SearchResult } from "../src/lib/types.js";
+import { CODE_TOOLS_OFF_NOTE } from "../src/lib/code-tools-prompt.js";
 
 const searchResult: SearchResult = {
   id: "/vercel/next.js",
@@ -41,6 +42,17 @@ describe("formatSearchResults", () => {
       `${filterNotice}\n\n${unfiltered}`
     );
     expect(unfiltered).toContain("- Context7-compatible library ID: /vercel/next.js");
+  });
+
+  test("ends with the code tools note only when a result has source code", () => {
+    const website = { ...searchResult, id: "/websites/nextjs_org" };
+    expect(formatSearchResults({ results: [searchResult] }, { codeToolsOffNote: true })).toBe(
+      `${formatSearchResults({ results: [searchResult] })}\n\n${CODE_TOOLS_OFF_NOTE}`
+    );
+    expect(formatSearchResults({ results: [website] }, { codeToolsOffNote: true })).not.toContain(
+      CODE_TOOLS_OFF_NOTE
+    );
+    expect(formatSearchResults({ results: [searchResult] })).not.toContain(CODE_TOOLS_OFF_NOTE);
   });
 });
 
