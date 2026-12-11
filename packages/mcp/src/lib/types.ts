@@ -126,7 +126,7 @@ export interface ClientContext {
   /** Mutable: set by the upstream API layer when the backend signals the
    *  client should be prompted to sign in. Read by the auth-prompt wrapper. */
   shouldPrompt?: boolean;
-  /** Only a monthly anonymous block can start a local device login. */
+  /** Only a monthly anonymous block can start sign-in. */
   anonymousQuotaBlocked?: boolean;
   invalidApiKey?: boolean;
 }

@@ -360,6 +360,24 @@ function startStubApi(): Promise<string> {
       res.end(JSON.stringify(INVALID_API_KEY_BODY));
       return;
     }
+    const query = url.searchParams.get("query");
+    if (
+      (query === "monthly-block" && !bearer) ||
+      query === "short-limit" ||
+      query === "paid-limit"
+    ) {
+      res.writeHead(429, {
+        "Content-Type": "application/json",
+        "Context7-Quota-Tier": query === "paid-limit" ? "free" : "anonymous",
+      });
+      res.end(
+        JSON.stringify({
+          error: query === "short-limit" ? "rate_limited" : "Quota Exceeded",
+          message: query,
+        })
+      );
+      return;
+    }
     if (apiPath === "/v2/libs/search") {
       res.setHeader("Content-Type", "application/json");
       if (url.searchParams.get("query") === INVALID_JSON_QUERY) {
@@ -2341,6 +2359,99 @@ async function callQueryDocs(target: string, headers: Record<string, string>): P
 function authChecks(): RecordedRequest[] {
   return requests.filter((request) => request.path === "/v2/auth/check");
 }
+
+describe("hosted monthly quota sign-in", () => {
+  let server: Awaited<ReturnType<typeof startHttpChild>>;
+  beforeAll(async () => {
+    server = await startHttpChild({
+      port: 0,
+      environment: { ...childEnv, MCP_AUTH_ENFORCEMENT: "observe" },
+    });
+  });
+  afterAll(() => {
+    server?.child.kill();
+  });
+
+  test("a batch keeps both results instead of inviting a replay of the whole batch", async () => {
+    const response = await fetch(server.url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify(
+        ["ordinary", "monthly-block"].map((query, id) => ({
+          jsonrpc: "2.0",
+          id,
+          method: "tools/call",
+          params: { name: QUERY_DOCS_TOOL, arguments: { libraryId: "/vercel/next.js", query } },
+        }))
+      ),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.has("www-authenticate")).toBe(false);
+    const text = await response.text();
+    expect(text).toContain(STUB_DOCS);
+    expect(text).toContain("monthly-block");
+  });
+
+  test.each(["legacy", "modern"])(
+    "%s client can sign in and retry the blocked lookup",
+    async (era) => {
+      const client = new Client(
+        { name: "quota-test", version: "1" },
+        { versionNegotiation: { mode: era === "modern" ? { pin: "2026-07-28" } : "legacy" } }
+      );
+      let token: string | undefined;
+      const challenges: string[] = [];
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(server.url), {
+          authProvider: {
+            token: async () => token,
+            async onUnauthorized({ response }) {
+              challenges.push(response.headers.get("www-authenticate") ?? "");
+              token = "oat_valid-quota";
+            },
+          },
+        })
+      );
+      try {
+        await client.listTools();
+        const docs = (query: string) =>
+          client.callTool({
+            name: QUERY_DOCS_TOOL,
+            arguments: { libraryId: "/vercel/next.js", query },
+          });
+        expect(await docs("ordinary")).toMatchObject({ content: [{ text: STUB_DOCS }] });
+        expect(await docs("short-limit")).toMatchObject({
+          isError: true,
+          content: [{ text: "short-limit" }],
+        });
+        expect(challenges).toEqual([]);
+        const result =
+          era === "modern"
+            ? await docs("monthly-block")
+            : await client.callTool({
+                name: RESOLVE_LIBRARY_ID_TOOL,
+                arguments: { libraryName: "next", query: "monthly-block" },
+              });
+        expect(challenges).toEqual([
+          'Bearer resource_metadata="https://mcp.context7.com/.well-known/oauth-protected-resource/mcp"',
+        ]);
+        expect(result.content).toMatchObject([
+          { text: expect.stringContaining(era === "modern" ? STUB_DOCS : "/vercel/next.js") },
+        ]);
+        expect(await docs("paid-limit")).toMatchObject({
+          isError: true,
+          content: [{ text: "paid-limit" }],
+        });
+        expect(challenges).toHaveLength(1);
+      } finally {
+        await client.close();
+      }
+    }
+  );
+});
 
 describe("hosted HTTP authentication", () => {
   beforeEach(() => {

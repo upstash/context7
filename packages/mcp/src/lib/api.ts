@@ -77,7 +77,6 @@ async function parseErrorResponse(response: Response, context: ClientContext): P
   }
   if (
     status === 429 &&
-    context.transport === "stdio" &&
     !apiKey &&
     response.headers.get("Context7-Quota-Tier") === "anonymous" &&
     json?.error === "Quota Exceeded"

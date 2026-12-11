@@ -76,6 +76,7 @@ import {
   protectedResourceUrl,
   setBearerChallenge,
   usableApiKey,
+  withQuotaChallenge,
 } from "./lib/mcp-http-auth.js";
 import { mcpRouteFromUrl } from "./lib/mcp-route.js";
 import { attachSkills } from "./lib/skills.js";
@@ -235,6 +236,9 @@ async function runLookup<T>(toolCtx: ServerContext, lookup: (ctx: ClientContext)
     recordToolCallTelemetry(ctx, "error");
     return { reply: await deviceLogin.prompt(ctx, toolCtx.mcpReq) };
   }
+  // Tool calls get a copy of the HTTP context. Signal the enclosing request only.
+  const http = requestContext.getStore();
+  if (http && ctx.anonymousQuotaBlocked) http.anonymousQuotaBlocked = true;
   return { ctx, value };
 }
 
@@ -640,9 +644,12 @@ async function main() {
       : rawMcpHandler;
     // Without onerror, request-conversion / handler.fetch throws are answered
     // with a bare 500 inside the adapter and never reach our express handler.
-    const nodeHandler = toNodeHandler(mcpHandler, {
-      onerror: (error) => console.error("MCP node adapter error:", error),
-    });
+    const nodeHandler = toNodeHandler(
+      { fetch: withQuotaChallenge(mcpHandler.fetch, () => requestContext.getStore()) },
+      {
+        onerror: (error) => console.error("MCP node adapter error:", error),
+      }
+    );
     const authMode = parseMcpAuthMode();
     // Read again per token; parsed here so a typo fails startup, not requests.
     parseOAuthAudienceEnforcement();
