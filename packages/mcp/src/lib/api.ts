@@ -243,10 +243,11 @@ export async function submitDocsFeedback(
 }
 
 /**
- * Seconds a code tool request lets the API wait for an index before it answers "being indexed".
- * The API would otherwise hold it up to 40 s; the agent goes on with query-docs instead.
+ * Seconds a code tool request lets the API wait for a first index before it answers "being
+ * indexed" (the API's limit is 40 s). Most first indexes finish within 25 s, so the call usually
+ * gets the real result; a client without MCP tasks often does not call again after a 202.
  */
-export const CODE_INDEX_WAIT_SECONDS = 5;
+export const CODE_INDEX_WAIT_SECONDS = 25;
 
 /** A sentence of the server's 202 message that tells the agent to wait and call again. */
 const WAIT_ADVICE = /\b(call again|keep calling|meanwhile)\b/i;
