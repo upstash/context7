@@ -8,34 +8,88 @@ on:
         required: false
         type: string
 
+permissions: {}
+
+# Canary versions publish to npm with trusted publishing (OIDC). The branch's
+# install and build scripts run in the pack job, which cannot request an OIDC
+# token; the publish job installs without scripts and publishes the tarballs.
 jobs:
-  canary-release:
-    name: Canary Release
+  pack:
+    name: Build and pack canary
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write # npm trusted publishing
     steps:
       - name: Checkout Repo
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.branch || github.ref }}
+          persist-credentials: false
 
       - name: Setup Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24" # npm 11.5.1+ for trusted publishing
+          node-version: "24"
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           version: 10
 
       - name: Install Dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Version snapshot
+        run: pnpm changeset version --snapshot canary
+
       - name: Build all packages
         run: pnpm build
 
-      - name: Publish Snapshot
-        run: pnpm release:snapshot
+      - name: Pack packages
+        run: pnpm changeset pack --out-dir "$RUNNER_TEMP/canary-pack"
+
+      - name: Upload packed packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: canary-pack
+          path: ${{ runner.temp }}/canary-pack
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish canary to npm
+    needs: pack
+    runs-on: ubuntu-latest
+    environment: npm-canary
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.branch || github.ref }}
+          persist-credentials: false
+
+      # npm 11.5.1 or later (bundled with Node 24) is needed for trusted publishing.
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          version: 10
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Download packed packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: canary-pack
+          path: ${{ runner.temp }}/canary-pack
+
+      - name: Publish snapshot
+        run: pnpm changeset publish --from-pack-dir "$RUNNER_TEMP/canary-pack" --tag canary --no-git-tag

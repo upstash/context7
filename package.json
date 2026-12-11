@@ -19,9 +19,7 @@
     "lint": "pnpm -r run lint",
     "lint:check": "pnpm -r run lint:check",
     "format": "pnpm -r run format",
-    "format:check": "pnpm -r run format:check",
-    "release": "pnpm build && changeset publish",
-    "release:snapshot": "changeset version --snapshot canary && pnpm build && changeset publish --tag canary --no-git-tag"
+    "format:check": "pnpm -r run format:check"
   },
   "repository": {
     "type": "git",
