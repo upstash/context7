@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       branch:
-        description: "Branch to release from (defaults to current branch)"
+        description: "Branch to release from (dispatch from master; defaults to master)"
         required: false
         type: string
 
@@ -60,6 +60,9 @@ jobs:
     name: Publish canary to npm
     needs: pack
     runs-on: ubuntu-latest
+    # Restrict this environment to master in the repository settings and name
+    # it in the npm trusted publisher: dispatch from master and pick the branch
+    # with the input, so a branch's edited copy of this file cannot publish.
     environment: npm-canary
     permissions:
       contents: read
