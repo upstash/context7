@@ -9,7 +9,8 @@ import { log } from "../utils/logger.js";
 import { checkboxWithHover } from "../utils/prompts.js";
 import { trackEvent } from "../utils/tracking.js";
 import { installSkillFiles } from "../utils/installer.js";
-import { writeChecked } from "../utils/checked-path.js";
+import { removeChecked, writeChecked } from "../utils/checked-path.js";
+import { entryExists } from "../utils/path-exists.js";
 import { performLogin } from "./auth.js";
 import { saveTokens, getValidAccessToken } from "../utils/auth.js";
 import type { SkillFile } from "../types.js";
@@ -29,6 +30,7 @@ import {
   ruleTarget,
   setupMcpTarget,
   skillsTarget,
+  legacySkillsTarget,
   type AgentTarget,
 } from "../setup/agents.js";
 import {
@@ -449,7 +451,9 @@ async function setupAgent(
   rulePath: string;
   skillStatus: string;
   skillPath: string;
+  legacySkill?: LegacySkillRemoval;
   signInCommand?: string;
+  ruleNote?: string;
 }> {
   const agent = getAgent(agentName);
   const mcp = await setupMcpTarget(agentName, scope);
@@ -523,6 +527,9 @@ async function setupAgent(
   } catch (err) {
     skillStatus = `failed: ${err instanceof Error ? err.message : String(err)}`;
   }
+  const legacySkill = skillStatus.startsWith("failed")
+    ? undefined
+    : await removeLegacySkill(agentName, scope, agent.skill.name);
 
   return {
     agent: agent.displayName,
@@ -532,11 +539,53 @@ async function setupAgent(
     rulePath,
     skillStatus,
     skillPath,
+    legacySkill,
     signInCommand,
+    ruleNote: ruleNote(agentName, scope),
   };
 }
 
-function logSkillStatus(skillStatus: string, skillPath: string): void {
+type LegacySkillRemoval = { path: string; error?: string };
+
+/**
+ * Deletes the copy of a skill that an older setup installed in the agent's previous skills
+ * folder, which the agent may still load next to the new one. Undefined when there is none.
+ */
+async function removeLegacySkill(
+  agentName: SetupAgent,
+  scope: Scope,
+  skillName: string
+): Promise<LegacySkillRemoval | undefined> {
+  const legacy = legacySkillsTarget(agentName, scope)?.child(skillName);
+  if (!legacy) return undefined;
+  try {
+    if (!(await entryExists(legacy.path))) return undefined;
+    await removeChecked(await legacy.checked("delete"), { recursive: true });
+    return { path: legacy.path };
+  } catch (err) {
+    return { path: legacy.path, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** A note for agents that do not load the rule file in this scope. */
+function ruleNote(agentName: SetupAgent, scope: Scope): string | undefined {
+  const rule = getAgent(agentName).rule;
+  return rule.kind === "file" ? rule.note?.(scope) : undefined;
+}
+
+function logRule(ruleStatus: string, rulePath: string, note: string | undefined): void {
+  const ruleIcon =
+    ruleStatus === "installed" || ruleStatus === "updated" ? pc.green("+") : pc.dim("~");
+  log.plain(`    ${ruleIcon} Rule ${ruleStatus}`);
+  log.plain(`      ${pc.dim(rulePath)}`);
+  if (note) log.plain(`      ${pc.yellow("note:")} ${note}`);
+}
+
+function logSkillStatus(
+  skillStatus: string,
+  skillPath: string,
+  legacySkill?: LegacySkillRemoval
+): void {
   const skillFailed = skillStatus.startsWith("failed:");
   const skillIcon = skillStatus.startsWith("installed")
     ? pc.green("+")
@@ -552,6 +601,13 @@ function logSkillStatus(skillStatus: string, skillPath: string): void {
         `      ${pc.yellow("tip:")} fix permissions with: ${pc.cyan(`sudo chown -R $(whoami) ${dirname(dirname(skillPath))}`)}`
       );
     }
+  }
+  if (legacySkill?.error) {
+    log.plain(`    ${pc.red("✖")} Old copy not removed: ${legacySkill.error}`);
+    log.plain(`      ${pc.dim(legacySkill.path)}`);
+  } else if (legacySkill) {
+    log.plain(`    ${pc.dim("-")} Old copy removed`);
+    log.plain(`      ${pc.dim(legacySkill.path)}`);
   }
 }
 
@@ -595,10 +651,8 @@ async function setupMcp(
     if (r.signInCommand) {
       log.plain(`      ${pc.yellow("next:")} sign in with ${pc.cyan(r.signInCommand)}`);
     }
-    const ruleIcon = r.ruleStatus === "installed" ? pc.green("+") : pc.dim("~");
-    log.plain(`    ${ruleIcon} Rule ${r.ruleStatus}`);
-    log.plain(`      ${pc.dim(r.rulePath)}`);
-    logSkillStatus(r.skillStatus, r.skillPath);
+    logRule(r.ruleStatus, r.rulePath, r.ruleNote);
+    logSkillStatus(r.skillStatus, r.skillPath, r.legacySkill);
   }
   log.blank();
 
@@ -609,7 +663,14 @@ async function setupCliAgent(
   agentName: SetupAgent,
   scope: Scope,
   skillFiles: Array<{ path: string; content: string }>
-): Promise<{ skillPath: string; skillStatus: string; rulePath: string; ruleStatus: string }> {
+): Promise<{
+  skillPath: string;
+  skillStatus: string;
+  rulePath: string;
+  ruleStatus: string;
+  ruleNote?: string;
+  legacySkill?: LegacySkillRemoval;
+}> {
   const skills = skillsTarget(agentName, scope);
 
   let skillStatus: string;
@@ -620,6 +681,9 @@ async function setupCliAgent(
   } catch (err) {
     skillStatus = `failed: ${err instanceof Error ? err.message : String(err)}`;
   }
+  const legacySkill = skillStatus.startsWith("failed")
+    ? undefined
+    : await removeLegacySkill(agentName, scope, "find-docs");
   const skillPath = skills.child("find-docs").path;
 
   let ruleStatus: string;
@@ -637,7 +701,14 @@ async function setupCliAgent(
     rulePath = "";
   }
 
-  return { skillPath, skillStatus, rulePath, ruleStatus };
+  return {
+    skillPath,
+    skillStatus,
+    rulePath,
+    ruleStatus,
+    ruleNote: ruleNote(agentName, scope),
+    legacySkill,
+  };
 }
 
 async function setupCli(options: SetupOptions): Promise<void> {
@@ -665,6 +736,8 @@ async function setupCli(options: SetupOptions): Promise<void> {
     skillStatus: string;
     rulePath: string;
     ruleStatus: string;
+    ruleNote?: string;
+    legacySkill?: LegacySkillRemoval;
   }> = [];
 
   for (const agentName of agents) {
@@ -679,11 +752,8 @@ async function setupCli(options: SetupOptions): Promise<void> {
   log.blank();
   for (const r of results) {
     log.plain(`  ${pc.bold(r.agent)}`);
-    logSkillStatus(r.skillStatus, r.skillPath);
-    const ruleIcon =
-      r.ruleStatus === "installed" || r.ruleStatus === "updated" ? pc.green("+") : pc.dim("~");
-    log.plain(`    ${ruleIcon} Rule ${r.ruleStatus}`);
-    log.plain(`      ${pc.dim(r.rulePath)}`);
+    logSkillStatus(r.skillStatus, r.skillPath, r.legacySkill);
+    logRule(r.ruleStatus, r.rulePath, r.ruleNote);
   }
   log.blank();
 
