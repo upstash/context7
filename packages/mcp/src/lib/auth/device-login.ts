@@ -97,14 +97,17 @@ export class DeviceLogin {
 
   async prompt(ctx: ClientContext, req: LoginRequest, initialized?: ClientCapabilities) {
     const attempt = this.attempt;
-    if (typeof attempt === "object" && Date.now() >= attempt.expires) return failure();
-    if (attempt === "starting" || (typeof attempt === "object" && attempt.phase === "prompt")) {
+    if (attempt === "finished") return failure();
+    if (typeof attempt === "object") {
+      if (Date.now() >= attempt.expires) return failure();
+      if (attempt.phase === "polling") return this.browserInstructions(attempt);
+    }
+    // The client may fail to show the prompt without ever sending a response.
+    if (attempt !== "idle") {
       return failure(
-        "Context7 sign-in is in progress. Finish the current prompt, then retry the lookup."
+        "If you see a Context7 sign-in prompt, finish it and retry the lookup. If no prompt appeared, configure a free API key from https://context7.com/dashboard in your MCP client."
       );
     }
-    if (typeof attempt === "object") return this.browserInstructions(attempt);
-    if (attempt === "finished") return failure();
     // Legacy clients advertise capabilities at initialize. The SDK translates
     // inputRequired into a prompt and resumes the handler on their behalf.
     const envelope = req.envelope as Record<string, ClientCapabilities> | undefined;
@@ -125,10 +128,7 @@ export class DeviceLogin {
     this.attempt = "starting";
     try {
       const response = await post("code", { hostname: hostname() });
-      if (!response.ok) {
-        this.attempt = "finished";
-        return failure();
-      }
+      if (!response.ok) throw new Error("Device login unavailable");
       const { user_code, device_code, expires_in, interval } = authorization.parse(
         await response.json()
       );

@@ -73,7 +73,9 @@ test("concurrent lookups wait for the existing sign-in prompt", async () => {
   const starting = await login.prompt({}, request);
   await first;
   for (const reply of [starting, await login.prompt({}, request)]) {
-    expect(reply).toMatchObject({ content: [{ text: expect.stringContaining("in progress") }] });
+    expect(reply).toMatchObject({
+      content: [{ text: expect.stringContaining("finish it and retry") }],
+    });
   }
   expect(api).toHaveBeenCalledOnce();
 });

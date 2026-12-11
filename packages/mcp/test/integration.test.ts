@@ -3078,23 +3078,42 @@ describe("local monthly quota sign-in", () => {
     return { client, prompts };
   }
 
+  test.for([true, false])(
+    "a failed prompt offers manual setup (legacy: %s)",
+    async (legacy, { onTestFinished }) => {
+      const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+      onTestFinished(() => rm(dir, { recursive: true, force: true }));
+      const { client } = await connectLocal(dir, "codex-mcp-client", {}, legacy);
+      onTestFinished(() => client.close());
+      let attempted = false;
+      client.setRequestHandler("elicitation/create", async () => {
+        attempted = true;
+        throw new Error("Prompt unavailable");
+      });
+      // Clients surface the failed prompt either as a tool error or a rejection.
+      await client.callTool(lookup).catch(() => undefined);
+      expect(attempted).toBe(true);
+      expect(await client.callTool(search)).toMatchObject({
+        isError: true,
+        content: [{ text: expect.stringContaining("https://context7.com/dashboard") }],
+      });
+    }
+  );
+
   test("a late anonymous block retries with the concurrently approved key", async ({
     onTestFinished,
   }) => {
     const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
     onTestFinished(() => rm(dir, { recursive: true, force: true }));
     const { client, prompts } = await connectLocal(dir, "claude-code");
-    try {
-      const results = await Promise.all([
-        client.callTool({ ...lookup, arguments: { ...lookup.arguments, query: "late-block" } }),
-        client.callTool(lookup),
-      ]);
-      for (const result of results)
-        expect(result).toMatchObject({ content: [{ text: "Authorized docs" }] });
-      expect(prompts).toHaveLength(1);
-    } finally {
-      await client.close();
-    }
+    onTestFinished(() => client.close());
+    const results = await Promise.all([
+      client.callTool({ ...lookup, arguments: { ...lookup.arguments, query: "late-block" } }),
+      client.callTool(lookup),
+    ]);
+    for (const result of results)
+      expect(result).toMatchObject({ content: [{ text: "Authorized docs" }] });
+    expect(prompts).toHaveLength(1);
   });
 
   test("legacy clients can sign in using capabilities from initialize", async ({
@@ -3103,14 +3122,11 @@ describe("local monthly quota sign-in", () => {
     const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
     onTestFinished(() => rm(dir, { recursive: true, force: true }));
     const { client, prompts } = await connectLocal(dir, "legacy-client", {}, true);
-    try {
-      expect(await client.callTool(lookup)).toMatchObject({
-        content: [{ text: "Authorized docs" }],
-      });
-      expect(prompts).toMatchObject([{ mode: "url" }]);
-    } finally {
-      await client.close();
-    }
+    onTestFinished(() => client.close());
+    expect(await client.callTool(lookup)).toMatchObject({
+      content: [{ text: "Authorized docs" }],
+    });
+    expect(prompts).toMatchObject([{ mode: "url" }]);
   });
 
   test("retries approved docs, persists across restarts and isolates API overrides", async ({
