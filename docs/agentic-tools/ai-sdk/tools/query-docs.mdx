@@ -97,6 +97,10 @@ You can import Server Components into Client Components...
 No documentation found for library "/invalid/library". This might have happened because you used an invalid Context7-compatible library ID. Use 'resolveLibraryId' to get a valid ID.
 ```
 
+#### When no documentation is found
+
+The tool returns the text above when the API answers 404 (an unknown library ID, or no documentation that matches the query) or returns nothing. Check the ID with `resolveLibraryId`. Other errors come back as `Error fetching documentation for "<id>": <message>`.
+
 ## Examples
 
 ### Basic Usage with Both Tools
