@@ -261,6 +261,9 @@ importers:
       jose:
         specifier: ^6.2.12
         version: 6.2.15
+      open:
+        specifier: ^11.0.4
+        version: 11.0.4
       undici:
         specifier: ^7.30.0
         version: 7.30.1

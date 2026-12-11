@@ -1,0 +1,214 @@
+import {
+  CLIENT_CAPABILITIES_META_KEY,
+  inputRequired,
+  inputResponse,
+  type ClientCapabilities,
+  type ServerContext,
+} from "@modelcontextprotocol/server";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { homedir, hostname } from "node:os";
+import { isAbsolute, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { z } from "zod";
+import { CONTEXT7_API_BASE_URL } from "../constants.js";
+import type { ClientContext } from "../types.js";
+
+const API = "https://context7.com/api";
+const authorization = z.object({
+  user_code: z.string().regex(/^[A-Z]{4}-[A-Z]{4}$/),
+  device_code: z.string().min(1),
+  expires_in: z.number().positive().max(600),
+  interval: z.number().positive().default(5),
+});
+const token = z.object({
+  access_token: z.string().optional(),
+  error: z.string().optional(),
+  reason: z.string().optional(),
+});
+const SIGN_IN = "Sign in (opens browser)";
+const FALLBACK =
+  "Context7's monthly anonymous limit is reached. For higher limits, sign in free with npx ctx7@latest setup --mcp --oauth.";
+
+function configDir() {
+  const xdg = process.env.XDG_CONFIG_HOME;
+  return join(xdg && isAbsolute(xdg) ? xdg : join(homedir(), ".config"), "context7");
+}
+
+// Keep the CLI's account independent. Never send a saved cloud key to an API override.
+function loadKey() {
+  try {
+    const key = readFileSync(join(configDir(), "mcp-key"), "utf8").trim();
+    if (key.startsWith("ctx7sk-")) return key;
+  } catch {
+    // No readable key yet.
+  }
+}
+
+function persist(key: string) {
+  const dir = configDir();
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const tmp = join(dir, `mcp-key.${randomUUID()}`);
+  writeFileSync(tmp, key, { flag: "wx", mode: 0o600 });
+  try {
+    renameSync(tmp, join(dir, "mcp-key"));
+  } catch (error) {
+    unlinkSync(tmp);
+    throw error;
+  }
+}
+
+function post(endpoint: "code" | "token", fields: Record<string, string>) {
+  return fetch(`${API}/oauth/device/${endpoint}`, {
+    method: "POST",
+    body: new URLSearchParams({ client_id: "context7-mcp", ...fields }),
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+}
+
+function failure(text = FALLBACK) {
+  return { isError: true, content: [{ type: "text" as const, text }] };
+}
+
+type LoginRequest = Pick<ServerContext["mcpReq"], "envelope" | "inputResponses">;
+
+type Login = {
+  mode: "form" | "url";
+  url: string;
+  deviceCode: string;
+  expires: number;
+  interval: number;
+};
+
+// One instance per local process. The secret device code never travels over MCP.
+export class DeviceLogin {
+  key = loadKey();
+  private prompted = false;
+  private pending?: Login;
+
+  // Invalidate only the rejected key in memory. A different process may
+  // have saved a new key in the meantime, so never delete the file here.
+  rejectKey(rejected: string) {
+    if (this.key !== rejected) return;
+    const saved = loadKey();
+    this.key = saved === rejected ? undefined : saved;
+  }
+
+  async prompt(ctx: ClientContext, req: LoginRequest) {
+    if (this.prompted) return failure();
+    // Only the modern protocol can resume a tool with inputResponses. Codex
+    // advertises URL mode too, but its terminal only handles forms.
+    const envelope = req.envelope as Record<string, ClientCapabilities> | undefined;
+    const caps = envelope?.[CLIENT_CAPABILITIES_META_KEY]?.elicitation;
+    const urlMode = caps?.url && !ctx.clientInfo?.ide?.toLowerCase().includes("codex");
+    const formMode = caps && (caps.form || Object.keys(caps).length === 0);
+    if (!urlMode && !formMode) return failure();
+
+    this.prompted = true;
+    try {
+      const response = await post("code", { hostname: hostname() });
+      if (!response.ok) return failure();
+      const { user_code, device_code, expires_in, interval } = authorization.parse(
+        await response.json()
+      );
+      const url = `https://context7.com/oauth/device?user_code=${user_code}`;
+      this.pending = {
+        mode: urlMode ? "url" : "form",
+        url,
+        deviceCode: device_code,
+        expires: Date.now() + expires_in * 1000,
+        interval: Math.max(5, interval) * 1000,
+      };
+      const message = `Context7 limit reached. Sign in free and confirm ${user_code} to save a key for local Context7 MCP.`;
+      const signin = urlMode
+        ? inputRequired.elicitUrl({ message, url })
+        : inputRequired.elicit({
+            message: `${message} If the browser doesn't open, visit ${url}`,
+            requestedSchema: {
+              type: "object",
+              properties: {
+                choice: { type: "string", title: "Connect Context7?", enum: [SIGN_IN, "Not now"] },
+              },
+              required: ["choice"],
+            },
+          });
+      return inputRequired({ inputRequests: { signin } });
+    } catch {
+      return failure();
+    }
+  }
+
+  async resume(req: LoginRequest) {
+    const answer = inputResponse(req.inputResponses, "signin");
+    if (answer.kind === "missing") return;
+    const login = this.pending;
+    this.pending = undefined;
+    if (!login || Date.now() >= login.expires) return failure();
+    if (
+      answer.kind !== "elicit" ||
+      answer.action !== "accept" ||
+      (login.mode === "form" && answer.content?.choice !== SIGN_IN)
+    ) {
+      return failure("Context7 monthly limit reached. Sign-in skipped.");
+    }
+
+    if (login.mode === "form") {
+      // Only open a browser after an explicit selection. The prompt also
+      // includes the link for remote terminals and machines without a GUI.
+      void import("open")
+        .then(({ default: open }) => open(login.url))
+        .catch(() => {
+          console.error("Could not open the browser. Use the Context7 link in the prompt.");
+        });
+    }
+    // Keep polling after a slow browser login, without exhausting the client's
+    // tool timeout. A later lookup can use the key as soon as approval arrives.
+    const result = await Promise.race([this.poll(login), delay(30_000, "pending", { ref: false })]);
+    if (result === "approved") return;
+    if (result === "pending") {
+      return failure("Finish signing in to Context7 in the browser, then retry the lookup.");
+    }
+    return failure(result === "denied" ? "Context7 sign-in was declined." : FALLBACK);
+  }
+
+  private async poll(login: Login) {
+    // URL clients return after the user has left the approval page.
+    let wait = login.mode === "url" ? 0 : login.interval;
+    while (Date.now() + wait < login.expires) {
+      if (wait) await delay(wait, undefined, { ref: false });
+      wait = login.interval;
+      try {
+        const response = await post("token", {
+          device_code: login.deviceCode,
+          grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+        });
+        const { access_token, error, reason } = token.parse(await response.json());
+        if (response.ok && access_token?.startsWith("ctx7sk-")) {
+          this.key = access_token;
+          try {
+            persist(access_token);
+          } catch {
+            console.error("Could not save Context7 sign-in. Connected for this session only.");
+          }
+          return "approved";
+        }
+        if (error === "access_denied" && !reason) return "denied";
+        if (error === "slow_down" || response.status === 429) {
+          login.interval += 5000;
+          wait = login.interval;
+        } else if (error !== "authorization_pending" && response.status < 500) {
+          return "failed";
+        }
+      } catch {
+        login.interval += 5000;
+        wait = login.interval;
+      }
+    }
+    return "failed";
+  }
+}
+
+export function localDeviceLogin() {
+  if (CONTEXT7_API_BASE_URL === API) return new DeviceLogin();
+}

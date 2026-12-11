@@ -55,6 +55,12 @@ Check out our [project addition guide](https://context7.com/docs/adding-librarie
 - Cursor, Claude Code, VSCode, Devin Desktop or another MCP Client
 - Context7 API Key (Optional) for higher rate limits and private repositories (Get yours by creating an account at [context7.com/dashboard](https://context7.com/dashboard?tab=settings))
 
+### Signing in at the monthly limit
+
+If you use the local MCP server without a key, compatible clients offer browser sign-in once per session when a docs lookup hits the monthly anonymous limit. Check that the code and device match, choose a teamspace on the Context7 CLI login page, and select **Log in**. If your client asks, return to it and confirm you're done. For a slow sign-in, retry the lookup after approval.
+
+The local server saves the teamspace key in `~/.config/context7/mcp-key` (or `$XDG_CONFIG_HOME/context7/mcp-key`). Future local clients using that file count against the same teamspace. Explicit keys take priority. Hosted servers, custom API endpoints and the Context7 CLI do not use this file. To disconnect, remove the file and restart the local server. Revoke the key in the Context7 dashboard to stop all use.
+
 > [!TIP]
 > **Recommended Post-Setup: Add a Rule to Auto-Invoke Context7**
 >

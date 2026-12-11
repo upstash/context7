@@ -3,12 +3,13 @@ import { Client } from "@modelcontextprotocol/client";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/client/stdio";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
-import { readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { execSync } from "node:child_process";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createDecipheriv, createHash, createHmac } from "node:crypto";
 import http from "node:http";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import { createInstructionsExperiment } from "../src/lib/instructions-experiment.js";
 import type { InstructionsVariant } from "../src/lib/types.js";
@@ -2931,4 +2932,104 @@ describe("code tools", () => {
       await client.close();
     }
   });
+});
+
+describe("local monthly quota sign-in", () => {
+  const lookup = { name: QUERY_DOCS_TOOL, arguments: { libraryId: "/a/b", query: "docs" } };
+  const search = { name: RESOLVE_LIBRARY_ID_TOOL, arguments: { libraryName: "b", query: "docs" } };
+
+  async function connectLocal(dir: string, name: string, env: Record<string, string> = {}) {
+    const client = new Client(
+      { name, version: "1.0" },
+      {
+        versionNegotiation: { mode: { pin: "2026-07-28" } },
+        capabilities: { elicitation: { url: {}, form: {} } },
+      }
+    );
+    const prompts: unknown[] = [];
+    client.setRequestHandler("elicitation/create", async ({ params }) => {
+      prompts.push(params);
+      return params.mode === "url" ? { action: "accept" } : { action: "decline" };
+    });
+    const fixture = path.join(PKG_ROOT, "test/fixtures/device-api.mjs");
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: ["--import", pathToFileURL(fixture).href, DIST],
+        env: { ...getDefaultEnvironment(), XDG_CONFIG_HOME: dir, ...env },
+      })
+    );
+    return { client, prompts };
+  }
+
+  test("retries approved docs, persists across restarts and isolates API overrides", async ({
+    onTestFinished,
+  }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const { client, prompts } = await connectLocal(dir, "claude-code");
+    try {
+      expect(
+        await client.callTool({ ...lookup, arguments: { ...lookup.arguments, query: "burst" } })
+      ).toMatchObject({ isError: true });
+      expect(prompts).toEqual([]);
+      expect(await client.callTool(lookup)).toMatchObject({
+        content: [{ text: "Authorized docs" }],
+      });
+      expect(prompts).toMatchObject([
+        { mode: "url", url: "https://context7.com/oauth/device?user_code=BCDF-GHJK" },
+      ]);
+      expect(JSON.stringify(prompts)).not.toContain("private");
+      if (process.platform !== "win32") {
+        expect((await stat(path.join(dir, "context7/mcp-key"))).mode & 0o777).toBe(0o600);
+      }
+    } finally {
+      await client.close();
+    }
+    for (const [env, expected] of [
+      [{}, "Authorized docs"],
+      [{ CONTEXT7_API_KEY: "ctx7sk-explicit" }, "Explicit docs"],
+      [{ CONTEXT7_API_KEY: "ctx7sk-revoked" }, "Invalid key"],
+      [{ CONTEXT7_API_URL: "https://other.invalid/api" }, "Monthly quota exceeded."],
+    ] as const) {
+      const next = await connectLocal(dir, "claude-code", env);
+      try {
+        expect(await next.client.callTool(lookup)).toMatchObject({ content: [{ text: expected }] });
+        expect(next.prompts).toEqual([]);
+      } finally {
+        await next.client.close();
+      }
+    }
+  }, 30000);
+
+  test("recovers from a revoked device key and can sign in again", async ({ onTestFinished }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    await mkdir(path.join(dir, "context7"));
+    await writeFile(path.join(dir, "context7/mcp-key"), "ctx7sk-revoked", { mode: 0o600 });
+    const { client, prompts } = await connectLocal(dir, "claude-code");
+    try {
+      expect(await client.callTool(lookup)).toMatchObject({
+        content: [{ text: "Authorized docs" }],
+      });
+      expect(prompts).toHaveLength(1);
+    } finally {
+      await client.close();
+    }
+  }, 15000);
+
+  test("Codex gets a form and declining suppresses further prompts across tools", async ({
+    onTestFinished,
+  }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const { client, prompts } = await connectLocal(dir, "codex-mcp-client");
+    try {
+      expect(await client.callTool(search)).toMatchObject({ isError: true });
+      expect(await client.callTool(lookup)).toMatchObject({ isError: true });
+      expect(prompts).toMatchObject([{ requestedSchema: { type: "object" } }]);
+    } finally {
+      await client.close();
+    }
+  }, 15000);
 });

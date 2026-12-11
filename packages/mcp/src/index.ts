@@ -31,6 +31,7 @@ import {
   SERVER_TITLE,
   mcpServerCard,
 } from "./lib/constants.js";
+import { localDeviceLogin } from "./lib/auth/device-login.js";
 import { maybeElicitAuthSignIn } from "./lib/auth/auth-prompt.js";
 import {
   EXPERIMENTAL_TOOL_NAMES,
@@ -188,6 +189,7 @@ let instructionsExperiment = createInstructionsExperiment(undefined);
 
 // Global state for stdio mode only
 let stdioApiKey: string | undefined;
+let deviceLogin: ReturnType<typeof localDeviceLogin>;
 let stdioClientInfo: { ide?: string; version?: string } | undefined;
 // One session ID per stdio process.
 let stdioSessionId: string | undefined;
@@ -208,13 +210,31 @@ function getClientContext(toolCtx: ServerContext): ClientContext {
 
   // stdio mode: envelope (modern clients) or globals (legacy initialize)
   return {
-    apiKey: stdioApiKey,
+    apiKey: stdioApiKey ?? deviceLogin?.key,
     clientInfo: requestClientInfo ?? stdioClientInfo,
     transport: "stdio",
     sessionId: stdioSessionId,
     conversationId,
     experimentalTools: stdioExperimentalTools,
   };
+}
+
+/** Only these read-only tools can resume a login or retry after key revocation. */
+async function runLookup<T>(toolCtx: ServerContext, lookup: (ctx: ClientContext) => Promise<T>) {
+  const stopped = await deviceLogin?.resume(toolCtx.mcpReq);
+  if (stopped) return { reply: stopped };
+  let ctx = getClientContext(toolCtx);
+  let value = await lookup(ctx);
+  if (deviceLogin && ctx.invalidApiKey && ctx.apiKey) {
+    deviceLogin.rejectKey(ctx.apiKey);
+    ctx = getClientContext(toolCtx);
+    value = await lookup(ctx);
+  }
+  if (deviceLogin && ctx.anonymousQuotaBlocked) {
+    recordToolCallTelemetry(ctx, "error");
+    return { reply: await deviceLogin.prompt(ctx, toolCtx.mcpReq) };
+  }
+  return { ctx, value };
 }
 
 type JsonRpcId = string | number;
@@ -389,8 +409,9 @@ function createMcpServer(
       },
     },
     async ({ query, libraryName }: { query: string; libraryName: string }, toolCtx) => {
-      const ctx = getClientContext(toolCtx);
-      const searchResponse = await searchLibraries(query, libraryName, ctx);
+      const lookup = await runLookup(toolCtx, (ctx) => searchLibraries(query, libraryName, ctx));
+      if (lookup.reply) return lookup.reply;
+      const { ctx, value: searchResponse } = lookup;
 
       if (!searchResponse.results || searchResponse.results.length === 0) {
         const text = searchResponse.error ?? formatSearchResults(searchResponse);
@@ -475,8 +496,11 @@ function createMcpServer(
       }: { query: string; libraryId: string; language?: string; version?: string },
       toolCtx
     ) => {
-      const ctx = getClientContext(toolCtx);
-      const response = await fetchLibraryContext({ query, libraryId, language, version }, ctx);
+      const lookup = await runLookup(toolCtx, (ctx) =>
+        fetchLibraryContext({ query, libraryId, language, version }, ctx)
+      );
+      if (lookup.reply) return lookup.reply;
+      const { ctx, value: response } = lookup;
       maybeElicitAuthSignIn(server, ctx);
       recordToolCallTelemetry(ctx, response.outcome);
       return {
@@ -919,10 +943,10 @@ async function main() {
     const keySources = [cliOptions.apiKey, process.env.CONTEXT7_API_KEY];
     stdioApiKey = keySources.map(usableApiKey).find((key) => key !== undefined);
     if (!stdioApiKey && keySources.some((value) => value?.trim())) {
-      console.error(
-        "The API key is an unset variable placeholder such as ${CONTEXT7_API_KEY}. Running without an API key."
-      );
+      console.error("Ignoring an unset API key placeholder such as ${CONTEXT7_API_KEY}.");
     }
+    if (!stdioApiKey) deviceLogin = localDeviceLogin();
+    const initialKey = stdioApiKey ?? deviceLogin?.key;
     const stdioExperimental =
       experimentalFlag ||
       isEnabledFlag(process.env.CONTEXT7_EXPERIMENTAL) ||
@@ -932,7 +956,7 @@ async function main() {
     stdioExperimentalTools = stdioExperimental
       ? EXPERIMENTAL_TOOL_NAMES
       : await fetchExperimentalTools(
-          { apiKey: stdioApiKey, transport: "stdio", sessionId: stdioSessionId },
+          { apiKey: initialKey, transport: "stdio", sessionId: stdioSessionId },
           (cause) =>
             console.error(
               `Could not read your experimental tools choice: ${cause}. The server lists no experimental tools until it restarts.`
@@ -945,7 +969,11 @@ async function main() {
 
     const stdioHandle = serveStdio(
       (mcpContext) => {
-        const server = createMcpServer(mcpContext, stdioExperimentalTools, !!stdioApiKey);
+        const server = createMcpServer(
+          mcpContext,
+          stdioExperimentalTools,
+          !!(stdioApiKey ?? deviceLogin?.key)
+        );
 
         // Capture client info from MCP initialize handshake (stdio only — HTTP
         // mode plumbs client info through requestContext per request).
