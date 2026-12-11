@@ -14,6 +14,9 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      # npm Trusted Publishing: npm exchanges this job's GitHub identity for a
+      # short-lived publish token.
+      id-token: write
     outputs:
       published: ${{ steps.changesets.outputs.published }}
       published-packages: ${{ steps.changesets.outputs.published-packages }}
@@ -41,15 +44,15 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: "22"
+          # Writes an .npmrc that names $NODE_AUTH_TOKEN and holds no secret.
+          # The token is set on the publish step only, so the code that runs
+          # during install and build cannot read it.
+          registry-url: "https://registry.npmjs.org"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
           version: 10
-
-      - name: Configure npm authentication
-        run: |
-          echo "//registry.npmjs.org/:_authToken=${{ secrets.NPM_TOKEN }}" > ~/.npmrc
 
       - name: Install Dependencies
         run: pnpm install --frozen-lockfile
@@ -57,16 +60,30 @@ jobs:
       - name: Build all packages
         run: pnpm build
 
+      # pnpm 10 publishes through the npm CLI. Trusted Publishing needs npm
+      # 11.5.1 or later, and Node 22 ships npm 10. This copy is installed apart
+      # from the bundled npm, after the build, and only the publish step uses it.
+      - name: Install npm 11 for publishing
+        run: npm install --prefix "$RUNNER_TEMP/npm-publish" --ignore-scripts --no-audit --no-fund npm@11.21.3
+
       - name: Create Release PR or Publish
         id: changesets
         uses: changesets/action@v2
         with:
-          publish-script: pnpm release
+          # The packages are built above. "pnpm release" would build them
+          # again in this step, with the npm token in the environment.
+          publish-script: pnpm exec changeset publish
           commit-message: "chore(release): version packages"
           pr-title: "chore(release): version packages"
           github-token: ${{ steps.app-token.outputs.token || github.token }}
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          # npm tries Trusted Publishing first and uses this token only when
+          # that fails. Remove it once every package has a trusted publisher.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          # pnpm 10 runs the npm next to the Node binary, whatever PATH says,
+          # unless its npm-path setting names another one. npm 11 prints an
+          # "Unknown env config" warning for this variable; it is harmless.
+          npm_config_npm_path: ${{ runner.temp }}/npm-publish/node_modules/.bin/npm
 
   publish-mcpb:
     name: Upload mcpb Bundle to GitHub Release
