@@ -74,6 +74,7 @@ import {
   protectedResourceUrl,
   setBearerChallenge,
   usableApiKey,
+  withQuotaChallenge,
 } from "./lib/mcp-http-auth.js";
 import { mcpRouteFromUrl } from "./lib/mcp-route.js";
 import { attachSkills } from "./lib/skills.js";
@@ -615,9 +616,12 @@ async function main() {
       : rawMcpHandler;
     // Without onerror, request-conversion / handler.fetch throws are answered
     // with a bare 500 inside the adapter and never reach our express handler.
-    const nodeHandler = toNodeHandler(mcpHandler, {
-      onerror: (error) => console.error("MCP node adapter error:", error),
-    });
+    const nodeHandler = toNodeHandler(
+      { fetch: withQuotaChallenge(mcpHandler.fetch, () => requestContext.getStore()) },
+      {
+        onerror: (error) => console.error("MCP node adapter error:", error),
+      }
+    );
     const authMode = parseMcpAuthMode();
     // Read again per token; parsed here so a typo fails startup, not requests.
     parseOAuthAudienceEnforcement();
@@ -680,6 +684,7 @@ async function main() {
           apiKey,
           clientInfo: extractClientInfoFromUserAgent(req.headers["user-agent"]),
           mcpAuthMode: enforcementMode,
+          quota: { anonymousBlocked: false },
           mcpEndpoint: endpoint,
           plugin,
           transport: "http",

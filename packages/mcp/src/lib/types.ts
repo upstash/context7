@@ -126,4 +126,6 @@ export interface ClientContext {
   /** Mutable: set by the upstream API layer when the backend signals the
    *  client should be prompted to sign in. Read by the auth-prompt wrapper. */
   shouldPrompt?: boolean;
+  /** Shared by a request and its tool contexts, never across requests. */
+  quota?: { anonymousBlocked: boolean };
 }

@@ -1,4 +1,9 @@
-import type { Request, Response } from "express";
+import type { Request, Response as ExpressResponse } from "express";
+import type { McpHttpHandler } from "@modelcontextprotocol/server";
+import { QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL } from "./tool-names.js";
+import { findJsonRpcMessage } from "./json-rpc.js";
+import { recordAuthenticationEvent } from "./telemetry-runtime.js";
+import type { ClientContext } from "./types.js";
 import { EMA_ISSUER, OAUTH_AUTH_SERVER_URL, RESOURCE_URL } from "./constants.js";
 import { isClerkOAuthJwt, isJWT, oauthClientId, validateJWT } from "./jwt.js";
 import { createPerTokenLogWindow } from "./log-throttle.js";
@@ -204,16 +209,76 @@ function protectedResourceMetadataUrl(endpoint: McpEndpoint): string {
 }
 
 export function setBearerChallenge(
-  res: Response,
+  res: ExpressResponse,
   endpoint: McpEndpoint,
   errorDescription?: string
 ): void {
+  res.set("WWW-Authenticate", bearerChallenge(endpoint, errorDescription));
+}
+
+function bearerChallenge(endpoint: McpEndpoint, errorDescription?: string): string {
   const parameters = [`resource_metadata="${protectedResourceMetadataUrl(endpoint)}"`];
   if (errorDescription) {
     const description = errorDescription.replace(/["\\]/g, "");
     parameters.unshift(`error="invalid_token"`, `error_description="${description}"`);
   }
-  res.set("WWW-Authenticate", `Bearer ${parameters.join(", ")}`);
+  return `Bearer ${parameters.join(", ")}`;
+}
+
+/** A tool error inside HTTP 200 cannot start OAuth. Challenge the blocked lookup itself. */
+export function withQuotaChallenge(
+  fetch: McpHttpHandler["fetch"],
+  currentContext: () => ClientContext | undefined
+): McpHttpHandler["fetch"] {
+  return async (request, options) => {
+    const ctx = currentContext();
+    const body = options?.parsedBody;
+    const response = await fetch(request, options);
+    // Never replay a batch: another call in it could already have succeeded.
+    if (
+      !ctx ||
+      ctx.apiKey ||
+      ctx.mcpAuthMode !== "observe" ||
+      request.method !== "POST" ||
+      Array.isArray(body) ||
+      response.status !== 200
+    ) {
+      return response;
+    }
+    const tool = findJsonRpcMessage(body, ["tools/call"])?.params?.name;
+    if (tool !== RESOLVE_LIBRARY_ID_TOOL && tool !== QUERY_DOCS_TOOL) return response;
+
+    // Legacy clients get an SSE stream before the tool finishes. These two tools
+    // send just one result. Wait for it before committing the HTTP status, keeping
+    // the original wire format. Never wait for a subscription stream here.
+    const result = response.headers.get("content-type")?.startsWith("text/event-stream")
+      ? new Response(await response.arrayBuffer(), response)
+      : response;
+    if (!ctx.quota?.anonymousBlocked) return result;
+
+    recordAuthenticationEvent({
+      enforcementMode: "observe",
+      event: "challenge_issued",
+      method: "none",
+      route: "anonymous",
+      outcome: "missing",
+    });
+    return Response.json(
+      {
+        jsonrpc: "2.0",
+        id: null,
+        error: {
+          code: -32001,
+          message:
+            "Context7's monthly anonymous limit is reached. Sign in for free through your MCP client or configure an API key from https://context7.com/dashboard.",
+        },
+      },
+      {
+        status: 401,
+        headers: { "WWW-Authenticate": bearerChallenge("/mcp"), "Cache-Control": "no-store" },
+      }
+    );
+  };
 }
 
 export function protectedResourceMetadata(resource: string) {
