@@ -62,6 +62,7 @@ async function parseErrorResponse(response: Response, context: ClientContext): P
   const json = await readJson<{ error?: string; message?: string }>(response);
 
   const status = response.status;
+  if (status === 401 && json?.error === "invalid_api_key") context.invalidApiKey = true;
   // On the hosted transport the auth gate answers the next request with an HTTP
   // 401 so the client refreshes its sign-in; the tool text should say so rather
   // than talk about API keys. stdio keeps the API's own message: there is no
@@ -77,13 +78,13 @@ async function parseErrorResponse(response: Response, context: ClientContext): P
   }
   if (
     status === 429 &&
+    context.quota &&
     !apiKey &&
     response.headers.get("Context7-Quota-Tier") === "anonymous" &&
     json?.error === "Quota Exceeded"
   ) {
-    context.anonymousQuotaBlocked = true;
+    context.quota.anonymousBlocked = true;
   }
-  if (status === 401 && json?.error === "invalid_api_key") context.invalidApiKey = true;
   if (json?.message) {
     return json.message;
   }

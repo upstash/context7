@@ -76,7 +76,6 @@ import {
   protectedResourceUrl,
   setBearerChallenge,
   usableApiKey,
-  withQuotaChallenge,
 } from "./lib/mcp-http-auth.js";
 import { mcpRouteFromUrl } from "./lib/mcp-route.js";
 import { attachSkills } from "./lib/skills.js";
@@ -213,6 +212,7 @@ function getClientContext(toolCtx: ServerContext): ClientContext {
   // stdio mode: envelope (modern clients) or globals (legacy initialize)
   return {
     apiKey: stdioApiKey ?? deviceLogin?.key,
+    quota: { anonymousBlocked: false },
     clientInfo: requestClientInfo ?? stdioClientInfo,
     transport: "stdio",
     sessionId: stdioSessionId,
@@ -237,19 +237,16 @@ async function runLookup<T>(
     value = await lookup(ctx);
   }
   // Another lookup may have signed in while this anonymous request was in flight.
-  if (deviceLogin?.key && ctx.anonymousQuotaBlocked) {
+  if (deviceLogin?.key && ctx.quota?.anonymousBlocked) {
     ctx = getClientContext(toolCtx);
     value = await lookup(ctx);
   }
-  if (deviceLogin && ctx.anonymousQuotaBlocked) {
+  if (deviceLogin && ctx.quota?.anonymousBlocked) {
     recordToolCallTelemetry(ctx, "error");
     return {
       reply: await deviceLogin.prompt(ctx, toolCtx.mcpReq, server.server.getClientCapabilities()),
     };
   }
-  // Tool calls get a copy of the HTTP context. Signal the enclosing request only.
-  const http = requestContext.getStore();
-  if (http && ctx.anonymousQuotaBlocked) http.anonymousQuotaBlocked = true;
   return { ctx, value };
 }
 
@@ -657,12 +654,9 @@ async function main() {
       : rawMcpHandler;
     // Without onerror, request-conversion / handler.fetch throws are answered
     // with a bare 500 inside the adapter and never reach our express handler.
-    const nodeHandler = toNodeHandler(
-      { fetch: withQuotaChallenge(mcpHandler.fetch, () => requestContext.getStore()) },
-      {
-        onerror: (error) => console.error("MCP node adapter error:", error),
-      }
-    );
+    const nodeHandler = toNodeHandler(mcpHandler, {
+      onerror: (error) => console.error("MCP node adapter error:", error),
+    });
     const authMode = parseMcpAuthMode();
     // Read again per token; parsed here so a typo fails startup, not requests.
     parseOAuthAudienceEnforcement();
