@@ -222,14 +222,15 @@ describe("getCodeTask", () => {
     expect(JSON.stringify(view.result)).toContain("could not be indexed");
   });
 
-  test("ends after the 30 minute wait with the answer the call gives without a task", async () => {
+  test("ends after the 30 minute wait and asks for no more calls", async () => {
     fetchMock.mockResolvedValue(indexing202());
     const view = await poll(CODE_TASK_WAIT_MS / 1000);
     expect(view.status).toBe("completed");
     expect(JSON.stringify(view.result)).toContain(MESSAGE);
-    expect(JSON.stringify(view.result)).toContain("answer from query-docs now");
-    // The server's bound survives the stored message, which lost its "call again" sentence.
-    expect(JSON.stringify(view.result)).toContain("several such calls, for up to 1 minute.");
+    expect(JSON.stringify(view.result)).toContain("answer from query-docs");
+    // The task has waited its 30 minutes, so the answer asks for no more calls.
+    expect(JSON.stringify(view.result)).toContain("Do not call grep-code again for this version");
+    expect(JSON.stringify(view.result)).not.toMatch(/several such calls/);
     expect(view.result).not.toHaveProperty("isError");
   });
 
@@ -238,7 +239,7 @@ describe("getCodeTask", () => {
     fetchMock.mockResolvedValue(new Response("Bad gateway", { status: 502, headers: created() }));
     const view = await poll(CODE_TASK_WAIT_MS / 1000);
     expect(view.status).toBe("completed");
-    expect(JSON.stringify(view.result)).toContain("answer from query-docs now");
+    expect(JSON.stringify(view.result)).toContain("Do not call grep-code again for this version");
   });
 
   test("answers cancelled for a cancelled task", async () => {

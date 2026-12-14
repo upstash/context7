@@ -7,7 +7,7 @@ import {
   type ServerContext,
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { fetchCodeTask, indexingAnswer, type CodeTaskAnswer } from "./api.js";
+import { fetchCodeTask, indexingMessage, type CodeTaskAnswer } from "./api.js";
 import { recordToolCallOutcome } from "./telemetry-runtime.js";
 import { CODE_TOOL_NAMES, type CodeTool } from "./tool-names.js";
 import type { ClientContext, ContextResponse } from "./types.js";
@@ -156,12 +156,8 @@ export async function getCodeTask(
   if (pending && waiting) return view(taskId, "working", createdAt, nowMs, answer.indexing);
   const response: ContextResponse = pending
     ? {
-        data: indexingAnswer(
-          answer.indexing?.message,
-          id.tool,
-          answer.indexing?.retryAfter,
-          answer.indexing?.retryMinutes
-        ),
+        // The task has already waited CODE_TASK_WAIT_MS, so it asks for no more calls.
+        data: `${indexingMessage(answer.indexing?.message)} This is not an error, but the index did not finish while this task waited. Do not call ${id.tool} again for this version: answer from query-docs.`,
         outcome: "not_found",
       }
     : answer;

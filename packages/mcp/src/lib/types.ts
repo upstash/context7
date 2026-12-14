@@ -41,8 +41,6 @@ export type ContextResponse = {
     retryAfter?: number;
     /** The API's message, without its advice to call again. */
     message: string;
-    /** Minutes the API's message allows for calling again, read before the advice was dropped. */
-    retryMinutes?: number;
     /** The task the API made for the request, when it was asked for one. */
     taskId?: string;
   };
