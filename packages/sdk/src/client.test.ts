@@ -165,6 +165,33 @@ describe("Context7 Client", () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
+  test("preserves fenced examples in getContext documentation", async () => {
+    const markdown = "```sh\npnpm install\n````\n\nThen start the development server.";
+    const client = new Context7({
+      apiKey: "ctx7sk-config",
+      fetch: async () =>
+        Response.json({
+          codeSnippets: [
+            {
+              codeTitle: "Getting started",
+              codeDescription: "",
+              codeLanguage: "markdown",
+              codeList: [
+                { language: "markdown", code: markdown },
+                { language: "sh", code: "pnpm dev" },
+              ],
+              codeId: "getting-started",
+            },
+          ],
+          infoSnippets: [],
+        }),
+    });
+
+    const docs = await client.getContext("How do I get started?", "/example/docs");
+
+    expect(docs[0].content).toBe("`````markdown\n" + markdown + "\n`````\n\n```sh\npnpm dev\n```");
+  });
+
   test("sends repeated library hints to the Search API", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ codeSnippets: [], infoSnippets: [] }), {

@@ -3,7 +3,15 @@ import type { ApiCodeSnippet, ApiInfoSnippet } from "@commands/get-context/types
 
 export function formatCodeSnippet(snippet: ApiCodeSnippet): Documentation {
   const codeBlocks = snippet.codeList
-    .map((c) => `\`\`\`${c.language}\n${c.code}\n\`\`\``)
+    .map(({ language, code }) => {
+      let fenceLength = 3;
+      // A closing fence may be indented by up to three spaces and end in whitespace.
+      for (const match of code.matchAll(/^ {0,3}(`{3,})[ \t]*$/gm)) {
+        fenceLength = Math.max(fenceLength, match[1].length + 1);
+      }
+      const fence = "`".repeat(fenceLength);
+      return `${fence}${language}\n${code}\n${fence}`;
+    })
     .join("\n\n");
 
   const content = snippet.codeDescription
