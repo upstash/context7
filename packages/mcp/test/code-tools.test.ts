@@ -39,14 +39,14 @@ describe("indexingAnswer", () => {
       "grep-code"
     );
     expect(text).toBe(
-      'Git tag "v4.7.0" is not a docs version of /honojs/hono, so its source is being indexed from the tag. A first index usually takes 1 to 3 minutes, and longer for a very large repository. This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. If the source is still needed at the end of the task, call grep-code again; a large repository can take several such calls, for up to 10 minutes. After that, answer from query-docs only.'
+      'Git tag "v4.7.0" is not a docs version of /honojs/hono, so its source is being indexed from the tag. A first index usually takes 1 to 3 minutes, and longer for a very large repository. This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. If the source is still needed at the end of the task, call grep-code again; a large repository can take several such calls, for up to 3 minutes. After that, answer from query-docs only.'
     );
     expect(text).not.toMatch(/keep calling|call again/i);
   });
 
   test("works without a server message", () => {
     expect(indexingAnswer(undefined, "read-code")).toMatch(
-      /^The library source is being indexed\. This is not an error\..*call read-code again;/
+      /^The library source is being indexed\. This is not an error\..*call read-code again; a large repository can take several such calls\.$/
     );
   });
 
