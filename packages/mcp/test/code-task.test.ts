@@ -33,6 +33,8 @@ const TASK = `grep-code.${API_TASK}`;
 const CALLER: ClientContext = { transport: "http", apiKey: "ctx7sk-one" };
 const T0 = 1_800_000_000_000;
 const MESSAGE = "The source of /honojs/hono at v4.7.0 is being indexed.";
+const BOUND =
+  "Call again in about 60 seconds, and keep calling until it answers, for up to 1 minute.";
 const RESULT_TEXT = 'Library: /honojs/hono at v4.7.0\n2 matching lines in 1 files for "serve"';
 const MODERN = { [PROTOCOL_VERSION_META_KEY]: "2026-07-28" };
 
@@ -42,7 +44,12 @@ const created = (extra: Record<string, string> = {}) => ({
 });
 function indexing202(retryAfter = 60, taskId?: string, headers = created()): Response {
   return Response.json(
-    { error: "indexing", message: MESSAGE, retryAfter, ...(taskId ? { taskId } : {}) },
+    {
+      error: "indexing",
+      message: `${MESSAGE} ${BOUND}`,
+      retryAfter,
+      ...(taskId ? { taskId } : {}),
+    },
     { status: 202, headers }
   );
 }
@@ -215,12 +222,15 @@ describe("getCodeTask", () => {
     expect(JSON.stringify(view.result)).toContain("could not be indexed");
   });
 
-  test("ends after the 30 minute wait with the answer the call gives without a task", async () => {
+  test("ends after the 30 minute wait and asks for no more calls", async () => {
     fetchMock.mockResolvedValue(indexing202());
     const view = await poll(CODE_TASK_WAIT_MS / 1000);
     expect(view.status).toBe("completed");
     expect(JSON.stringify(view.result)).toContain(MESSAGE);
-    expect(JSON.stringify(view.result)).toContain("answer from query-docs now");
+    expect(JSON.stringify(view.result)).toContain("answer from query-docs");
+    // The task has waited its 30 minutes, so the answer asks for no more calls.
+    expect(JSON.stringify(view.result)).toContain("Do not call grep-code again for this version");
+    expect(JSON.stringify(view.result)).not.toMatch(/several such calls/);
     expect(view.result).not.toHaveProperty("isError");
   });
 
@@ -229,7 +239,7 @@ describe("getCodeTask", () => {
     fetchMock.mockResolvedValue(new Response("Bad gateway", { status: 502, headers: created() }));
     const view = await poll(CODE_TASK_WAIT_MS / 1000);
     expect(view.status).toBe("completed");
-    expect(JSON.stringify(view.result)).toContain("answer from query-docs now");
+    expect(JSON.stringify(view.result)).toContain("Do not call grep-code again for this version");
   });
 
   test("answers cancelled for a cancelled task", async () => {

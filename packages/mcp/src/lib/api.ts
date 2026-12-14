@@ -248,8 +248,24 @@ export async function submitDocsFeedback(
  */
 export const CODE_INDEX_WAIT_SECONDS = 5;
 
+/** The server's bound on calling again, in its 202 message: "for up to N minutes". */
+const RETRY_BOUND = /\bfor up to (\d+) minutes?\b/i;
+
 /** A sentence of the server's 202 message that tells the agent to wait and call again. */
 const WAIT_ADVICE = /\b(call again|keep calling|meanwhile)\b/i;
+
+/**
+ * Minutes the server allows for calling again: its 202 body's `retryMinutes`, or for an older
+ * server the "for up to N minutes" of its message.
+ */
+export function retryMinutes(body: {
+  message?: string;
+  retryMinutes?: unknown;
+}): number | undefined {
+  if (typeof body.retryMinutes === "number" && body.retryMinutes > 0) return body.retryMinutes;
+  const minutes = body.message?.match(RETRY_BOUND)?.[1];
+  return minutes ? Number(minutes) : undefined;
+}
 
 /** The server's 202 message without its advice to call again. */
 export function indexingMessage(message: string | undefined): string {
@@ -262,11 +278,24 @@ export function indexingMessage(message: string | undefined): string {
 /**
  * The answer while a library's source is being indexed. The code tools never make the agent
  * wait: an index can take minutes, or stall, and the user's session must go on. So the server's
- * own "keep calling" advice is dropped, and the agent answers from query-docs now.
+ * own "keep calling" advice is dropped, and the agent answers from query-docs now. The server's
+ * message says how long indexing has run, and `retryAfter` (its Retry-After) when to call again:
+ * a large repository takes more than one more call, so the answer keeps the server's bound
+ * (`minutes`, see retryMinutes). A call before the wait gives the same answer and may count
+ * against the caller's quota, so the answer says so.
  */
-export function indexingAnswer(message: string | undefined, tool: string): string {
+export function indexingAnswer(
+  message: string | undefined,
+  tool: string,
+  retryAfter?: number,
+  minutes = retryMinutes({ message })
+): string {
   const base = indexingMessage(message);
-  return `${base} This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. Only if the source is still needed at the end of the task, call ${tool} once more.`;
+  const after = retryAfter && retryAfter > 0 ? ` after about ${Math.ceil(retryAfter)} seconds` : "";
+  const bound = minutes
+    ? `, for up to ${minutes} ${minutes === 1 ? "minute" : "minutes"}. After that, answer from query-docs only.`
+    : ".";
+  return `${base} This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. If the source is still needed at the end of the task, call ${tool} again${after}${after ? "; a call sooner than that gives this same answer" : ""}. A large repository can take several such calls${bound}`;
 }
 
 /**
@@ -407,14 +436,16 @@ async function codeAnswer(
     const body = (await response.json().catch(() => ({}))) as {
       message?: string;
       retryAfter?: number;
+      retryMinutes?: unknown;
       taskId?: unknown;
     };
+    const retryAfter = typeof body.retryAfter === "number" ? body.retryAfter : undefined;
     return {
-      data: indexingAnswer(body.message, tool),
+      data: indexingAnswer(body.message, tool, retryAfter, retryMinutes(body)),
       // No "indexing" outcome exists: telemetry counts it with the empty results.
       outcome: "not_found",
       indexing: {
-        retryAfter: typeof body.retryAfter === "number" ? body.retryAfter : undefined,
+        retryAfter,
         message: indexingMessage(body.message),
         ...(typeof body.taskId === "string" && body.taskId ? { taskId: body.taskId } : {}),
       },
