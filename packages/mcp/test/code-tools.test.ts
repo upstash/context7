@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { indexingAnswer, isEmptyCodeResult } from "../src/lib/api.js";
-import { grepRequest, repoTarget, rewriteCodeHints } from "../src/lib/code-tools.js";
+import { indexingAnswer, isEmptyCodeResult, retryMinutes } from "../src/lib/api.js";
+import { diffRequest, grepRequest, repoTarget, rewriteCodeHints } from "../src/lib/code-tools.js";
 
 const HEADER =
   "Library: /colinhacks/zod at v3.24.2 (commit 0123456789ab, the commit the docs were built from) | License: MIT";
@@ -32,6 +32,16 @@ describe("isEmptyCodeResult", () => {
   });
 });
 
+describe("retryMinutes", () => {
+  test("reads the body's number, and the message's bound only from an older server", () => {
+    const message =
+      "Call again in about 30 seconds, and keep calling until it answers, for up to 3 minutes.";
+    expect(retryMinutes({ message, retryMinutes: 10 })).toBe(10);
+    expect(retryMinutes({ message })).toBe(3);
+    expect(retryMinutes({ message: "The library source is being indexed." })).toBeUndefined();
+  });
+});
+
 describe("indexingAnswer", () => {
   test("drops the server's advice to keep calling and sends the agent to query-docs", () => {
     const text = indexingAnswer(
@@ -39,15 +49,29 @@ describe("indexingAnswer", () => {
       "grep-code"
     );
     expect(text).toBe(
-      'Git tag "v4.7.0" is not a docs version of /honojs/hono, so its source is being indexed from the tag. A first index usually takes 1 to 3 minutes, and longer for a very large repository. This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. Only if the source is still needed at the end of the task, call grep-code once more.'
+      'Git tag "v4.7.0" is not a docs version of /honojs/hono, so its source is being indexed from the tag. A first index usually takes 1 to 3 minutes, and longer for a very large repository. This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. If the source is still needed at the end of the task, call grep-code again. A large repository can take several such calls, for up to 3 minutes. After that, answer from query-docs only.'
     );
     expect(text).not.toMatch(/keep calling|call again/i);
   });
 
   test("works without a server message", () => {
     expect(indexingAnswer(undefined, "read-code")).toMatch(
-      /^The library source is being indexed\. This is not an error\..*call read-code once more/
+      /^The library source is being indexed\. This is not an error\..*call read-code again\. A large repository can take several such calls\.$/
     );
+  });
+
+  test("keeps how long indexing has run, and says when to call again", () => {
+    const text = indexingAnswer(
+      "The source of /kubernetes/kubernetes at v1.24.0 is being indexed. Indexing started 7 minutes ago and is still running. A first index usually takes less than a minute, and longer for a very large repository or when many repositories wait to be indexed. Call again in about 90 seconds, and keep calling until it answers, for up to 10 minutes. Meanwhile, or after that, answer from query-docs.",
+      "grep-code",
+      90
+    );
+    expect(text).toContain("Indexing started 7 minutes ago and is still running.");
+    expect(text).toContain(
+      "call grep-code again after about 90 seconds; a call sooner than that gives this same answer."
+    );
+    expect(text).toContain("several such calls, for up to 10 minutes.");
+    expect(text).not.toMatch(/keep calling|call again in/i);
   });
 });
 
@@ -80,6 +104,19 @@ describe("rewriteCodeHints", () => {
     );
     expect(rewriteCodeHints("Next: read: src/client.ts")).toBe(
       'Next: read-code with file_path "src/client.ts"'
+    );
+  });
+
+  test("turns the diff API's hints into code tool calls", () => {
+    expect(
+      rewriteCodeHints(
+        'One hunk of src/a.ts is larger than max_patch_bytes and was cut. Read the rest with query-code operation "read" and path "src/a.ts#L10-L400".'
+      )
+    ).toBe(
+      'One hunk of src/a.ts is larger than max_patch_bytes and was cut. Read the rest with read-code with file_path "src/a.ts", offset 10, limit 391.'
+    );
+    expect(rewriteCodeHints("Source code diff failed. Use query-code for now.")).toBe(
+      "Source code diff failed. Use grep-code or read-code for now."
     );
   });
 
@@ -161,5 +198,16 @@ describe("grepRequest", () => {
   test("sends a repository URL to the API as its library ID", () => {
     const request = grepRequest({ ...base, repo: "https://github.com/pydantic/pydantic-core" });
     expect(typeof request === "object" && request.libraryId).toBe("/pydantic/pydantic-core");
+  });
+});
+
+describe("diffRequest", () => {
+  test("reads the repository and a tree URL's ref like the other code tools", () => {
+    expect(
+      diffRequest({ repo: "https://github.com/honojs/hono/tree/v4.0.0", base: "v3.12.0" })
+    ).toMatchObject({ libraryId: "/honojs/hono", base: "v3.12.0", version: "v4.0.0" });
+    expect(diffRequest({ repo: "expressjs/express", base: "4.18.2", version: "5.0.0" })).toEqual(
+      expect.objectContaining({ libraryId: "/expressjs/express", base: "4.18.2", version: "5.0.0" })
+    );
   });
 });

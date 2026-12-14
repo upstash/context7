@@ -448,6 +448,37 @@ function startStubApi(): Promise<string> {
       }
       res.setHeader("Content-Type", "text/plain");
       res.end(STUB_CODE);
+    } else if (apiPath === "/v2/code/diff") {
+      const base = url.searchParams.get("base");
+      if (base === "v-indexing") {
+        res.statusCode = 202;
+        res.setHeader("Content-Type", "application/json");
+        res.end(
+          JSON.stringify({
+            error: "indexing",
+            message:
+              'Git tag "v-indexing" of /colinhacks/zod is being indexed. Call again in about 30 seconds, and keep calling until it answers, for up to 3 minutes.',
+            retryAfter: 30,
+          })
+        );
+        return;
+      }
+      if (base === "v0") {
+        res.statusCode = 503;
+        res.setHeader("Content-Type", "application/json");
+        res.end(
+          JSON.stringify({
+            error: "index_failed",
+            message:
+              'Git tag "v0" of /colinhacks/zod could not be indexed; the tag may not exist. Docs versions: v3.24.2.',
+          })
+        );
+        return;
+      }
+      res.setHeader("Content-Type", "text/plain");
+      res.end(
+        `${STUB_CODE}\n\nNext: query-code operation "read" with path "src/types.ts" shows the new file`
+      );
     } else {
       res.statusCode = 404;
       res.end();
@@ -2898,7 +2929,7 @@ describe("code tools", () => {
       });
       expect(indexing.isError).toBeFalsy();
       expect((indexing.content as { text: string }[])[0].text).toMatch(
-        /being indexed\..*do not wait: answer from query-docs now.*call grep-code once more/s
+        /being indexed\..*do not wait: answer from query-docs now.*call grep-code again/s
       );
 
       const noSource = await client.callTool({
@@ -2927,6 +2958,128 @@ describe("code tools", () => {
       expect(badTagText).toContain("Docs versions: v15.5.0.");
       expect(badTagText).toContain("Call grep-code again with one of the docs versions");
       expect(badTagText).not.toContain("Do not retry");
+    } finally {
+      await client.close();
+    }
+  });
+});
+
+describe("diff-code", () => {
+  async function stdioClient(environment: Record<string, string>) {
+    const client = new Client({ name: "diff-code-test", version: "1.0.0" });
+    await client.connect(
+      new StdioClientTransport({ command: process.execPath, args: [DIST], env: environment })
+    );
+    return client;
+  }
+
+  async function diff(client: Client, args: Record<string, unknown>) {
+    const before = requests.length;
+    const result = await client.callTool({ name: "diff-code", arguments: args });
+    const request = requests.slice(before).find((r) => r.path === "/v2/code/diff");
+    return { result, text: (result.content as { text: string }[])[0].text, query: request?.query };
+  }
+
+  test("is listed only with the flag, with a small set of parameters", async () => {
+    const off = await stdioClient(childEnv);
+    try {
+      expect((await off.listTools()).tools.map((tool) => tool.name)).not.toContain("diff-code");
+    } finally {
+      await off.close();
+    }
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    try {
+      const tool = (await client.listTools()).tools.find((t) => t.name === "diff-code");
+      expect(Object.keys(tool?.inputSchema.properties ?? {}).sort()).toEqual([
+        "base",
+        "glob",
+        "grep",
+        "head_limit",
+        "offset",
+        "only_breaking",
+        "path",
+        "repo",
+        "scope",
+        "symbol",
+        "version",
+        "view",
+      ]);
+      expect(tool?.inputSchema.required).toEqual(["repo", "base"]);
+      expect(tool?.annotations?.readOnlyHint).toBe(true);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("sends its arguments to /v2/code/diff and rewrites the API's hints", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    try {
+      const full = await diff(client, {
+        repo: "https://github.com/colinhacks/zod",
+        base: "/colinhacks/zod/v3.22.0",
+        version: "v3.23.0",
+        view: "patch",
+        symbol: "ZodString.email",
+        grep: "@deprecated",
+        path: "src",
+        glob: "*.ts",
+        scope: "repo",
+        only_breaking: true,
+        head_limit: 10,
+        offset: 20,
+      });
+      expect(full.result.isError).toBeFalsy();
+      expect(full.text).toBe(
+        `${STUB_CODE}\n\nNext: read-code with file_path "src/types.ts" shows the new file`
+      );
+      expect(Object.fromEntries(full.query ?? [])).toEqual({
+        libraryId: "/colinhacks/zod",
+        base: "v3.22.0",
+        version: "v3.23.0",
+        view: "patch",
+        symbol: "ZodString.email",
+        grep: "@deprecated",
+        path: "src",
+        glob: "*.ts",
+        scope: "repo",
+        only_breaking: "true",
+        head_limit: "10",
+        offset: "20",
+      });
+
+      // Agents send upgrade-guide names and numbers as strings; the tool takes and clamps them.
+      const habit = await diff(client, {
+        libraryId: "/colinhacks/zod",
+        fromVersion: "v3.22.0",
+        toVersion: "v3.23.0",
+        onlyBreaking: true,
+        limit: "9999",
+      });
+      expect(habit.result.isError).toBeFalsy();
+      expect(habit.query?.get("base")).toBe("v3.22.0");
+      expect(habit.query?.get("version")).toBe("v3.23.0");
+      expect(habit.query?.get("only_breaking")).toBe("true");
+      expect(habit.query?.get("head_limit")).toBe("500");
+      expect(habit.query?.has("task")).toBe(false);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("answers 'being indexed' as a normal result and a bad tag as an error", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    try {
+      const indexing = await diff(client, { repo: "colinhacks/zod", base: "v-indexing" });
+      expect(indexing.result.isError).toBeFalsy();
+      expect(indexing.text).toMatch(
+        /being indexed\..*answer from query-docs now.*call diff-code again after about 30 seconds/s
+      );
+      expect(indexing.text).not.toMatch(/keep calling/i);
+
+      const badTag = await diff(client, { repo: "colinhacks/zod", base: "v0" });
+      expect(badTag.result.isError).toBe(true);
+      expect(badTag.text).toContain("Docs versions: v3.24.2.");
+      expect(badTag.text).toContain("Call diff-code again with base and version set to tags");
     } finally {
       await client.close();
     }

@@ -120,6 +120,7 @@ describe("experimental tools snapshot", () => {
     expect(snapshotExperimentalTools(KEY)).toEqual(["code-tools"]);
     expect(snapshotExperimentalTools(clerkJwt("user_all"))).toEqual([
       "code-tools",
+      "diff-code",
       "get-upgrade-guide",
       "submit-docs-feedback",
     ]);
@@ -145,7 +146,7 @@ describe("experimental tools snapshot", () => {
     state.version = "2";
     await refreshSnapshot();
     expect(state.full).toBe(2);
-    expect(snapshotExperimentalTools(KEY)).toHaveLength(3);
+    expect(snapshotExperimentalTools(KEY)).toHaveLength(4);
   });
 
   test("still takes a 304 from an app that knows only If-None-Match", async () => {

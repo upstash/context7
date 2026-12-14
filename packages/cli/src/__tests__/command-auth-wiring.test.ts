@@ -14,16 +14,21 @@ const mockResolveLibrary = vi.fn();
 const mockGetLibraryContext = vi.fn();
 const mockGetLibraryCode = vi.fn();
 const mockGetUpgradeGuide = vi.fn();
+const mockGetLibraryDiff = vi.fn();
 vi.mock("../utils/api.js", async () => {
   const actual = await vi.importActual<typeof import("../utils/api.js")>("../utils/api.js");
   return {
     CODE_OPERATIONS: actual.CODE_OPERATIONS,
     CODE_LIMITS: actual.CODE_LIMITS,
+    DIFF_LIMITS: actual.DIFF_LIMITS,
+    DIFF_SCOPES: actual.DIFF_SCOPES,
+    DIFF_VIEWS: actual.DIFF_VIEWS,
     hasSourceCode: actual.hasSourceCode,
     resolveLibrary: (...args: unknown[]) => mockResolveLibrary(...args),
     getLibraryContext: (...args: unknown[]) => mockGetLibraryContext(...args),
     getLibraryCode: (...args: unknown[]) => mockGetLibraryCode(...args),
     getUpgradeGuide: (...args: unknown[]) => mockGetUpgradeGuide(...args),
+    getLibraryDiff: (...args: unknown[]) => mockGetLibraryDiff(...args),
     getBaseUrl: () => "https://test.context7.com",
   };
 });
@@ -340,6 +345,66 @@ describe("ctx7 get-upgrade-guide", () => {
 
     await run(registerDocsCommands, "get-upgrade-guide", "/a/b", "14");
 
+    expect(process.exitCode).toBe(1);
+  });
+});
+
+describe("ctx7 diff", () => {
+  test("passes the refreshed token, both versions and the filters to the API", async () => {
+    mockGetLibraryDiff.mockResolvedValue({ kind: "result", body: "2 changed exported symbols" });
+
+    await run(
+      registerDocsCommands,
+      "diff",
+      "/honojs/hono",
+      "v3.12.0",
+      "v4.0.0",
+      "--only-breaking",
+      "--symbol",
+      "Hono",
+      "-g",
+      "*.ts",
+      "--scope",
+      "repo",
+      "--head-limit",
+      "900"
+    );
+
+    expect(mockGetLibraryDiff).toHaveBeenCalledWith(
+      "/honojs/hono",
+      "v3.12.0",
+      expect.objectContaining({
+        version: "v4.0.0",
+        onlyBreaking: true,
+        symbol: "Hono",
+        glob: ["*.ts"],
+        scope: "repo",
+        headLimit: 500,
+      }),
+      REFRESHED
+    );
+    expect(console.log).toHaveBeenCalledWith("2 changed exported symbols");
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  test("asks to run again while a version is being indexed", async () => {
+    mockGetLibraryDiff.mockResolvedValue({ kind: "pending", message: "Indexing.", retryAfter: 30 });
+
+    await run(registerDocsCommands, "diff", "/a/b", "v1", "--json");
+
+    expect(console.log).toHaveBeenCalledWith(
+      JSON.stringify({ error: "indexing", message: "Indexing.", retryAfter: 30 })
+    );
+    expect(process.exitCode).toBe(75);
+  });
+
+  test.each([
+    ["--view", "graph"],
+    ["--scope", "all"],
+  ])("rejects %s %s without calling the API", async (flag, value) => {
+    await run(registerDocsCommands, "diff", "/a/b", "v1", flag, value);
+
+    expect(mockGetLibraryDiff).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
   });
 });
