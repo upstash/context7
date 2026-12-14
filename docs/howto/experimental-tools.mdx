@@ -189,6 +189,6 @@ With source code diff on, the server lists a `diff-code` tool, and also the [sou
 
 A result that is not complete says so, with a `Next:` line for the next page or a narrower call. When either version is not indexed yet, the tool waits up to about 20 seconds for the index. If the index is not done by then, the tool tells the agent to answer from `query-docs` now, and to call once more later only if it still needs the diff. A tag that does not exist gives an error that lists the docs versions.
 
-The tool needs `@upstash/context7-mcp` 4.10.0 or later.
+The tool needs `@upstash/context7-mcp` 4.9.10 or later.
 
 Without the MCP server, the `ctx7 diff` command gives the same diff in a terminal, for example `npx ctx7@latest diff /colinhacks/zod v3.22.0 v3.23.0 --only-breaking`.
