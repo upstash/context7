@@ -404,7 +404,8 @@ function createMcpServer(
         const text = searchResponse.error ?? formatSearchResults(searchResponse);
         maybeElicitAuthSignIn(server, ctx);
         recordToolCallTelemetry(ctx, searchResponse.error ? "error" : "not_found");
-        if (ctx.quota?.anonymousBlocked) return quotaToolError(ctx.quota);
+        if (ctx.hostedSignIn && ctx.quota?.anonymousBlocked)
+          return quotaToolError(ctx.hostedSignIn);
         return {
           content: [
             {
@@ -488,7 +489,7 @@ function createMcpServer(
       const response = await fetchLibraryContext({ query, libraryId, language, version }, ctx);
       maybeElicitAuthSignIn(server, ctx);
       recordToolCallTelemetry(ctx, response.outcome);
-      if (ctx.quota?.anonymousBlocked) return quotaToolError(ctx.quota);
+      if (ctx.hostedSignIn && ctx.quota?.anonymousBlocked) return quotaToolError(ctx.hostedSignIn);
       return {
         content: [
           {

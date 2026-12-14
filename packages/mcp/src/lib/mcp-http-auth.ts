@@ -277,8 +277,10 @@ function quotaSignIn(meta: unknown, ctx: ClientContext) {
 
 // A transport-level 401 hides the instructions from CLI users. ChatGPT instead
 // consumes an OAuth challenge on the tool result, even without a recognizable UA.
-export function quotaToolError(quota: NonNullable<ClientContext["quota"]>) {
-  const { steps, useHttpChallenge } = quota;
+export function quotaToolError({
+  steps,
+  useHttpChallenge,
+}: NonNullable<ClientContext["hostedSignIn"]>) {
   const text = steps
     ? `${limit} Sign in for free: ${steps} Approve in your browser, then reply “retry”.`
     : fallback;
@@ -317,12 +319,10 @@ export function withQuotaChallenge(
     if (params?.name !== RESOLVE_LIBRARY_ID_TOOL && params?.name !== QUERY_DOCS_TOOL) {
       return fetch(request, options);
     }
-    ctx.quota = {
-      anonymousBlocked: false,
-      ...quotaSignIn(params._meta, ctx),
-    };
+    ctx.quota = { anonymousBlocked: false };
+    ctx.hostedSignIn = quotaSignIn(params._meta, ctx);
     const response = await fetch(request, options);
-    if (!ctx.quota.useHttpChallenge || response.status !== 200) return response;
+    if (!ctx.hostedSignIn.useHttpChallenge || response.status !== 200) return response;
 
     // Legacy clients get an SSE stream before the tool finishes. These two tools
     // send just one result. Wait for it before committing the HTTP status, keeping

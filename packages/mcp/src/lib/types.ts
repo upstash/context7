@@ -109,6 +109,8 @@ export interface ClientContext {
   plugin?: string;
   mcpEndpoint?: "/mcp" | "/mcp/oauth";
   mcpAuthMode?: "observe" | "required";
+  /** Only a single hosted lookup can request sign-in, never a batch or stdio. */
+  hostedSignIn?: { useHttpChallenge?: boolean; steps?: string };
   transport?: "stdio" | "http";
   sessionId?: string;
   /** The client's own conversation ID from the tool call's `_meta`; sent for analytics only. */
@@ -127,5 +129,5 @@ export interface ClientContext {
    *  client should be prompted to sign in. Read by the auth-prompt wrapper. */
   shouldPrompt?: boolean;
   /** Shared by a request and its tool contexts, never across requests. */
-  quota?: { anonymousBlocked: boolean; useHttpChallenge?: boolean; steps?: string };
+  quota?: { anonymousBlocked: boolean };
 }
