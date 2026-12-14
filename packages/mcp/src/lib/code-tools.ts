@@ -35,7 +35,7 @@ import {
  * tools on demand and show the agent only their names and these instructions, so without it the
  * agent searches the user's project for a library's code first.
  */
-export const CODE_TOOLS_INSTRUCTIONS = `When the docs do not answer an exact question about a library (a signature or type, a default value, an option name, where an error message comes from, or how something works inside), read the repository's source with '${GREP_CODE_TOOL}', '${GLOB_CODE_TOOL}', '${READ_CODE_TOOL}' and '${FIND_SYMBOL_TOOL}'. They work like your own Grep, Glob and Read tools, but on the repository's source at one version, so use them when the repository's source is not in the user's project. Pass the GitHub repository in 'repo' ('owner/repo'): any public GitHub repository works, or a library ID from 'resolve-library-id' (one marked "Source code"). Pass the version's git tag in 'version'. If a tool says the source is being indexed, do not wait for it: answer from 'query-docs'.`;
+export const CODE_TOOLS_INSTRUCTIONS = `When docs fall short, use '${FIND_SYMBOL_TOOL}' for definition or references by name (verify calls), and read the repository's source with '${GREP_CODE_TOOL}' for text, '${GLOB_CODE_TOOL}' for paths or '${READ_CODE_TOOL}' for lines. Pass the GitHub repository in 'repo' ('owner/repo'): any public GitHub repository works, or a library ID from 'resolve-library-id' (one marked "Source code"). Pass the version's git tag in 'version'. If a tool says the source is being indexed, do not wait for it: answer from 'query-docs'.`;
 
 /** The most lines one read returns (the API's limit). */
 export const MAX_READ_LINES = 200;
@@ -334,29 +334,69 @@ const readSchema = z.object({
 
 const SYMBOL_OPERATIONS = ["definition", "references", "outline"] as const;
 
-const symbolSchema = z.object({
-  ...libraryFields,
-  operation: z
-    .enum(SYMBOL_OPERATIONS)
-    .default("definition")
-    .describe("The navigation to perform. Default: definition."),
-  symbol: z
-    .string()
-    .max(500)
-    .optional()
-    .describe(
-      "The symbol, for definition and references, e.g. 'createClient', 'Client.send' or 'tokio::time::timeout'"
+const symbolSchema = z
+  .object({
+    ...libraryFields,
+    operation: z
+      .enum(SYMBOL_OPERATIONS)
+      .default("definition")
+      .describe("The navigation to perform. Default: definition."),
+    symbol: z
+      .string()
+      .max(500)
+      .optional()
+      .describe(
+        "The symbol, for definition and references, e.g. 'createClient', 'Client.send' or 'tokio::time::timeout'"
+      ),
+    path: z
+      .string()
+      .max(500)
+      .optional()
+      .describe(
+        "For outline: the file (default: the library's exported API). For definition and references: a library file that uses the symbol (optionally with '#L40'), to pick the right one, or a folder to search in."
+      ),
+    at: z
+      .string()
+      .trim()
+      .min(1)
+      .max(500)
+      .optional()
+      .describe(
+        "Use site or declaration, e.g. src/a.ts#L40. For definition or references. Replaces path."
+      ),
+    scope: z
+      .string()
+      .trim()
+      .min(1)
+      .max(500)
+      .optional()
+      .describe("Only return references in this file or folder. Can be combined with at."),
+    target: z
+      .string()
+      .regex(/^[a-f0-9]{16}\.[a-f0-9]{16}$/)
+      .optional()
+      .describe(
+        "Exact target from a previous result for this symbol and version. For references only."
+      ),
+    glob: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe('Filter references by file glob, e.g. "!**/*.test.ts".'),
+    output_mode: z
+      .enum(CODE_OUTPUT_MODES)
+      .optional()
+      .describe(
+        "References only. Compiler results support content, files_with_matches and count. Name matches always return lines."
+      ),
+    head_limit: bounded(1, 500).describe(
+      "Return only the first N results. Resolved reference content pages are capped at 100."
     ),
-  path: z
-    .string()
-    .max(500)
-    .optional()
-    .describe(
-      "For outline: the file (default: the library's exported API). For definition and references: a library file that uses the symbol (optionally with '#L40'), to pick the right one, or a folder to search in."
-    ),
-  head_limit: bounded(1, 500).describe("Return only the first N results."),
-  offset: bounded(0, 10_000).describe("Skip the first N results, for the next page."),
-});
+    offset: bounded(0, 10_000).describe("Skip the first N results, for the next page."),
+  })
+  .strict();
 
 /** diff-code's number ranges, as the diff API takes them. */
 const DIFF_LIMITS = { head_limit: [1, 500], offset: [0, 100_000] } as const;
@@ -497,13 +537,31 @@ export function readRequest(input: z.infer<typeof readSchema>): CodeRequest {
 }
 
 export function symbolRequest(input: z.infer<typeof symbolSchema>): CodeRequest | string {
+  if (input.operation === "outline" && (input.symbol || input.at))
+    return 'Outline lists a file or folder in path, or the exported API without path. To find a symbol use operation "definition".';
+  if (input.path && input.at) return "Pass at or path. Use scope to filter references.";
+  if (
+    input.operation !== "references" &&
+    (input.scope || input.glob || input.output_mode || input.target)
+  )
+    return 'scope, glob, output_mode and target apply only to operation "references".';
+  if (input.target && (input.at || input.path))
+    return "Use target alone to select a binding, and scope to filter references.";
+  if (input.scope && input.path && !/(?:\.[A-Za-z0-9]+|(?:#L|:)\d+(?:-L?\d+)?)$/.test(input.path))
+    return "Use scope for the search folder and at for a file and line.";
+  if (input.at && !/^[^#]+#L[1-9]\d*(?:-L?[1-9]\d*)?$/.test(input.at))
+    return "Specify at as a file and line, e.g. src/a.ts#L40.";
   if (input.operation !== "outline" && !input.symbol?.trim())
     return `${FIND_SYMBOL_TOOL} with operation "${input.operation}" needs a symbol.`;
   return {
     ...repoTarget(input.repo, input.version),
     operation: input.operation,
     pattern: input.operation === "outline" ? undefined : input.symbol?.trim(),
-    path: input.path,
+    path: input.at ?? input.path,
+    scope: input.scope,
+    target: input.target,
+    glob: input.glob,
+    output_mode: input.output_mode,
     head_limit: input.head_limit,
     offset: input.offset,
   };
@@ -652,8 +710,8 @@ export function registerCodeTools(
 
 operation:
 - definition: where a symbol is defined, e.g. "createClient", "Client.send" or "tokio::time::timeout". Optional path: a library file that uses the symbol, to pick the right definition
-- references: where a symbol is used, as whole-word name matches without comments and strings (compiler-resolved for a few libraries; the result says which)
-- outline: the symbols of the file in path, or the library's exported API without path
+- references: where a symbol is used. Check the resolved binding. Imports, types and name matches alone do not prove calls. Use at to disambiguate and scope to filter the results
+- outline: omit symbol. Lists declarations in path, or the exported API without path
 
 ${THIRD_PARTY}`,
       inputSchema: z.preprocess(
@@ -661,6 +719,7 @@ ${THIRD_PARTY}`,
           clampNumbers({ head_limit: [1, 500], offset: [0, 10_000] })(
             aliasArgs({
               ...LIBRARY_ALIASES,
+              operation: ["op"],
               symbol: ["pattern", "name", "query"],
               path: ["file_path", "filePath", "file"],
               head_limit: HEAD_LIMIT_ALIASES,

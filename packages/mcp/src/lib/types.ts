@@ -65,6 +65,8 @@ export type CodeRequest = {
   /** A git tag, or a commit from a result header. A version suffix on libraryId also works. */
   version?: string;
   operation?: CodeOperation;
+  scope?: string;
+  target?: string;
   pattern?: string;
   fixed_strings?: boolean;
   ignore_case?: boolean;

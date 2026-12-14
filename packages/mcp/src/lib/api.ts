@@ -379,6 +379,8 @@ export async function fetchLibraryCode(
   const version = codeVersion(request);
   if (version) params.set("version", version);
   if (request.operation) params.set("operation", request.operation);
+  if (request.scope) params.set("scope", request.scope);
+  if (request.target) params.set("target", request.target);
   if (request.pattern !== undefined) params.set("pattern", request.pattern);
   if (request.fixed_strings) params.set("fixed_strings", "true");
   if (request.ignore_case) params.set("ignore_case", "true");

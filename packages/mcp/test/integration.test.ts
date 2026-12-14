@@ -2750,12 +2750,17 @@ describe("code tools", () => {
       ]);
       expect(fields("read-code")).toEqual(["file_path", "limit", "offset", "repo", "version"]);
       expect(fields("find-symbol")).toEqual([
+        "at",
+        "glob",
         "head_limit",
         "offset",
         "operation",
+        "output_mode",
         "path",
         "repo",
+        "scope",
         "symbol",
+        "target",
         "version",
       ]);
       for (const name of CODE_TOOLS) {
@@ -2892,6 +2897,50 @@ describe("code tools", () => {
         pattern: "useRouter",
       });
       expect(symbol.query?.get("pattern")).toBe("useRouter");
+
+      const scoped = await sent(client, "find-symbol", {
+        repo: "vercel/next.js",
+        op: "references",
+        symbol: "useRouter",
+        at: "src/router.ts#L40",
+        scope: "app",
+        glob: "*.ts",
+        output_mode: "count",
+      });
+      expect(Object.fromEntries(scoped.query!)).toMatchObject({
+        operation: "references",
+        path: "src/router.ts#L40",
+        scope: "app",
+        glob: "*.ts",
+        output_mode: "count",
+      });
+      const target = "a".repeat(16) + "." + "b".repeat(16);
+      const pinned = await sent(client, "find-symbol", {
+        repo: "vercel/next.js",
+        operation: "references",
+        symbol: "useRouter",
+        target,
+        scope: "app",
+      });
+      expect(pinned.query?.get("target")).toBe(target);
+      expect(pinned.query?.get("scope")).toBe("app");
+      for (const args of [
+        { operation: "outline" },
+        { operation: "references", target, at: "src/a.ts#L3" },
+        { operation: "references", target: "bad" },
+        { operation: "references", path: "src", scope: "app" },
+        { scope: "src" },
+        { at: "src/file.ts" },
+        { operation: "references", line: 40 },
+      ]) {
+        const invalid = await sent(client, "find-symbol", {
+          repo: "vercel/next.js",
+          symbol: "useRouter",
+          ...args,
+        });
+        expect(invalid.result.isError).toBe(true);
+        expect(invalid.query).toBeUndefined();
+      }
 
       // Without an operation, find-symbol looks up the definition.
       const bare = await sent(client, "find-symbol", {

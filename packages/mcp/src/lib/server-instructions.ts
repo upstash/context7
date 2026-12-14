@@ -11,6 +11,10 @@ import { DOCS_FEEDBACK_INSTRUCTIONS } from "./experimental-tools.js";
 export const CODEX_FIRST_LINE =
   "Call Context7 for current docs BEFORE you write code that uses, or answer a question about, a library, framework, SDK, API, CLI tool, or cloud service. Skip it for concepts, pasted docs, and reviews or edits that need no new library API.";
 
+/** Preserve the lookup and skip rules when only the first line is visible. */
+export const CODEX_CODE_FIRST_LINE =
+  "Call Context7 for docs before coding with or answering about libraries, SDKs, APIs, CLIs or cloud services. Skip concepts, pasted docs and edits or reviews needing no new API. For source definitions or references, use find-symbol.";
+
 /** Codex cuts the first line of the instructions after this many characters. */
 export const CODEX_FIRST_LINE_LIMIT = 250;
 
@@ -78,8 +82,11 @@ export const CLAUDE_CODE_INSTRUCTIONS_LIMIT = 2048;
 export function serverInstructions(
   options: { base?: string; codeTools?: boolean; feedbackRequest?: boolean } = {}
 ): string {
+  const base = options.base ?? SERVER_INSTRUCTIONS;
   return [
-    options.base ?? SERVER_INSTRUCTIONS,
+    options.codeTools && base === SERVER_INSTRUCTIONS
+      ? base.replace(CODEX_FIRST_LINE, CODEX_CODE_FIRST_LINE)
+      : base,
     options.codeTools && CODE_TOOLS_INSTRUCTIONS,
     options.feedbackRequest && DOCS_FEEDBACK_INSTRUCTIONS,
   ]
