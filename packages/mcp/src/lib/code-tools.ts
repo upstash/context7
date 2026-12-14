@@ -140,10 +140,10 @@ function clampNumbers(limits: Record<string, readonly [number, number]>) {
 /** The bounds only advertise the range: clampNumbers already moved the value into it. */
 const bounded = (min: number, max: number) => z.number().int().min(min).max(max).optional();
 
-export const QUERY_NOT_A_PATTERN = `${GREP_CODE_TOOL} has no "query" argument. Pass "pattern": a regex matched within one line of the source, not a question or a list of keywords. Search one identifier or one exact phrase, e.g. "isValidScope", and join alternatives with |, e.g. "createClient|createServer". For an exact phrase with spaces, also set -F. For a how-to question, use query-docs.`;
+export const QUERY_NOT_A_PATTERN = `${GREP_CODE_TOOL} has no "query" argument. Pass "pattern" with a one-line regex, or set behavior to true and put a question about source behavior in "pattern". Search one identifier or one exact phrase, e.g. "isValidScope", and join alternatives with |, e.g. "createClient|createServer". For an exact phrase with spaces, also set -F. For a how-to question, use query-docs.`;
 
 /**
- * Agents send a docs-style "query" by habit. One token, or a phrase with -F, works as a
+ * Agents send a docs-style "query" by habit. One token, a phrase with -F or a behavior question works as a
  * pattern. Several words would be grepped as one regex and match nothing, so the tool answers
  * with a correction instead.
  */
@@ -154,7 +154,10 @@ function queryAsPattern(args: unknown, ctx: z.core.$RefinementCtx): unknown {
   const query = out.query;
   delete out.query;
   if ("pattern" in out) return out;
-  if (typeof query === "string" && (!/\s/.test(query.trim()) || out["-F"] === true)) {
+  if (
+    typeof query === "string" &&
+    (!/\s/.test(query.trim()) || out["-F"] === true || out.behavior === true)
+  ) {
     out.pattern = query.trim();
     return out;
   }
@@ -203,7 +206,7 @@ function rewriteHintText(text: string): string {
       .replace(/operation "grep"/g, GREP_CODE_TOOL)
       .replace(/operation "list"/g, GLOB_CODE_TOOL)
       .replace(
-        /operation "(definition|references|outline)"/g,
+        /operation "(definition|references|implementations|outline)"/g,
         `${FIND_SYMBOL_TOOL} with operation "$1"`
       )
       // The API's field and tool names, as these tools name them. Only a free-standing word: not
@@ -254,7 +257,16 @@ const GREP_ALIASES: AliasMap = {
 
 const grepSchema = z.object({
   ...libraryFields,
-  pattern: z.string().max(1000).describe("The regular expression to search for in file contents"),
+  pattern: z
+    .string()
+    .max(1000)
+    .describe("A regex, or a source behavior question when behavior is true"),
+  behavior: z
+    .boolean()
+    .optional()
+    .describe(
+      "Rank short source excerpts for a question. Use path, glob or type to narrow results. Omit regex flags. Default false."
+    ),
   path: z
     .string()
     .max(500)
@@ -297,7 +309,7 @@ const grepSchema = z.object({
     .optional()
     .describe("Let patterns span lines and . match newlines (rg -U --multiline-dotall)"),
   head_limit: bounded(1, 500).describe(
-    "Return only the first N results. Default: 20. At most 100 lines in content mode."
+    "Return the first N results. Defaults to 20 lines (maximum 100) or 3 behavior excerpts (maximum 5)."
   ),
   offset: bounded(0, 10_000).describe("Skip the first N results, for the next page."),
 });
@@ -332,7 +344,7 @@ const readSchema = z.object({
   limit: bounded(1, 10_000).describe(`The number of lines to read (at most ${MAX_READ_LINES})`),
 });
 
-const SYMBOL_OPERATIONS = ["definition", "references", "outline"] as const;
+const SYMBOL_OPERATIONS = ["definition", "references", "implementations", "outline"] as const;
 
 const symbolSchema = z.object({
   ...libraryFields,
@@ -345,14 +357,14 @@ const symbolSchema = z.object({
     .max(500)
     .optional()
     .describe(
-      "The symbol, for definition and references, e.g. 'createClient', 'Client.send' or 'tokio::time::timeout'"
+      "The symbol for definition, references or implementations, e.g. 'createClient', 'Client.send' or 'tokio::time::timeout'"
     ),
   path: z
     .string()
     .max(500)
     .optional()
     .describe(
-      "For outline: the file (default: the library's exported API). For definition and references: a library file that uses the symbol (optionally with '#L40'), to pick the right one, or a folder to search in."
+      "For outline: the file (default: the library's exported API). For other operations: a library file that defines or uses the symbol (optionally with '#L40'), to pick the right one, or a folder to search in."
     ),
   head_limit: bounded(1, 500).describe("Return only the first N results."),
   offset: bounded(0, 10_000).describe("Skip the first N results, for the next page."),
@@ -455,9 +467,21 @@ export function grepRequest(input: z.infer<typeof grepSchema>): CodeRequest | st
   if (typeGlobs && input.glob && !input.glob.startsWith("!"))
     return `Pass glob or type, not both: put the file type into the glob, e.g. "src/**/*.ts".`;
   const glob = [...(input.glob ? [input.glob] : []), ...(typeGlobs ?? [])];
+  if (
+    input.behavior &&
+    (input["-F"] ||
+      input["-w"] ||
+      input["-i"] ||
+      input.multiline ||
+      input["-A"] !== undefined ||
+      input["-B"] !== undefined ||
+      input["-C"] !== undefined ||
+      (input.output_mode && input.output_mode !== "content"))
+  )
+    return "Behavior search returns ranked source excerpts. Remove grep flags and use content mode.";
   return {
     ...repoTarget(input.repo, input.version),
-    operation: "grep",
+    operation: input.behavior ? "behavior" : "grep",
     pattern: input.pattern,
     path: input.path,
     ...(glob.length ? { glob } : {}),
@@ -571,7 +595,8 @@ export function registerCodeTools(
       description: `Searches the contents of a repository's source files at one version (by default the one its Context7 docs describe, or the default branch head), like ripgrep on a checkout of that version. Use it when the docs do not answer an exact question: a signature or type, a default value, an option name, where an error message comes from, or how something works inside. Use query-docs for how-to and setup questions.
 
 - Full regex syntax (RE2: no lookaround or backreferences), e.g. "log.*Error" or "function\\\\s+\\\\w+". Escape literal braces and parentheses, or set -F
-- Search one identifier or one exact phrase, not several keywords; join alternatives with |
+- For regex search, use one identifier or phrase or join alternatives with |
+- When you lack an identifier, set behavior to true and ask a source question in pattern, e.g. "When is a retry skipped?". Verify the ranked excerpts with read-code.
 - Filter files with glob (e.g. "*.js", "src/**/*.tsx") or type (e.g. "py", "go", "rust")
 - output_mode: "content" shows matching lines (default), "files_with_matches" shows file paths, "count" shows match counts
 - A pattern that is a symbol name also lists where it is defined
@@ -653,6 +678,7 @@ export function registerCodeTools(
 operation:
 - definition: where a symbol is defined, e.g. "createClient", "Client.send" or "tokio::time::timeout". Optional path: a library file that uses the symbol, to pick the right definition
 - references: where a symbol is used, as whole-word name matches without comments and strings (compiler-resolved for a few libraries; the result says which)
+- implementations: types or methods that implement or override a symbol in this repository, as reported by SCIP. Use a qualified name like "ZodType._parse" or set path to a declaration or use with "#L40". Coverage depends on the indexer.
 - outline: the symbols of the file in path, or the library's exported API without path
 
 ${THIRD_PARTY}`,

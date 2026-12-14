@@ -2729,6 +2729,7 @@ describe("code tools", () => {
         "-i",
         "-n",
         "-w",
+        "behavior",
         "glob",
         "head_limit",
         "multiline",
@@ -2823,6 +2824,26 @@ describe("code tools", () => {
       expect(read.query?.get("operation")).toBe("read");
       expect(read.query?.get("path")).toBe("packages/next/src/client/router.ts#L40-L239");
 
+      const question = await sent(client, "grep-code", {
+        repo: "vercel/next.js",
+        behavior: true,
+        pattern: "When are redirects skipped?",
+        path: "packages/next",
+        offset: 3,
+      });
+      expect(question.query?.get("operation")).toBe("behavior");
+      expect(question.query?.get("pattern")).toBe("When are redirects skipped?");
+      expect(question.query?.get("path")).toBe("packages/next");
+      expect(question.query?.get("offset")).toBe("3");
+      const conflict = await sent(client, "grep-code", {
+        repo: "vercel/next.js",
+        behavior: true,
+        pattern: "redirect",
+        "-F": true,
+      });
+      expect(conflict.result.isError).toBe(true);
+      expect(conflict.query).toBeUndefined();
+
       const symbol = await sent(client, "find-symbol", {
         libraryId: "/vercel/next.js",
         operation: "definition",
@@ -2832,6 +2853,18 @@ describe("code tools", () => {
       expect(symbol.query?.get("operation")).toBe("definition");
       expect(symbol.query?.get("pattern")).toBe("useRouter");
       expect(symbol.query?.get("path")).toBe("packages/next");
+
+      const implementations = await sent(client, "find-symbol", {
+        repo: "/colinhacks/zod",
+        operation: "implementations",
+        symbol: "ZodType._parse",
+        path: "src/types.ts#L42",
+        offset: 20,
+      });
+      expect(implementations.query?.get("operation")).toBe("implementations");
+      expect(implementations.query?.get("pattern")).toBe("ZodType._parse");
+      expect(implementations.query?.get("path")).toBe("src/types.ts#L42");
+      expect(implementations.query?.get("offset")).toBe("20");
 
       const outline = await sent(client, "find-symbol", {
         libraryId: "/vercel/next.js",

@@ -547,8 +547,14 @@ export function registerDocsCommands(program: Command): void {
       "<libraryId>",
       "Context7 library ID of a Git repository, with an optional tag (e.g., /vercel/next.js or /colinhacks/zod/v3.24.2)"
     )
-    .argument("[pattern]", "A regex to grep for, or a symbol for --op definition/references/read")
-    .option("--op <operation>", `grep (default), definition, references, outline, read or list`)
+    .argument(
+      "[pattern]",
+      "A regex, a question for --op behavior, or a symbol for --op definition/references/implementations/read"
+    )
+    .option(
+      "--op <operation>",
+      `grep (default), behavior, definition, references, implementations, outline, read or list`
+    )
     .option("-F, --fixed-strings", "Treat the pattern as plain text")
     .option("-i, --ignore-case", "Case-insensitive search")
     .option(
@@ -561,11 +567,11 @@ export function registerDocsCommands(program: Command): void {
     .option("-c, --count", "Print the number of matches per file")
     .option(
       "--path <path>",
-      "A folder or file of the library; for --op read, a file with #L10-L40; for --op definition, a library file that uses the symbol"
+      "A folder or file of the library; for --op read, a file with #L10-L40; for definition or implementations, a file that defines or uses the symbol, optionally with #L40"
     )
     .option(
       "--head-limit <n>",
-      "Maximum results, 1 to 500 (default: 20; definition 10, outline 50, list 100)"
+      "Maximum results, 1 to 500 (default: 20; behavior 3 (max 5), definition 10, outline 50, list 100)"
     )
     .option("--offset <n>", "Skip this many results (0 to 10000)")
     .option("--json", "Output as JSON")

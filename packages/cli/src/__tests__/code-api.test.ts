@@ -37,6 +37,39 @@ describe("request timeouts", () => {
     vi.unstubAllGlobals();
   });
 
+  test("passes a behavior question and its version and scope unchanged", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("ok"));
+    vi.stubGlobal("fetch", fetchMock);
+    await getLibraryCode("/a/b", "When does retry stop?", {
+      operation: "behavior",
+      path: "src/",
+      version: "v1",
+    });
+    expect(Object.fromEntries(new URL(fetchMock.mock.calls[0]![0]).searchParams)).toMatchObject({
+      operation: "behavior",
+      pattern: "When does retry stop?",
+      path: "src/",
+      version: "v1",
+    });
+  });
+
+  test("sends an implementation lookup with its source anchor and page", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("ok"));
+    vi.stubGlobal("fetch", fetchMock);
+    await getLibraryCode("/a/b", "Base.run", {
+      operation: "implementations",
+      path: "src/api.ts#L2",
+      offset: 10,
+    });
+    const params = new URL(fetchMock.mock.calls[0]![0]).searchParams;
+    expect(Object.fromEntries(params)).toMatchObject({
+      operation: "implementations",
+      pattern: "Base.run",
+      path: "src/api.ts#L2",
+      offset: "10",
+    });
+  });
+
   test("gives the code call a timeout longer than the server's 40 s wait", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response("src/a.ts:1: x"));
     vi.stubGlobal("fetch", fetchMock);

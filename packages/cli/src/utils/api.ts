@@ -198,8 +198,10 @@ export interface GetContextOptions {
 
 export const CODE_OPERATIONS = [
   "grep",
+  "behavior",
   "definition",
   "references",
+  "implementations",
   "outline",
   "read",
   "list",
