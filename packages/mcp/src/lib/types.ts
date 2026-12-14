@@ -110,7 +110,7 @@ export interface ClientContext {
   mcpEndpoint?: "/mcp" | "/mcp/oauth";
   mcpAuthMode?: "observe" | "required";
   /** Only a single hosted lookup can request sign-in, never a batch or stdio. */
-  hostedSignIn?: { useHttpChallenge?: boolean; steps?: string };
+  hostedSignIn?: { useHttpChallenge?: boolean; message?: string };
   transport?: "stdio" | "http";
   sessionId?: string;
   /** The client's own conversation ID from the tool call's `_meta`; sent for analytics only. */

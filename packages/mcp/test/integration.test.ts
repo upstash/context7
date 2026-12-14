@@ -2376,6 +2376,7 @@ describe("hosted monthly quota sign-in", () => {
     ["codex-mcp-client", "claude-code/1", "/mcp login context7", "retry"],
     ["opencode", "node/1", "opencode mcp auth context7", "retry"],
     ["Claude Code", "node/1", "/mcp", "Authenticate"],
+    ["codex", "node/1", "/mcp login context7", "retry"],
     ["codex-cli", "node/1", "/mcp login context7", "retry"],
     ["", "codex-cli/1", "/mcp login context7", "retry"],
     ["Gemini CLI", "node/1", "/mcp auth context7", "retry"],
@@ -2420,7 +2421,9 @@ describe("hosted monthly quota sign-in", () => {
           expect(result.content).toMatchObject([
             {
               text: expect.stringContaining(
-                "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required."
+                command === "/mcp login context7"
+                  ? "Sign in free for 1,000 API calls/month with `/mcp login context7` in this chat. No paid subscription required."
+                  : "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required."
               ),
             },
           ]);

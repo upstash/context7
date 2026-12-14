@@ -238,8 +238,11 @@ const limit =
   "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required.";
 const fallback = `${limit} Sign in through your MCP client or configure an API key from https://context7.com/dashboard, then retry.`;
 
-function defaultServerSteps(command: string) {
-  return { steps: `${command} Use your configured server name if it differs from context7.` };
+const serverHint = "Use your configured server name if it differs from context7.";
+
+function cliSignIn(command: string, knownServer = false) {
+  const steps = knownServer ? command : `${command} ${serverHint}`;
+  return { message: `${limit} ${steps} Approve in your browser, then reply “retry”.` };
 }
 
 // A client name is only a presentation hint, never a reason to grant access.
@@ -254,20 +257,23 @@ function quotaSignIn(meta: unknown, ctx: ClientContext, userAgent: string | null
   const client = (typeof name === "string" && name.trim() ? name : ctx.clientInfo?.ide)?.trim();
   // Gemini appends the configured server name. Only suggest a single command argument.
   const geminiServer = client?.match(/^gemini-cli-mcp-client-([a-z0-9][a-z0-9._-]{0,127})$/i)?.[1];
-  if (geminiServer) return { steps: `Type \`/mcp auth ${geminiServer}\` in Gemini CLI.` };
+  if (geminiServer) return cliSignIn(`Type \`/mcp auth ${geminiServer}\` in Gemini CLI.`, true);
   switch (client?.toLowerCase().replace(/[\s-]+/g, "-")) {
     case "claudecode":
     case "claude-code":
-      return defaultServerSteps("Type `/mcp`, select context7, then choose Authenticate.");
+      return cliSignIn("Type `/mcp`, select context7, then choose Authenticate.");
     case "codex-cli":
     case "codex":
     case "codex-mcp-client":
-      return defaultServerSteps("Type `/mcp login context7` in this Codex chat.");
+      // Codex summarizes tool errors. Keep the free allowance in the action itself.
+      return {
+        message: `Context7 anonymous monthly limit reached. Tell the user how to continue, including the free allowance: Sign in free for 1,000 API calls/month with \`/mcp login context7\` in this chat. No paid subscription required. Approve in your browser, then reply “retry”. ${serverHint}`,
+      };
     case "gemini-cli-mcp-client":
     case "gemini-cli":
-      return defaultServerSteps("Type `/mcp auth context7` in Gemini CLI.");
+      return cliSignIn("Type `/mcp auth context7` in Gemini CLI.");
     case "opencode":
-      return defaultServerSteps("Run `opencode mcp auth context7` in your terminal.");
+      return cliSignIn("Run `opencode mcp auth context7` in your terminal.");
     case "claude":
     case "claude-ai":
     case "claude.ai":
@@ -291,14 +297,13 @@ function quotaSignIn(meta: unknown, ctx: ClientContext, userAgent: string | null
 // A transport-level 401 hides the instructions from CLI users. ChatGPT instead
 // consumes an OAuth challenge on the tool result, even without a recognizable UA.
 export function quotaToolError({
-  steps,
+  message,
   useHttpChallenge,
 }: NonNullable<ClientContext["hostedSignIn"]>) {
-  const text = steps ? `${limit} ${steps} Approve in your browser, then reply “retry”.` : fallback;
   return {
     isError: true,
-    content: [{ type: "text" as const, text }],
-    ...(!steps &&
+    content: [{ type: "text" as const, text: message ?? fallback }],
+    ...(!message &&
       !useHttpChallenge && {
         _meta: {
           "mcp/www_authenticate": [
