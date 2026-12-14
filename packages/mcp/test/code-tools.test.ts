@@ -39,15 +39,26 @@ describe("indexingAnswer", () => {
       "grep-code"
     );
     expect(text).toBe(
-      'Git tag "v4.7.0" is not a docs version of /honojs/hono, so its source is being indexed from the tag. A first index usually takes 1 to 3 minutes, and longer for a very large repository. This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. Only if the source is still needed at the end of the task, call grep-code once more.'
+      'Git tag "v4.7.0" is not a docs version of /honojs/hono, so its source is being indexed from the tag. A first index usually takes 1 to 3 minutes, and longer for a very large repository. This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. If the source is still needed at the end of the task, call grep-code again; a large repository can take several such calls.'
     );
     expect(text).not.toMatch(/keep calling|call again/i);
   });
 
   test("works without a server message", () => {
     expect(indexingAnswer(undefined, "read-code")).toMatch(
-      /^The library source is being indexed\. This is not an error\..*call read-code once more/
+      /^The library source is being indexed\. This is not an error\..*call read-code again;/
     );
+  });
+
+  test("keeps how long indexing has run, and says when to call again", () => {
+    const text = indexingAnswer(
+      "The source of /kubernetes/kubernetes at v1.24.0 is being indexed. Indexing started 7 minutes ago and is still running. A first index usually takes less than a minute, and longer for a very large repository or when many repositories wait to be indexed. Call again in about 90 seconds, and keep calling until it answers, for up to 10 minutes. Meanwhile, or after that, answer from query-docs.",
+      "grep-code",
+      90
+    );
+    expect(text).toContain("Indexing started 7 minutes ago and is still running.");
+    expect(text).toContain("call grep-code again after about 90 seconds;");
+    expect(text).not.toMatch(/keep calling|call again in/i);
   });
 });
 

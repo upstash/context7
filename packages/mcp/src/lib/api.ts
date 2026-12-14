@@ -262,11 +262,18 @@ export function indexingMessage(message: string | undefined): string {
 /**
  * The answer while a library's source is being indexed. The code tools never make the agent
  * wait: an index can take minutes, or stall, and the user's session must go on. So the server's
- * own "keep calling" advice is dropped, and the agent answers from query-docs now.
+ * own "keep calling" advice is dropped, and the agent answers from query-docs now. The server's
+ * message says how long indexing has run, and `retryAfter` (its Retry-After) when to call again:
+ * a large repository takes more than one more call.
  */
-export function indexingAnswer(message: string | undefined, tool: string): string {
+export function indexingAnswer(
+  message: string | undefined,
+  tool: string,
+  retryAfter?: number
+): string {
   const base = indexingMessage(message);
-  return `${base} This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. Only if the source is still needed at the end of the task, call ${tool} once more.`;
+  const after = retryAfter && retryAfter > 0 ? ` after about ${Math.ceil(retryAfter)} seconds` : "";
+  return `${base} This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. If the source is still needed at the end of the task, call ${tool} again${after}; a large repository can take several such calls.`;
 }
 
 /**
@@ -409,12 +416,13 @@ async function codeAnswer(
       retryAfter?: number;
       taskId?: unknown;
     };
+    const retryAfter = typeof body.retryAfter === "number" ? body.retryAfter : undefined;
     return {
-      data: indexingAnswer(body.message, tool),
+      data: indexingAnswer(body.message, tool, retryAfter),
       // No "indexing" outcome exists: telemetry counts it with the empty results.
       outcome: "not_found",
       indexing: {
-        retryAfter: typeof body.retryAfter === "number" ? body.retryAfter : undefined,
+        retryAfter,
         message: indexingMessage(body.message),
         ...(typeof body.taskId === "string" && body.taskId ? { taskId: body.taskId } : {}),
       },

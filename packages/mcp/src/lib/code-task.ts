@@ -155,7 +155,10 @@ export async function getCodeTask(
   const waiting = nowMs - createdAt < CODE_TASK_WAIT_MS;
   if (pending && waiting) return view(taskId, "working", createdAt, nowMs, answer.indexing);
   const response: ContextResponse = pending
-    ? { data: indexingAnswer(answer.indexing?.message, id.tool), outcome: "not_found" }
+    ? {
+        data: indexingAnswer(answer.indexing?.message, id.tool, answer.indexing?.retryAfter),
+        outcome: "not_found",
+      }
     : answer;
   if (!answer.stored) recordToolCallOutcome(response.outcome);
   return view(taskId, "completed", createdAt, nowMs, { result: toResult(response) });
