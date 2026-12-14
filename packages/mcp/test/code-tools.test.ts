@@ -83,6 +83,19 @@ describe("rewriteCodeHints", () => {
     );
   });
 
+  test("turns the diff API's hints into code tool calls", () => {
+    expect(
+      rewriteCodeHints(
+        'One hunk of src/a.ts is larger than max_patch_bytes and was cut. Read the rest with query-code operation "read" and path "src/a.ts#L10-L400".'
+      )
+    ).toBe(
+      'One hunk of src/a.ts is larger than max_patch_bytes and was cut. Read the rest with read-code with file_path "src/a.ts", offset 10, limit 391.'
+    );
+    expect(rewriteCodeHints("Source code diff failed. Use query-code for now.")).toBe(
+      "Source code diff failed. Use grep-code or read-code for now."
+    );
+  });
+
   test("names the tool for each operation and the tool's own flags", () => {
     expect(
       rewriteCodeHints(

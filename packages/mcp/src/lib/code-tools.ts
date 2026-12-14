@@ -9,6 +9,7 @@ import { safeDecode } from "./skill-uri.js";
 import {
   DIFF_CODE_TOOL,
   FIND_SYMBOL_TOOL,
+  GET_UPGRADE_GUIDE_TOOL,
   GLOB_CODE_TOOL,
   GREP_CODE_TOOL,
   READ_CODE_TOOL,
@@ -185,9 +186,10 @@ function rewriteHintText(text: string): string {
         /Read the file with operation "read" and path "([^"]+)" \(ctx7 code: --op read --path [^)]+\)/g,
         (_m, target: string) => `Read the file: ${readCall(target)}`
       )
-      .replace(/query-code operation "read" with path "([^"]+)"/g, (_m, target: string) =>
+      .replace(/query-code operation "read" (?:with|and) path "([^"]+)"/g, (_m, target: string) =>
         readCall(target)
       )
+      .replace(/Use query-code for now\./g, `Use ${GREP_CODE_TOOL} or ${READ_CODE_TOOL} for now.`)
       .replace(/Use operation "list" to see the files\./g, `Find the files with ${GLOB_CODE_TOOL}.`)
       .replace(
         /Use operation "read" with path to read files\./g,
@@ -686,7 +688,7 @@ export function registerDiffCodeTool(
     DIFF_CODE_TOOL,
     {
       title: "Diff Repository Versions",
-      description: `Compares a repository's source between two versions (git tags), like git diff on the two checkouts: which exported functions, classes and types were added, removed or changed, and the code change. Use it when the user upgrades a library, sees errors after an upgrade, or has code written for another version. Pass the older tag in base and the newer one in version.
+      description: `Compares a repository's source between two versions (git tags), like git diff on the two checkouts: which exported functions, classes and types were added, removed or changed, and the code change. Use it for the exact changes in the source: whether a function, type or option was renamed, removed or changed its signature between two versions, or what changed in one file. For the migration steps of an upgrade (breaking changes, codemods, deprecations from the release notes), use ${GET_UPGRADE_GUIDE_TOOL} when it is listed. Pass the older tag in base and the newer one in version.
 
 - view: "api" lists changed symbols, possibly breaking ones first (default); "name-status" or "stat" lists changed files; "patch" shows the unified diff
 - only_breaking with view "api" gives the short list of possibly breaking changes. "Possibly breaking" comes from signatures only

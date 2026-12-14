@@ -448,7 +448,7 @@ async function diffCommand(
   if (headLimit === null || offset === null) return;
   const accessToken = await getValidAccessToken();
   await runRetryable(
-    `Comparing ${validId} ${base} -> ${version ?? "latest"}...`,
+    `Comparing ${validId} ${base} -> ${version ?? "the docs version"}...`,
     () =>
       getLibraryDiff(
         validId,

@@ -172,7 +172,7 @@ Without the MCP server, the `ctx7 code` command gives the same search in a termi
 
 ## Source code diff
 
-With source code diff on, the server lists a `diff-code` tool, and also the [source code search](#source-code-search) tools, because its results point to `read-code`. The agent calls it when you upgrade a library, see errors after an upgrade, or have code written for another version. It compares the library's source between two git tags, like `git diff` on two checkouts. By default it lists the exported functions, classes and types that were added, removed or changed, with the possibly breaking ones first.
+With source code diff on, the server lists a `diff-code` tool, and also the [source code search](#source-code-search) tools, because its results point to `read-code`. The agent calls it for the exact changes in a library's source between two versions, such as whether a function, type or option was renamed, removed or changed its signature, or what changed in one file. For the migration steps of an upgrade, it uses [`get-upgrade-guide`](#upgrade-guides) when that tool is on. It compares the library's source between two git tags, like `git diff` on two checkouts. By default it lists the exported functions, classes and types that were added, removed or changed, with the possibly breaking ones first.
 
 | Field | Description |
 | --- | --- |
@@ -187,6 +187,8 @@ With source code diff on, the server lists a `diff-code` tool, and also the [sou
 | `scope` | `package` (default): the library's package folder, without tests, examples and docs. `repo`: the whole repository |
 | `head_limit`, `offset` | Page through the results: at most 500 symbols, files or hunks per page, 50 by default |
 
-A result that is not complete says so, with a `Next:` line for the next page or a narrower call. While either version is being indexed, the tool does not hold the agent: it tells the agent to answer from `query-docs` now, and to call once more later only if it still needs the diff. A tag that does not exist gives an error that lists the docs versions.
+A result that is not complete says so, with a `Next:` line for the next page or a narrower call. When either version is not indexed yet, the tool waits up to about 20 seconds for the index. If the index is not done by then, the tool tells the agent to answer from `query-docs` now, and to call once more later only if it still needs the diff. A tag that does not exist gives an error that lists the docs versions.
+
+The tool needs `@upstash/context7-mcp` 4.10.0 or later.
 
 Without the MCP server, the `ctx7 diff` command gives the same diff in a terminal, for example `npx ctx7@latest diff /colinhacks/zod v3.22.0 v3.23.0 --only-breaking`.
