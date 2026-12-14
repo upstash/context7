@@ -120,6 +120,16 @@ ctx7 code /tanstack/query --op list --path packages/query-core/src
 
 `--op` is `grep` (default), `definition`, `references`, `outline`, `read` or `list`. The search flags are `-F`, `-i`, `-g` (repeat it for more globs), `-C`, `-l`, `-c`, `--head-limit` and `--offset`. Add a git tag to the library ID (`/colinhacks/zod/v3.24.2`) or pass `--tag` for a version. The first query for a library version can answer that the source is still being indexed. Run the command again after the time it gives.
 
+Compare a library's source code between two git tags, like `git diff`. The default view lists the changed exported symbols, possibly breaking ones first.
+
+```bash
+ctx7 diff /colinhacks/zod v3.22.0 v3.23.0
+ctx7 diff /honojs/hono v3.12.0 v4.0.0 --only-breaking
+ctx7 diff /colinhacks/zod v3.22.0 v3.23.0 --view patch --symbol ZodString
+```
+
+`--view` is `api` (default), `name-status`, `stat` or `patch`. Narrow with `--symbol`, `--grep`, `--path` or `-g`; page with `--head-limit` and `--offset`. Without a second version, the diff goes to the version the docs describe.
+
 Get what changes when a library moves from one version to another: breaking changes, codemods, deprecations, behavior and config changes from the release notes of every release in between, and the public API changes found in the source code.
 
 ```bash
@@ -176,7 +186,7 @@ ctx7 setup --yes
 
 For a custom `--base-url`, setup discovers whether MCP authentication is enabled and which credentials the deployment accepts. It writes an anonymous HTTP entry, an `Authorization: Bearer` header, or, when the deployment uses OAuth sign-in, an entry with no key so the client signs in through the browser. When the deployment accepts both, setup uses OAuth unless you pass `--api-key` or set `CONTEXT7_API_KEY` to a personal key (`ctx7op-`); `--api-key` takes precedence over the variable. Without `--api-key`, setup ignores any other key in that variable, and any key there when the deployment accepts only OAuth, and prints a warning. `--oauth` asks for OAuth explicitly. Interactive setup requests the personal key with masked input, keeping it out of shell history; `--api-key` and `CONTEXT7_API_KEY` remain available for automation. Setup uses bundled rule and skill content and skips the npm update check and telemetry, so after `ctx7` is installed it contacts only the configured deployment. Enterprise environments can mirror `ctx7` and its dependencies in an internal npm registry. Custom deployments support MCP HTTP setup; stdio and CLI + Skills setup are not supported for on-premise targets.
 
-Set `CONTEXT7_BASE_URL` to use a custom deployment without passing `--base-url` on every command. `--base-url` wins when both are set. Against an on-premise deployment, `ctx7 library` and `ctx7 docs` work; `ctx7 search`, `ctx7 code` and `ctx7 get-upgrade-guide` are hosted-only. A custom deployment authenticates with `CONTEXT7_API_KEY` only; the CLI does not send the `ctx7 login` session to it. `CONTEXT7_BASE_URL` is the root URL; the MCP server's `CONTEXT7_API_URL` is a different variable that ends in `/api`:
+Set `CONTEXT7_BASE_URL` to use a custom deployment without passing `--base-url` on every command. `--base-url` wins when both are set. Against an on-premise deployment, `ctx7 library` and `ctx7 docs` work; `ctx7 search`, `ctx7 code`, `ctx7 diff` and `ctx7 get-upgrade-guide` are hosted-only. A custom deployment authenticates with `CONTEXT7_API_KEY` only; the CLI does not send the `ctx7 login` session to it. `CONTEXT7_BASE_URL` is the root URL; the MCP server's `CONTEXT7_API_URL` is a different variable that ends in `/api`:
 
 ```bash
 export CONTEXT7_BASE_URL=https://context7.internal.example

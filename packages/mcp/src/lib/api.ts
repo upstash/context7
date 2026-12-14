@@ -4,9 +4,11 @@ import {
   ContextResponse,
   ClientContext,
   CodeRequest,
+  DiffRequest,
 } from "./types.js";
 import type { DocsFeedback, UpgradeGuideRequest } from "./experimental-tools.js";
 import {
+  DIFF_CODE_TOOL,
   experimentalToolsFromChoice,
   GET_UPGRADE_GUIDE_TOOL,
   type CodeTool,
@@ -289,8 +291,8 @@ export function isEmptyCodeResult(text: string): boolean {
 async function codeErrorAnswer(
   response: Response,
   context: ClientContext,
-  tool: CodeTool,
-  request?: CodeRequest
+  tool: CodeTool | typeof DIFF_CODE_TOOL,
+  request?: Pick<CodeRequest, "libraryId" | "version">
 ): Promise<ContextResponse> {
   const body = (await response
     .clone()
@@ -315,6 +317,11 @@ async function codeErrorAnswer(
   const message = await parseErrorResponse(response, context);
   // For a git tag, index_failed means that the tag may not exist; the message lists the docs versions.
   // A task's replay does not repeat its request here: its message names the docs versions anyway.
+  if (code === "index_failed" && tool === DIFF_CODE_TOOL)
+    return {
+      data: `${message} Call ${tool} again with base and version set to tags of the repository, such as the docs versions in this message.`,
+      outcome: "error",
+    };
   const hasVersion =
     !!request?.version || (request?.libraryId.split("/").filter(Boolean).length ?? 0) > 2;
   if (code === "index_failed" && hasVersion)
@@ -388,6 +395,48 @@ export async function fetchLibraryCode(
   }
 }
 
+/**
+ * Compares a library's source between two versions (GET /v2/code/diff). Its answers read like
+ * those of /v2/code: a 202 while a version is being indexed, and the same error codes. The diff
+ * endpoint makes no tasks, so it is never asked for one.
+ */
+export async function fetchLibraryDiff(
+  request: DiffRequest,
+  context: ClientContext
+): Promise<ContextResponse> {
+  try {
+    const url = new URL(`${CONTEXT7_API_BASE_URL}/v2/code/diff`);
+    const params = url.searchParams;
+    params.set("libraryId", request.libraryId);
+    params.set(
+      "base",
+      codeVersion({ libraryId: request.libraryId, version: request.base }) ?? request.base
+    );
+    const version = codeVersion(request);
+    if (version) params.set("version", version);
+    if (request.view) params.set("view", request.view);
+    if (request.symbol) params.set("symbol", request.symbol);
+    if (request.grep) params.set("grep", request.grep);
+    if (request.path) params.set("path", request.path);
+    if (request.glob) params.append("glob", request.glob);
+    if (request.scope) params.set("scope", request.scope);
+    if (request.only_breaking) params.set("only_breaking", "true");
+    if (request.head_limit !== undefined) params.set("head_limit", String(request.head_limit));
+    if (request.offset) params.set("offset", String(request.offset));
+
+    const headers = generateHeaders(context);
+    const abortSignal = AbortSignal.timeout(API_TIMEOUT_MS);
+    return await observeUpstreamRequest(
+      "fetch_code",
+      () => fetch(url, { headers, signal: abortSignal }),
+      (response) => codeAnswer(response, context, DIFF_CODE_TOOL, request),
+      { abortSignal }
+    );
+  } catch (error) {
+    return codeRequestFailed(error);
+  }
+}
+
 /** A request to the code API that got no answer: a timeout or a network error. */
 function codeRequestFailed(error: unknown): ContextResponse {
   const errorMessage = `Error querying library source code: ${error}. Do not retry now: answer from query-docs.`;
@@ -399,8 +448,8 @@ function codeRequestFailed(error: unknown): ContextResponse {
 async function codeAnswer(
   response: Response,
   context: ClientContext,
-  tool: CodeTool,
-  request?: CodeRequest
+  tool: CodeTool | typeof DIFF_CODE_TOOL,
+  request?: Pick<CodeRequest, "libraryId" | "version">
 ): Promise<ContextResponse> {
   readPromptSignal(response, context);
   if (response.status === 202) {

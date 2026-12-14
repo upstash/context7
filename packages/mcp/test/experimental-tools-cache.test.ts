@@ -100,6 +100,7 @@ describe("experimentalToolsFromChoice", () => {
   test("expands all and keeps only known tools", () => {
     expect(experimentalToolsFromChoice({ all: true, tools: [] })).toEqual([
       "code-tools",
+      "diff-code",
       "get-upgrade-guide",
       "submit-docs-feedback",
     ]);

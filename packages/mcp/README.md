@@ -1435,6 +1435,8 @@ Context7 MCP provides the following tools that LLMs can use:
   - `read-code`: numbered lines of a file. `file_path` (required), `offset` (first line), `limit` (at most 200 lines)
   - `find-symbol`: `operation` `definition`, `references` (resolved with SCIP where indexed) or `outline`, with `symbol`, and `path` for a file
 
+- `diff-code` (experimental): Compares a repository's source between two git tags: the changed exported symbols (possibly breaking first), the changed files, or the unified diff. `repo` and `base` (the older tag) are required; `version` (the newer tag, default: the docs version), `view` (`api`, `name-status`, `stat`, `patch`), `symbol`, `grep`, `path`, `glob`, `scope` (`package` or `repo`), `only_breaking`, `head_limit` and `offset` are optional. Listed with every experimental tool (`--experimental`, `CONTEXT7_EXPERIMENTAL=1` or `?experimental=1`), or when the signed-in user turned on all experimental tools in the dashboard.
+
 `get-library-docs` was renamed to `query-docs`. Update client tool allowlists to use `query-docs`.
 
 ## 🛟 Tips

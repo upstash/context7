@@ -1,12 +1,13 @@
 import type { CallToolResult, McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { fetchLibraryCode } from "./api.js";
+import { fetchLibraryCode, fetchLibraryDiff } from "./api.js";
 import { clientDeclaresTasks, createCodeTask, registerCodeTaskHandlers } from "./code-task.js";
 import { maybeElicitAuthSignIn } from "./auth/auth-prompt.js";
 import { recordToolCallTelemetry } from "./auth-lifecycle-telemetry.js";
 import { aliasArgs, QUERY_DOCS_ALIASES, type AliasMap } from "./tool-args.js";
 import { safeDecode } from "./skill-uri.js";
 import {
+  DIFF_CODE_TOOL,
   FIND_SYMBOL_TOOL,
   GLOB_CODE_TOOL,
   GREP_CODE_TOOL,
@@ -15,14 +16,17 @@ import {
 } from "./tool-names.js";
 import {
   CODE_OUTPUT_MODES,
+  DIFF_VIEWS,
   type ClientContext,
   type CodeRequest,
   type ContextResponse,
+  type DiffRequest,
 } from "./types.js";
 
 // The source code tools. They follow the parameters of the Grep, Glob and Read tools that coding
 // agents already have, so agents use them like their own tools, on a repository's source at one
-// version. find-symbol adds a lookup by symbol name. All four call GET /v2/code.
+// version. find-symbol adds a lookup by symbol name. All four call GET /v2/code. diff-code, a tool
+// of its own, compares two versions with GET /v2/code/diff.
 
 /**
  * Added to the server instructions with the code tools on. Clients such as Claude Code load MCP
@@ -351,6 +355,88 @@ const symbolSchema = z.object({
   offset: bounded(0, 10_000).describe("Skip the first N results, for the next page."),
 });
 
+const diffSchema = z.object({
+  repo: libraryFields.repo,
+  base: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .describe(
+      "The older version: a git tag of the repository, e.g. 'v3.22.0', or a commit from a result header. A tag is indexed on first use."
+    ),
+  version: z
+    .string()
+    .max(200)
+    .optional()
+    .describe(
+      "The newer version, as a git tag, e.g. 'v3.23.0'. Default: the version the latest docs describe, or the default branch head for a repository without Context7 docs."
+    ),
+  view: z
+    .enum(DIFF_VIEWS)
+    .optional()
+    .describe(
+      'What to show: "api" changed symbols (default), "name-status" or "stat" changed files (git diff --name-status / --stat), "patch" the unified diff.'
+    ),
+  symbol: z
+    .string()
+    .max(300)
+    .optional()
+    .describe(
+      'Only this symbol and its members, e.g. \'ZodString.email\'. With view "api" or "patch".'
+    ),
+  grep: z
+    .string()
+    .max(300)
+    .optional()
+    .describe(
+      "A regex (RE2) that keeps only changes whose added or removed lines match, e.g. '@deprecated'."
+    ),
+  path: z
+    .string()
+    .max(500)
+    .optional()
+    .describe("A folder or file of the library, relative to its repository root."),
+  glob: z
+    .string()
+    .max(200)
+    .optional()
+    .describe('Glob to filter files (e.g. "*.d.ts", "!**/test/**")'),
+  scope: z
+    .enum(["package", "repo"])
+    .optional()
+    .describe(
+      '"package" (default): only the library\'s package folder, without tests, examples and docs. "repo": the whole repository.'
+    ),
+  only_breaking: z
+    .boolean()
+    .optional()
+    .describe('With view "api": only the possibly breaking changes.'),
+  head_limit: bounded(1, 500).describe(
+    "Return only the first N symbols, files or hunks. Default: 50."
+  ),
+  offset: bounded(0, 100_000).describe("Skip the first N results, for the next page."),
+});
+
+/** Maps diff-code's arguments to a /v2/code/diff request. */
+export function diffRequest(input: z.infer<typeof diffSchema>): DiffRequest {
+  const { libraryId, version } = repoTarget(input.repo, input.version);
+  return {
+    libraryId,
+    base: input.base,
+    version,
+    view: input.view,
+    symbol: input.symbol,
+    grep: input.grep,
+    path: input.path,
+    glob: input.glob,
+    scope: input.scope,
+    only_breaking: input.only_breaking,
+    head_limit: input.head_limit,
+    offset: input.offset,
+  };
+}
+
 /** Maps grep-code's arguments to a /v2/code request, or a usage error for the agent. */
 export function grepRequest(input: z.infer<typeof grepSchema>): CodeRequest | string {
   const typeName = input.type
@@ -566,5 +652,49 @@ ${THIRD_PARTY}`,
     },
     (input: z.infer<typeof symbolSchema>, toolCtx) =>
       run(FIND_SYMBOL_TOOL, symbolRequest(input), toolCtx)
+  );
+}
+
+/**
+ * Registers diff-code. Experimental: called from registerExperimentalTools when it is on. The diff
+ * endpoint makes no tasks, so a version being indexed gets the text answer in every client.
+ */
+export function registerDiffCodeTool(
+  server: McpServer,
+  getClientContext: (toolCtx: ServerContext) => ClientContext
+): void {
+  server.registerTool(
+    DIFF_CODE_TOOL,
+    {
+      title: "Diff Repository Versions",
+      description: `Compares a repository's source between two versions (git tags), like git diff on the two checkouts: which exported functions, classes and types were added, removed or changed, and the code change. Use it when the user upgrades a library, sees errors after an upgrade, or has code written for another version. Pass the older tag in base and the newer one in version.
+
+- view: "api" lists changed symbols, possibly breaking ones first (default); "name-status" or "stat" lists changed files; "patch" shows the unified diff
+- only_breaking with view "api" gives the short list of possibly breaking changes. "Possibly breaking" comes from signatures only
+- Narrow with symbol (e.g. "ZodString.email"), path or glob; grep keeps only changes whose changed lines match, e.g. "@deprecated"
+- A result marked PARTIAL is not complete: follow its "Next:" line, page with offset, or narrow it
+- ${THIRD_PARTY}`,
+      inputSchema: z.preprocess(
+        (args) =>
+          clampNumbers({ head_limit: [1, 500], offset: [0, 100_000] })(
+            aliasArgs({
+              ...LIBRARY_ALIASES,
+              base: ["from", "fromVersion", "baseVersion", "oldVersion"],
+              version: [...LIBRARY_ALIASES.version, "to", "toVersion", "newVersion"],
+              only_breaking: ["onlyBreaking", "breaking"],
+              head_limit: HEAD_LIMIT_ALIASES,
+            })(args)
+          ),
+        diffSchema
+      ),
+      annotations: ANNOTATIONS,
+    },
+    async (input: z.infer<typeof diffSchema>, toolCtx) => {
+      const ctx = getClientContext(toolCtx);
+      const response = await fetchLibraryDiff(diffRequest(input), ctx);
+      maybeElicitAuthSignIn(server, ctx);
+      recordToolCallTelemetry(ctx, response.outcome);
+      return codeToolResult(response);
+    }
   );
 }

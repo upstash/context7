@@ -7,10 +7,13 @@ import {
   getLibraryContext,
   getLibraryCode,
   getUpgradeGuide,
+  getLibraryDiff,
   hasSourceCode,
   CODE_LIMITS,
   CODE_OPERATIONS,
+  DIFF_VIEWS,
   type CodeOperation,
+  type DiffView,
   type RetryableResult,
 } from "../utils/api.js";
 import { recoverLibraryId } from "../utils/library-id.js";
@@ -403,6 +406,74 @@ async function codeCommand(
   );
 }
 
+interface DiffCommandOptions {
+  view?: string;
+  symbol?: string;
+  grep?: string;
+  path?: string;
+  glob?: string[];
+  scope?: string;
+  onlyBreaking?: boolean;
+  headLimit?: string;
+  offset?: string;
+  json?: boolean;
+}
+
+async function diffCommand(
+  libraryId: string,
+  base: string,
+  version: string | undefined,
+  options: DiffCommandOptions
+): Promise<void> {
+  trackEvent("command", { name: "diff" });
+  const validId = validateLibraryId(libraryId, "diff");
+  if (!validId) return;
+  const view = options.view;
+  if (view && !DIFF_VIEWS.includes(view as DiffView)) {
+    log.error(`Invalid --view "${view}". Use one of: ${DIFF_VIEWS.join(", ")}.`);
+    process.exitCode = 1;
+    return;
+  }
+  const scope = options.scope;
+  if (scope && scope !== "package" && scope !== "repo") {
+    log.error(`Invalid --scope "${scope}". Use package or repo.`);
+    process.exitCode = 1;
+    return;
+  }
+  const headLimit = wholeNumber(options.headLimit, "--head-limit", CODE_LIMITS.headLimit);
+  const offset = wholeNumber(options.offset, "--offset", { min: 0, max: 100_000 });
+  if (headLimit === null || offset === null) return;
+  const accessToken = await getValidAccessToken();
+  await runRetryable(
+    `Comparing ${validId} ${base} -> ${version ?? "latest"}...`,
+    () =>
+      getLibraryDiff(
+        validId,
+        base,
+        {
+          version,
+          view: view as DiffView | undefined,
+          symbol: options.symbol,
+          grep: options.grep,
+          path: options.path,
+          glob: options.glob,
+          scope: scope as "package" | "repo" | undefined,
+          onlyBreaking: options.onlyBreaking,
+          headLimit: headLimit || undefined,
+          offset: offset || undefined,
+          json: options.json,
+        },
+        accessToken
+      ),
+    {
+      json: options.json,
+      pendingError: "indexing",
+      retryHint: (seconds) =>
+        `Run the same command again in about ${seconds} seconds. Meanwhile, use "ctx7 docs".`,
+    }
+  );
+}
+
 async function getUpgradeGuideCommand(
   libraryId: string,
   fromVersion: string,
@@ -503,6 +574,46 @@ export function registerDocsCommands(program: Command): void {
     .action(async (libraryId: string, pattern: string | undefined, options: CodeCommandOptions) => {
       await codeCommand(libraryId, pattern, options);
     });
+
+  program
+    .command("diff")
+    .argument(
+      "<libraryId>",
+      "Context7 library ID of a Git repository (e.g., /colinhacks/zod or /expressjs/express)"
+    )
+    .argument("<base>", "The older version: a git tag, e.g. v3.22.0")
+    .argument("[version]", "The newer version: a git tag (default: the docs version)")
+    .option(
+      "--view <view>",
+      "api (changed symbols, default), name-status or stat (changed files), or patch (unified diff)"
+    )
+    .option("--symbol <symbol>", "Only this symbol and its members, e.g. ZodString.email")
+    .option("--grep <regex>", "Only changes whose added or removed lines match")
+    .option("--only-breaking", "Only possibly breaking changes (view api)")
+    .option("--path <path>", "A folder or file of the library")
+    .option(
+      "-g, --glob <glob>",
+      "Only files matching a glob; start with ! to exclude. Repeat for more",
+      (value: string, previous: string[] = []) => [...previous, value]
+    )
+    .option(
+      "--scope <scope>",
+      "package (default: the library's package folder, without tests and docs) or repo (the whole repository)"
+    )
+    .option("--head-limit <n>", "Maximum symbols, files or hunks, 1 to 500 (default: 50)")
+    .option("--offset <n>", "Skip this many results")
+    .option("--json", "Output as JSON")
+    .description("Compare a library's source code between two versions, like git diff")
+    .action(
+      async (
+        libraryId: string,
+        base: string,
+        version: string | undefined,
+        options: DiffCommandOptions
+      ) => {
+        await diffCommand(libraryId, base, version, options);
+      }
+    );
 
   program
     .command("get-upgrade-guide")
