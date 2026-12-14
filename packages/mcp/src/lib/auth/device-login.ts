@@ -27,8 +27,9 @@ const token = z.object({
   reason: z.string().optional(),
 });
 const APPROVE = "Approve";
-const FALLBACK =
-  "Context7's monthly anonymous limit is reached. Run `npx ctx7@latest setup --mcp --oauth`, then sign in through your MCP client.";
+const LIMIT =
+  "You've reached Context7's anonymous monthly limit. Sign in for free to get 1,000 API calls per month. No paid subscription required.";
+const FALLBACK = `${LIMIT} Run \`npx ctx7@latest setup --mcp --oauth\`, then sign in through your MCP client.`;
 
 function configDir() {
   const xdg = process.env.XDG_CONFIG_HOME;
@@ -96,6 +97,8 @@ export class DeviceLogin {
   }
 
   async prompt(ctx: ClientContext, req: LoginRequest, initialized?: ClientCapabilities) {
+    // agy 1.5.30 advertises both prompt modes but waits indefinitely on either.
+    if (ctx.clientInfo?.ide?.toLowerCase() === "antigravity-client") return failure();
     const attempt = this.attempt;
     if (attempt === "finished") return failure();
     if (typeof attempt === "object") {
@@ -105,7 +108,7 @@ export class DeviceLogin {
     // The client may fail to show the prompt without ever sending a response.
     if (attempt !== "idle") {
       return failure(
-        "If you see a Context7 sign-in prompt, finish it and retry the lookup. If no prompt appeared, configure a free API key from https://context7.com/dashboard in your MCP client."
+        `${LIMIT} If you see a Context7 sign-in prompt, finish it and retry the lookup. If no prompt appeared, configure a free API key from https://context7.com/dashboard in your MCP client.`
       );
     }
     // Legacy clients advertise capabilities at initialize. The SDK translates
@@ -114,7 +117,7 @@ export class DeviceLogin {
     const caps = (envelope ? envelope[CLIENT_CAPABILITIES_META_KEY] : initialized)?.elicitation;
     if (ctx.clientInfo?.ide?.toLowerCase() === "opencode" && !req.envelope && !caps) {
       return failure(
-        "Context7's monthly anonymous limit is reached. To switch to hosted Context7, run `npx ctx7@latest setup --mcp --oauth --opencode` (add `--project` for project settings), then `opencode mcp auth context7` and finish in the browser."
+        `${LIMIT} To switch to hosted Context7, run \`npx ctx7@latest setup --mcp --oauth --opencode\` (add \`--project\` for project settings), then \`opencode mcp auth context7\` and finish in the browser.`
       );
     }
     // Codex advertises URL mode too, but its terminal only handles forms.
@@ -141,7 +144,7 @@ export class DeviceLogin {
         expires: Date.now() + expires_in * 1000,
         interval: Math.max(5, interval) * 1000,
       };
-      const message = `Context7 limit reached. Sign in free and confirm ${user_code} to save a key for local Context7 MCP.`;
+      const message = `${LIMIT} Confirm ${user_code} to save a key for local Context7 MCP.`;
       const signin = urlMode
         ? inputRequired.elicitUrl({ message, url })
         : inputRequired.elicit({
@@ -151,7 +154,7 @@ export class DeviceLogin {
               properties: {
                 choice: {
                   type: "string",
-                  title: "Sign in to Context7?",
+                  title: "Sign in to Context7 for free?",
                   enum: [APPROVE, "Not now"],
                 },
               },

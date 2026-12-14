@@ -3015,7 +3015,14 @@ describe("local monthly quota sign-in", () => {
     expect(await client.callTool(lookup)).toMatchObject({
       content: [{ text: "Authorized docs" }],
     });
-    expect(prompts).toMatchObject([{ mode: "url" }]);
+    expect(prompts).toMatchObject([
+      {
+        mode: "url",
+        message: expect.stringContaining(
+          "1,000 API calls per month. No paid subscription required."
+        ),
+      },
+    ]);
   });
 
   test("retries approved docs, persists across restarts and isolates API overrides", async ({
@@ -3074,6 +3081,29 @@ describe("local monthly quota sign-in", () => {
     }
   }, 15000);
 
+  test("agy receives free sign-in instructions instead of a stalled prompt", async ({
+    onTestFinished,
+  }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const { client, prompts } = await connectLocal(dir, "antigravity-client");
+    try {
+      expect(await client.callTool(search)).toMatchObject({
+        isError: true,
+        content: [
+          {
+            text: expect.stringMatching(
+              /1,000 API calls per month\. No paid subscription required\..*ctx7@latest setup/
+            ),
+          },
+        ],
+      });
+      expect(prompts).toEqual([]);
+    } finally {
+      await client.close();
+    }
+  }, 15000);
+
   test("Codex gets a form and declining suppresses further prompts across tools", async ({
     onTestFinished,
   }) => {
@@ -3083,7 +3113,14 @@ describe("local monthly quota sign-in", () => {
     try {
       expect(await client.callTool(search)).toMatchObject({ isError: true });
       expect(await client.callTool(lookup)).toMatchObject({ isError: true });
-      expect(prompts).toMatchObject([{ requestedSchema: { type: "object" } }]);
+      expect(prompts).toMatchObject([
+        {
+          requestedSchema: { type: "object" },
+          message: expect.stringContaining(
+            "1,000 API calls per month. No paid subscription required."
+          ),
+        },
+      ]);
     } finally {
       await client.close();
     }
