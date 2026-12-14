@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { indexingAnswer, isEmptyCodeResult } from "../src/lib/api.js";
-import { grepRequest, rewriteCodeHints } from "../src/lib/code-tools.js";
+import { grepRequest, repoTarget, rewriteCodeHints } from "../src/lib/code-tools.js";
 
 const HEADER =
   "Library: /colinhacks/zod at v3.24.2 (commit 0123456789ab, the commit the docs were built from) | License: MIT";
@@ -114,8 +114,39 @@ describe("rewriteCodeHints", () => {
   });
 });
 
+describe("repoTarget", () => {
+  const id = (repo: string, version?: string) => repoTarget(repo, version);
+  test("reads any GitHub or Context7 URL as /owner/repo, and a bare owner/repo with its slash", () => {
+    expect(id("https://github.com/pydantic/pydantic-core.git").libraryId).toBe(
+      "/pydantic/pydantic-core"
+    );
+    expect(id("https://github.com/a/b/pull/12/files").libraryId).toBe("/a/b");
+    expect(id("github.com/a/b/commit/abc123").libraryId).toBe("/a/b");
+    expect(id("https://context7.com/vercel/next.js").libraryId).toBe("/vercel/next.js");
+    expect(id("https://context7.com/vercel/next.js/v15.1.0?tab=code").libraryId).toBe(
+      "/vercel/next.js/v15.1.0"
+    );
+    expect(id(" colinhacks/zod ").libraryId).toBe("/colinhacks/zod");
+    expect(id("/vercel/next.js/v15.1.0").libraryId).toBe("/vercel/next.js/v15.1.0");
+    expect(id("websites/react_dev").libraryId).toBe("/websites/react_dev");
+  });
+
+  test("keeps a URL's tree or blob ref as the version, unless one was passed", () => {
+    expect(id("github.com/vercel/next.js/tree/canary/packages")).toEqual({
+      libraryId: "/vercel/next.js",
+      version: "canary",
+    });
+    expect(id("https://github.com/a/b/blob/release%401.0/x.ts#L3")).toEqual({
+      libraryId: "/a/b",
+      version: "release@1.0",
+    });
+    expect(id("https://github.com/a/b/tree/main", "v2.0.0").version).toBe("v2.0.0");
+    expect(id("https://github.com/a/b").version).toBeUndefined();
+  });
+});
+
 describe("grepRequest", () => {
-  const base = { libraryId: "/a/b", pattern: "x" };
+  const base = { repo: "/a/b", pattern: "x" };
 
   test("refuses a type with an include glob, which would widen the search", () => {
     expect(grepRequest({ ...base, type: "ts", glob: "src/**" })).toMatch(/not both/);
@@ -124,5 +155,10 @@ describe("grepRequest", () => {
   test("adds a type's globs to an exclude glob", () => {
     const request = grepRequest({ ...base, type: "py", glob: "!**/test/**" });
     expect(typeof request === "object" && request.glob).toEqual(["!**/test/**", "*.py", "*.pyi"]);
+  });
+
+  test("sends a repository URL to the API as its library ID", () => {
+    const request = grepRequest({ ...base, repo: "https://github.com/pydantic/pydantic-core" });
+    expect(typeof request === "object" && request.libraryId).toBe("/pydantic/pydantic-core");
   });
 });

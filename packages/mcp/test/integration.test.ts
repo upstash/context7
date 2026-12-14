@@ -6,10 +6,19 @@ import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { readFile } from "node:fs/promises";
 import { execSync } from "node:child_process";
 import { spawn, type ChildProcess } from "node:child_process";
-import { createDecipheriv, createHash } from "node:crypto";
+import { createDecipheriv, createHash, createHmac } from "node:crypto";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { createInstructionsExperiment } from "../src/lib/instructions-experiment.js";
+import type { InstructionsVariant } from "../src/lib/types.js";
+import {
+  CLAUDE_CODE_INSTRUCTIONS_LIMIT,
+  SERVER_INSTRUCTIONS,
+  serverInstructions,
+  TOOL_SUMMARIES,
+} from "../src/lib/server-instructions.js";
+import { QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL } from "../src/lib/tool-names.js";
 
 // End-to-end tests: the real built binary (dist/index.js) is exercised over
 // both transports (spawned HTTP server, spawned stdio child) by both protocol
@@ -41,6 +50,22 @@ const UNAVAILABLE_FROM_VERSION = "12";
 /** A deployment without the endpoint answers a plain 404. */
 const MISSING_ENDPOINT_FROM_VERSION = "98";
 const CLIENT_IP_ASSERTION_KEY = "0123456789abcdef".repeat(4);
+/** team_a's skill in the stub's team skills snapshot; the ctx7sk-team-N keys are team_a's. */
+const TEAM_SKILL_MD =
+  "---\nname: team-guide\ndescription: How the team ships.\n---\n# Team guide\n";
+const TEAM_NOTES_MD = "# Release notes\n";
+const sha256Digest = (text: string) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
+const TEAM_FILES = new Map(
+  [TEAM_SKILL_MD, TEAM_NOTES_MD].map((text) => [sha256Digest(text), text] as const)
+);
+const TEAM_SKILL = {
+  uri: "skill://team-guide/SKILL.md",
+  frontmatter: { name: "team-guide", description: "How the team ships." },
+  resources: [
+    ["skill://team-guide/SKILL.md", TEAM_SKILL_MD],
+    ["skill://team-guide/references/notes.md", TEAM_NOTES_MD],
+  ].map(([uri, text]) => ({ uri, digest: sha256Digest(text), size: Buffer.byteLength(text) })),
+};
 const INVALID_OAUTH_TOKEN_BODY = {
   error: "invalid_oauth_token",
   message: "Invalid or expired OAuth token. Please re-authenticate to obtain a new token.",
@@ -75,6 +100,11 @@ interface RecordedRequest {
 
 const requests: RecordedRequest[] = [];
 const feedbackBodies: unknown[] = [];
+/** Bodies of the team skills usage reports the stub accepted. */
+const teamSkillsUsageReports: {
+  entries: { teamspace: string; skill?: string; kind: string; count: number; callers: string[] }[];
+  dropped: number;
+}[] = [];
 let stubServer: http.Server;
 let childEnv: Record<string, string>;
 let httpChild: ChildProcess;
@@ -103,12 +133,48 @@ function getFreePort(): Promise<number> {
   });
 }
 
+const definitionBodies: string[] = [];
+/** Sealed bodies of the exposure batches the stub accepted. */
+const exposureBatchBodies: string[] = [];
+// The treatment text comes from the config, as on the hosted server.
+const stubExperimentConfig = {
+  experimentId: "it-test",
+  controlPercent: 50,
+  treatment: {
+    instructions: "Remote treatment first line.\n\nRemote treatment rules.",
+    toolSummaries: {
+      resolveLibraryId: "Remote resolve summary.",
+      queryDocs: "Remote query-docs summary.",
+    },
+  },
+};
+
 function startStubApi(): Promise<string> {
   stubServer = http.createServer((req, res) => {
     const url = new URL(req.url!, "http://stub.local");
     const apiPath = url.pathname.replace(/^\/api/, "");
     requests.push({ path: apiPath, query: url.searchParams, headers: req.headers });
     const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "";
+    if (apiPath === "/v2/mcp/instructions-experiment" && req.method === "GET") {
+      // The A/B test's config, which the app keeps in Redis.
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(stubExperimentConfig));
+      return;
+    }
+    if (
+      apiPath === "/v2/mcp/instructions-experiment" ||
+      apiPath === "/v2/mcp/instructions-exposures"
+    ) {
+      const bodies = apiPath.endsWith("experiment") ? definitionBodies : exposureBatchBodies;
+      let body = "";
+      req.on("data", (chunk: Buffer) => (body += chunk.toString()));
+      req.on("end", () => {
+        bodies.push(body);
+        res.statusCode = 204;
+        res.end();
+      });
+      return;
+    }
     if (apiPath === "/v2/feedback") {
       let body = "";
       req.on("data", (chunk: Buffer) => (body += chunk.toString()));
@@ -193,6 +259,55 @@ function startStubApi(): Promise<string> {
           },
           apiKeys,
         })
+      );
+      return;
+    }
+    if (
+      apiPath === "/internal/mcp/team-skills-snapshot" ||
+      apiPath === "/internal/mcp/team-skills-file" ||
+      apiPath === "/internal/mcp/team-skills-usage"
+    ) {
+      // Stands in for the app's team skills routes: teamspace team_a installed team-guide, and
+      // the ctx7sk-team-N keys are its members'. Each route takes only its own assertion.
+      const assertion = req.headers["x-context7-mcp-assertion"];
+      let subject: string | undefined;
+      try {
+        subject = typeof assertion === "string" ? decryptClientIpAssertion(assertion) : undefined;
+      } catch {
+        subject = undefined;
+      }
+      if (subject !== apiPath.slice("/internal/mcp/".length)) {
+        res.statusCode = 401;
+        res.end();
+        return;
+      }
+      if (apiPath === "/internal/mcp/team-skills-usage") {
+        let body = "";
+        req.on("data", (chunk: Buffer) => (body += chunk.toString()));
+        req.on("end", () => {
+          teamSkillsUsageReports.push(JSON.parse(body));
+          res.statusCode = 204;
+          res.end();
+        });
+        return;
+      }
+      if (apiPath === "/internal/mcp/team-skills-file") {
+        const text =
+          url.searchParams.get("teamspace") === "team_a"
+            ? TEAM_FILES.get(url.searchParams.get("digest") ?? "")
+            : undefined;
+        res.statusCode = text === undefined ? 404 : 200;
+        res.end(text);
+        return;
+      }
+      const apiKeys: Record<string, string> = {};
+      for (let n = 1; n <= 9; n++) {
+        apiKeys[createHash("sha256").update(`ctx7sk-team-${n}`).digest("hex")] = "team_a";
+      }
+      res.setHeader("Content-Type", "application/json");
+      res.setHeader("ETag", '"1"');
+      res.end(
+        JSON.stringify({ version: "1", teams: { team_a: [TEAM_SKILL] }, apiKeys, users: {} })
       );
       return;
     }
@@ -752,19 +867,20 @@ describe("experimental tools", () => {
   const stdioTransport = (env: Record<string, string>) =>
     new StdioClientTransport({ command: process.execPath, args: [DIST], env });
 
-  async function withClient<T>(
-    url: string,
-    run: (client: Client) => Promise<T>,
-    apiKey?: string
+  async function withTransport<T>(
+    transport: StreamableHTTPClientTransport | StdioClientTransport,
+    run: (client: Client) => Promise<T>
   ): Promise<T> {
     const client = new Client({ name: "experimental-test", version: "1.0.0" });
-    await client.connect(httpTransport(url, apiKey));
+    await client.connect(transport);
     try {
       return await run(client);
     } finally {
       await client.close();
     }
   }
+  const withClient = <T>(url: string, run: (client: Client) => Promise<T>, apiKey?: string) =>
+    withTransport(httpTransport(url, apiKey), run);
   const toolNames = (url: string) =>
     withClient(url, async (client) => (await client.listTools()).tools.map((tool) => tool.name));
 
@@ -778,6 +894,326 @@ describe("experimental tools", () => {
     expect(
       await toolsListCacheScope(stdioTransport({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" }))
     ).toBe("private");
+  });
+
+  test("serves the production text over HTTP and stdio without a test, with the experimental sections only when those tools are on", async () => {
+    const instructions = (transport: StreamableHTTPClientTransport | StdioClientTransport) =>
+      withTransport(transport, async (client) => client.getInstructions() ?? "");
+    const httpText = await instructions(httpTransport(httpUrl));
+    expect(httpText).toBe(serverInstructions({ base: SERVER_INSTRUCTIONS }));
+    expect(await instructions(stdioTransport(childEnv))).toBe(httpText);
+
+    expect(await instructions(httpTransport(`${httpUrl}?experimental=1`))).toBe(
+      serverInstructions({
+        base: SERVER_INSTRUCTIONS,
+        codeTools: true,
+        feedbackRequest: true,
+      })
+    );
+  });
+
+  test("asks clients to load the docs tools up front without a test", async () => {
+    const tools = await withClient(httpUrl, async (client) => (await client.listTools()).tools);
+    for (const name of [RESOLVE_LIBRARY_ID_TOOL, QUERY_DOCS_TOOL]) {
+      expect(tools.find((t) => t.name === name)?._meta).toMatchObject({
+        "anthropic/alwaysLoad": true,
+        "antigravity/alwaysLoad": true,
+      });
+    }
+  });
+
+  describe("instructions A/B test", () => {
+    let abChild: ChildProcess;
+    let abUrl: string;
+    let abMetricsUrl: string;
+    // The server reads the config from the stub API at startup.
+    const experimentEnv = { CONTEXT7_INSTRUCTIONS_EXPERIMENT: "remote" };
+    // The same experiment and key as the server, so the test knows each key's arm.
+    const experiment = createInstructionsExperiment(stubExperimentConfig, {
+      reportBatch: async () => true,
+      hmac: (message) =>
+        createHmac("sha256", Buffer.from(CLIENT_IP_ASSERTION_KEY, "hex")).update(message).digest(),
+    });
+    const keyFor = (arm: InstructionsVariant) => {
+      for (let i = 0; ; i++) {
+        const apiKey = `ctx7sk-ab-${i}`;
+        if (experiment.assign({ apiKey })?.variant === arm) return apiKey;
+      }
+    };
+    const instructionsFor = (arm: InstructionsVariant) =>
+      experiment.sessionConfig(experiment.assign({ apiKey: keyFor(arm) })).instructions;
+    const keyTransport = (apiKey: string) =>
+      new StreamableHTTPClientTransport(new URL(abUrl), {
+        requestInit: { headers: { Authorization: `Bearer ${apiKey}` } },
+      });
+
+    beforeAll(async () => {
+      exposureBatchBodies.length = 0;
+      const metricsPort = await getFreePort();
+      abMetricsUrl = `http://127.0.0.1:${metricsPort}/metrics`;
+      ({ child: abChild, url: abUrl } = await startHttpChild({
+        port: 0,
+        environment: {
+          ...childEnv,
+          OTEL_EXPORTER_PROMETHEUS_PORT: String(metricsPort),
+          ...experimentEnv,
+        },
+      }));
+    }, 60_000);
+
+    afterAll(() => {
+      abChild?.kill();
+    });
+
+    test.each(["control", "treatment"] as const)(
+      "gives the %s arm its text, tool meta, and API header",
+      async (arm) => {
+        const apiKey = keyFor(arm);
+        const client = new Client({ name: "ab-test-client", version: "1.0.0" });
+        await client.connect(keyTransport(apiKey));
+        try {
+          expect(client.getInstructions()).toBe(instructionsFor(arm));
+          expect(client.getInstructions()?.startsWith("Remote treatment")).toBe(
+            arm === "treatment"
+          );
+          const { tools } = await client.listTools();
+          const { toolSummaries } = experiment.sessionConfig(experiment.assign({ apiKey }));
+          for (const [name, summary] of [
+            ["resolve-library-id", toolSummaries.resolveLibraryId],
+            ["query-docs", toolSummaries.queryDocs],
+          ] as const) {
+            const tool = tools.find((t) => t.name === name);
+            expect(tool?._meta?.["anthropic/alwaysLoad"]).toBe(true);
+            expect(tool?.description?.startsWith(`${summary}\n\n`)).toBe(true);
+          }
+          requests.length = 0;
+          await client.callTool({
+            name: "resolve-library-id",
+            arguments: { query: "app router", libraryName: "Next.js" },
+          });
+          const apiCall = requests.find((request) => request.path === "/v2/libs/search");
+          expect(apiCall?.headers.authorization).toBe(`Bearer ${apiKey}`);
+          // The arm reaches the app sealed, so a caller cannot set it.
+          const sealed = apiCall?.headers["x-context7-instructions-assertion"] as string;
+          expect(sealed).toMatch(/^a1:/);
+          expect(JSON.parse(decryptClientIpAssertion(sealed))).toEqual(
+            experiment.assign({ apiKey })
+          );
+        } finally {
+          await client.close();
+        }
+      }
+    );
+
+    test.each(["control", "treatment"] as const)(
+      "gives submit-docs-feedback the %s arm's up-front loading hint",
+      async (arm) => {
+        // Behind tool search, agents often skip loading the feedback tool after query-docs, so
+        // both arms load it up front.
+        const transport = new StreamableHTTPClientTransport(new URL(`${abUrl}?experimental=1`), {
+          requestInit: { headers: { Authorization: `Bearer ${keyFor(arm)}` } },
+        });
+        const tools = await withTransport(
+          transport,
+          async (client) => (await client.listTools()).tools
+        );
+        const alwaysLoad = (name: string) =>
+          tools.find((t) => t.name === name)?._meta?.["anthropic/alwaysLoad"];
+        expect(alwaysLoad("submit-docs-feedback")).toBe(true);
+        expect(alwaysLoad("grep-code")).toBeUndefined();
+      }
+    );
+
+    test("marks tools/list private while the test runs", async () => {
+      expect(await toolsListCacheScope(keyTransport(keyFor("treatment")))).toBe("private");
+      expect(await toolsListCacheScope(keyTransport(keyFor("control")))).toBe("private");
+    });
+
+    // server/discover carries the instructions, so a shared cache must not reuse it either.
+    async function discoverCacheScope(url: string, apiKey: string) {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization: `Bearer ${apiKey}`,
+          "mcp-protocol-version": "2026-07-28",
+          "mcp-method": "server/discover",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "server/discover",
+          params: {
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {},
+              "io.modelcontextprotocol/clientInfo": { name: "ab-test-client", version: "1.0.0" },
+            },
+          },
+        }),
+      });
+      const text = await response.text();
+      const json = text.trimStart().startsWith("{")
+        ? text
+        : text
+            .split("\n")
+            .filter((line) => line.startsWith("data:"))
+            .map((line) => line.slice(5))
+            .join("");
+      const result = (
+        JSON.parse(json) as { result?: { cacheScope?: string; instructions?: string } }
+      ).result;
+      return { scope: result?.cacheScope, instructions: result?.instructions };
+    }
+
+    test("marks server/discover private while the test runs", async () => {
+      for (const arm of ["control", "treatment"] as const) {
+        const discovered = await discoverCacheScope(abUrl, keyFor(arm));
+        expect(discovered.scope).toBe("private");
+        expect(discovered.instructions).toBe(instructionsFor(arm));
+      }
+    });
+
+    test.each(["control", "treatment"] as const)(
+      "keeps every %s tool description within Claude Code's limit, with code tools on and off",
+      async (arm) => {
+        for (const query of ["", "?experimental=1"]) {
+          const transport = new StreamableHTTPClientTransport(new URL(`${abUrl}${query}`), {
+            requestInit: { headers: { Authorization: `Bearer ${keyFor(arm)}` } },
+          });
+          const tools = await withTransport(
+            transport,
+            async (client) => (await client.listTools()).tools
+          );
+          for (const tool of tools) {
+            expect(tool.description?.length ?? 0, `${tool.name}${query}`).toBeLessThanOrEqual(
+              CLAUDE_CODE_INSTRUCTIONS_LIMIT
+            );
+          }
+        }
+      }
+    );
+
+    test("counts instruction requests per arm and client, and tool calls per arm", async () => {
+      const lines = (await (await fetch(abMetricsUrl)).text()).split("\n");
+      const count = (metric: string, labels: string[]) =>
+        lines
+          .filter((line) => line.startsWith(`${metric}{`) && labels.every((l) => line.includes(l)))
+          .reduce((sum, line) => sum + Number(line.split(" ").at(-1)), 0);
+      for (const arm of ["control", "treatment"]) {
+        const variant = `context7_mcp_instructions_variant="${arm}"`;
+        expect(
+          count("context7_mcp_instructions_experiment_instruction_requests_total", [
+            variant,
+            'context7_mcp_client_name="ab-test-client"',
+          ])
+        ).toBeGreaterThanOrEqual(1);
+        expect(
+          count("mcp_server_operation_duration_count", [
+            variant,
+            'gen_ai_tool_name="resolve-library-id"',
+          ])
+        ).toBeGreaterThanOrEqual(1);
+      }
+      // Modern clients send their name in the _meta envelope, not in clientInfo.
+      expect(
+        count("context7_mcp_instructions_experiment_instruction_requests_total", [
+          'context7_mcp_client_name="unknown"',
+        ])
+      ).toBe(0);
+    });
+
+    test("leaves the default server out of the test", async () => {
+      requests.length = 0;
+      await withClient(httpUrl, (client) =>
+        client.callTool({
+          name: "resolve-library-id",
+          arguments: { query: "app router", libraryName: "Next.js" },
+        })
+      );
+      const apiCall = requests.find((request) => request.path === "/v2/libs/search");
+      expect(apiCall).toBeDefined();
+      expect(apiCall?.headers["x-context7-instructions-assertion"]).toBeUndefined();
+    });
+    // Last: it stops the server, whose shutdown sends the queued exposures.
+    test("sends each unit's exposure once, in a batch, without the caller's credentials", async () => {
+      // A request the SDK refused (406 without text/event-stream in Accept) is no exposure.
+      const refused = await fetch(abUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "text/plain",
+          authorization: `Bearer ${keyFor("treatment")}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            clientInfo: { name: "refused-client", version: "1.0.0" },
+          },
+        }),
+      });
+      expect(refused.status).toBeGreaterThanOrEqual(400);
+      for (const arm of ["control", "treatment", "treatment"] as const) {
+        const client = new Client({ name: "ab-test-client", version: "1.0.0" });
+        await client.connect(keyTransport(keyFor(arm)));
+        await client.close();
+      }
+      requests.length = 0;
+      const exited = new Promise((resolve) => abChild.once("exit", resolve));
+      abChild.kill("SIGTERM");
+      await exited;
+
+      // Shutdown sent the queued batch; earlier ones came from the minute timer, if any.
+      const exposuresRequest = requests.find((r) => r.path === "/v2/mcp/instructions-exposures");
+      expect(exposuresRequest).toBeDefined();
+      expect(exposuresRequest?.headers.authorization).toBeUndefined();
+      expect(exposureBatchBodies.every((body) => body.startsWith("e1:"))).toBe(true);
+      const sent = exposureBatchBodies.map((body) => JSON.parse(decryptClientIpAssertion(body)));
+      const batch = { ...sent.at(-1), exposures: sent.flatMap((b) => b.exposures) };
+      expect(batch).toEqual({
+        experimentId: "it-test",
+        controlPercent: 50,
+        date: new Date().toISOString().slice(0, 10),
+        exposures: expect.any(Array),
+      });
+      expect(
+        batch.exposures.map((e: { variant: string; client: string }) => [e.variant, e.client])
+      ).toEqual(
+        expect.arrayContaining([
+          ["control", "ab-test-client"],
+          ["treatment", "ab-test-client"],
+        ])
+      );
+      for (const arm of ["control", "treatment"] as const) {
+        expect(
+          batch.exposures.filter(
+            (e: { unit: string; client: string }) =>
+              e.unit === experiment.assign({ apiKey: keyFor(arm) })!.unit &&
+              e.client === "ab-test-client"
+          )
+        ).toHaveLength(1);
+      }
+      expect(JSON.stringify(batch)).not.toContain("refused-client");
+
+      // The first exposure also sends what each arm gets, once per process.
+      expect(definitionBodies).toHaveLength(1);
+      const definition = JSON.parse(decryptClientIpAssertion(definitionBodies[0]!));
+      expect(definitionBodies[0]!.startsWith("p1:")).toBe(true);
+      expect(definition.arms.control).toEqual({
+        instructions: SERVER_INSTRUCTIONS,
+        alwaysLoad: true,
+        toolSummaries: TOOL_SUMMARIES,
+      });
+      expect(definition.arms.treatment).toEqual({
+        ...stubExperimentConfig.treatment,
+        alwaysLoad: true,
+      });
+    });
   });
 
   test("lists every experimental tool with ?experimental=1 or its old name", async () => {
@@ -877,7 +1313,7 @@ describe("experimental tools", () => {
       const discover = client.getDiscoverResult() as { cacheScope?: string; instructions?: string };
       expect(discover.cacheScope).toBe("private");
       expect(discover.instructions).toContain("submit-docs-feedback");
-      expect(discover.instructions).toContain("read the library's source with 'grep-code'");
+      expect(discover.instructions).toContain("read the repository's source with 'grep-code'");
     } finally {
       await client.close();
     }
@@ -891,7 +1327,7 @@ describe("experimental tools", () => {
     await client.connect(httpTransport(httpUrl, "ctx7sk-no-tools-1"));
     try {
       const discover = client.getDiscoverResult() as { instructions?: string };
-      expect(discover.instructions).toContain("Use this server to fetch current documentation");
+      expect(discover.instructions).toBe(serverInstructions({ base: SERVER_INSTRUCTIONS }));
       expect(discover.instructions).not.toContain("grep-code");
     } finally {
       await client.close();
@@ -1092,6 +1528,139 @@ describe("experimental tools", () => {
 
       expect(resultText(result)).toContain("not available");
       expect(resultText(result)).not.toContain("library");
+    });
+  });
+});
+
+describe("team skills", () => {
+  const CONTEXT7_MCP_URI = "skill://context7-mcp/SKILL.md";
+
+  async function withSkills<T>(
+    transport: StreamableHTTPClientTransport | StdioClientTransport,
+    run: (skills: SkillsClient, client: Client) => Promise<T>
+  ): Promise<T> {
+    const client = new Client(
+      { name: "team-skills-test", version: "1.0.0" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } } }
+    );
+    await client.connect(transport);
+    try {
+      return await run(new SkillsClient(client), client);
+    } finally {
+      await client.close();
+    }
+  }
+  const httpTransport = (url: string, apiKey?: string) =>
+    new StreamableHTTPClientTransport(new URL(url), {
+      requestInit: { headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {} },
+    });
+  const fileReads = () =>
+    requests.filter((request) => request.path === "/internal/mcp/team-skills-file");
+
+  test("lists and reads the skills of the caller's teamspace, verified by digest", async () => {
+    requests.length = 0;
+    await withSkills(httpTransport(httpUrl, "ctx7sk-team-1"), async (skills, client) => {
+      const listing = await skills.list();
+      expect(listing.invalid).toEqual([]);
+      expect(listing.skills.map((skill) => skill.uri)).toEqual([CONTEXT7_MCP_URI, TEAM_SKILL.uri]);
+      expect(listing.cacheScope).toBe("private");
+
+      const guide = listing.skills[1];
+      expect(guide).toEqual(TEAM_SKILL);
+      expect(await skills.read(guide)).toMatchObject({ verified: true, text: TEAM_SKILL_MD });
+      expect(await skills.read(guide, "references/notes.md")).toMatchObject({
+        verified: true,
+        text: TEAM_NOTES_MD,
+      });
+
+      // resources/list is cached publicly, so it names only the skill everyone gets.
+      const { resources } = await client.listResources();
+      expect(resources.map((resource) => resource.uri)).toEqual([CONTEXT7_MCP_URI]);
+    });
+    expect(fileReads().map((request) => request.query.get("digest"))).toEqual(
+      TEAM_SKILL.resources.map((file) => file.digest)
+    );
+    expect(fileReads().every((request) => request.query.get("teamspace") === "team_a")).toBe(true);
+
+    // The process keeps verified files by digest: another member's read does not fetch again.
+    requests.length = 0;
+    await withSkills(httpTransport(httpUrl, "ctx7sk-team-2"), async (skills) => {
+      const { skills: entries } = await skills.list();
+      expect(await skills.read(entries[1], "references/notes.md")).toMatchObject({
+        verified: true,
+      });
+    });
+    expect(fileReads()).toHaveLength(0);
+  });
+
+  test("reports members' team skill calls to the app when it shuts down", async () => {
+    const { child, url } = await startHttpChild({ port: 0 });
+    const exited = new Promise<number | null>((resolve) => child.once("exit", resolve));
+    teamSkillsUsageReports.length = 0;
+    try {
+      for (const apiKey of ["ctx7sk-team-4", "ctx7sk-team-5"]) {
+        await withSkills(httpTransport(url, apiKey), async (skills) => {
+          const { skills: entries } = await skills.list();
+          await skills.read(entries[1]);
+          await skills.read(entries[1], "references/notes.md");
+        });
+      }
+      // Outside the teamspace: not counted.
+      await withSkills(httpTransport(url, "ctx7sk-local-test"), (skills) => skills.list());
+      child.kill("SIGTERM");
+      expect(await exited).toBe(0);
+    } finally {
+      child.kill();
+    }
+    const calls = teamSkillsUsageReports
+      .flatMap((report) => report.entries)
+      .map(({ teamspace, skill, kind, count, callers }) => ({
+        teamspace,
+        skill,
+        kind,
+        count,
+        callers: callers.length,
+      }));
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        { teamspace: "team_a", skill: undefined, kind: "list", count: 2, callers: 2 },
+        // Reading SKILL.md is the skill's load; other files are reads.
+        { teamspace: "team_a", skill: "team-guide", kind: "load", count: 2, callers: 2 },
+        { teamspace: "team_a", skill: "team-guide", kind: "read", count: 2, callers: 2 },
+      ])
+    );
+    expect(calls).toHaveLength(3);
+  });
+
+  test("serves only context7-mcp outside a teamspace, publicly cached only for anonymous callers", async () => {
+    const observeServer = await startHttpChild({
+      environment: { ...childEnv, MCP_AUTH_ENFORCEMENT: "observe" },
+      port: 0,
+    });
+    try {
+      for (const apiKey of [undefined, "ctx7sk-local-test"]) {
+        await withSkills(httpTransport(observeServer.url, apiKey), async (skills) => {
+          const listing = await skills.list();
+          expect(listing.skills.map((skill) => skill.uri)).toEqual([CONTEXT7_MCP_URI]);
+          // A key outside any teamspace can gain skills at the next poll (a first install), so
+          // its listing is private and short-lived; an anonymous one never changes.
+          expect(listing.cacheScope).toBe(apiKey ? "private" : "public");
+          await expect(skills.get(TEAM_SKILL.uri)).rejects.toThrow();
+        });
+      }
+    } finally {
+      observeServer.child.kill();
+    }
+  });
+
+  test("serves only context7-mcp over stdio, even with a member's API key", async () => {
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [DIST],
+      env: { ...childEnv, CONTEXT7_API_KEY: "ctx7sk-team-3" },
+    });
+    await withSkills(transport, async (skills) => {
+      expect((await skills.list()).skills.map((skill) => skill.uri)).toEqual([CONTEXT7_MCP_URI]);
     });
   });
 });
@@ -1460,6 +2029,17 @@ describe.each([
         : { ide: "test-harness", version: "1.0.0" };
     expect(apiCall.headers["x-context7-client-ide"]).toBe(expected.ide);
     expect(apiCall.headers["x-context7-client-version"]).toBe(expected.version);
+    expect(apiCall.headers["x-context7-conversation-id"]).toBeUndefined();
+  });
+
+  test("forwards the client's conversation ID from the tool call's _meta", async () => {
+    await client.callTool({
+      name: "query-docs",
+      arguments: { libraryId: "/vercel/next.js", query: "app router" },
+      _meta: { "openai/session": "conv_1" },
+    });
+    const apiCall = requests.find((r) => r.path === "/v2/context")!;
+    expect(apiCall.headers["x-context7-conversation-id"]).toBe("conv_1");
   });
 });
 
@@ -2120,30 +2700,30 @@ describe("code tools", () => {
         "-w",
         "glob",
         "head_limit",
-        "libraryId",
         "multiline",
         "offset",
         "output_mode",
         "path",
         "pattern",
+        "repo",
         "type",
         "version",
       ]);
       expect(fields("glob-code")).toEqual([
         "head_limit",
-        "libraryId",
         "offset",
         "path",
         "pattern",
+        "repo",
         "version",
       ]);
-      expect(fields("read-code")).toEqual(["file_path", "libraryId", "limit", "offset", "version"]);
+      expect(fields("read-code")).toEqual(["file_path", "limit", "offset", "repo", "version"]);
       expect(fields("find-symbol")).toEqual([
         "head_limit",
-        "libraryId",
         "offset",
         "operation",
         "path",
+        "repo",
         "symbol",
         "version",
       ]);

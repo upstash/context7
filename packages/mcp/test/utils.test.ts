@@ -1,6 +1,11 @@
 import { describe, expect, test } from "vitest";
 import { CLIENT_INFO_META_KEY } from "@modelcontextprotocol/server";
-import { envelopeClientInfo, formatSearchResults, hasSourceCode } from "../src/lib/utils.js";
+import {
+  clientConversationId,
+  envelopeClientInfo,
+  formatSearchResults,
+  hasSourceCode,
+} from "../src/lib/utils.js";
 import type { SearchResult } from "../src/lib/types.js";
 
 const searchResult: SearchResult = {
@@ -53,6 +58,33 @@ describe("envelopeClientInfo", () => {
   test("returns undefined when the envelope is missing or lacks client info", () => {
     expect(envelopeClientInfo(undefined)).toBeUndefined();
     expect(envelopeClientInfo({})).toBeUndefined();
+  });
+});
+
+// Shapes captured from real clients' tools/call requests.
+describe("clientConversationId", () => {
+  test("reads the conversation ID a client puts in _meta", () => {
+    const codex = {
+      callId: "exec-4235f8d3-1ac3-40a0-941e-88aa6cbaa36e",
+      threadId: "01a25f77-d5f9-7860-9e40-f843a595376a",
+      sessionId: "01a25f77-d5f9-7860-9e40-f843a595376a",
+      progressToken: 1,
+    };
+    expect(clientConversationId(codex)).toBe("01a25f77-d5f9-7860-9e40-f843a595376a");
+    expect(clientConversationId({ "com.anthropic/session": "conv_1" })).toBe("conv_1");
+    expect(clientConversationId({ "gen_ai.conversation.id": "c-2" })).toBe("c-2");
+  });
+
+  test("returns undefined when the client sends none or an unsafe value", () => {
+    const claudeCode = {
+      "claudecode/toolUseId": "toolu_01AVM3oKmjt56oYZ4euETY9K",
+      progressToken: 3,
+    };
+    expect(clientConversationId(claudeCode)).toBeUndefined();
+    expect(clientConversationId(undefined)).toBeUndefined();
+    expect(clientConversationId({ sessionId: 42 })).toBeUndefined();
+    expect(clientConversationId({ sessionId: "a b" })).toBeUndefined();
+    expect(clientConversationId({ sessionId: "x".repeat(129) })).toBeUndefined();
   });
 });
 

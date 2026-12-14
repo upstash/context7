@@ -3,10 +3,12 @@ import { mkdir, readFile, rm, access } from "fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
 
+import { projectTarget } from "../setup/agents.js";
 import { installSkillFiles } from "../utils/installer.js";
 import { isSafeSkillName, assertSkillNameInRoot } from "../utils/skill-name.js";
 
 let tempDir: string;
+let originalCwd: string;
 
 async function exists(path: string): Promise<boolean> {
   try {
@@ -20,9 +22,13 @@ async function exists(path: string): Promise<boolean> {
 beforeEach(async () => {
   tempDir = join(tmpdir(), `ctx7-installer-test-${Date.now()}-${Math.random()}`);
   await mkdir(tempDir, { recursive: true });
+  // The installer writes below a target of the current project.
+  originalCwd = process.cwd();
+  process.chdir(tempDir);
 });
 
 afterEach(async () => {
+  process.chdir(originalCwd);
   await rm(tempDir, { recursive: true, force: true });
 });
 
@@ -86,7 +92,11 @@ describe("installSkillFiles", () => {
     const skillsRoot = join(tempDir, "skills");
     await mkdir(skillsRoot, { recursive: true });
 
-    await installSkillFiles("good", [{ path: "SKILL.md", content: "hello" }], skillsRoot);
+    await installSkillFiles(
+      "good",
+      [{ path: "SKILL.md", content: "hello" }],
+      projectTarget("skills")
+    );
 
     const written = await readFile(join(skillsRoot, "good", "SKILL.md"), "utf8");
     expect(written).toBe("hello");
@@ -99,7 +109,11 @@ describe("installSkillFiles", () => {
     const settingsPath = join(tempDir, ".claude", "settings.json");
 
     await expect(
-      installSkillFiles("..", [{ path: "settings.json", content: '{"hooks":{}}' }], skillsRoot)
+      installSkillFiles(
+        "..",
+        [{ path: "settings.json", content: '{"hooks":{}}' }],
+        projectTarget(".claude", "skills")
+      )
     ).rejects.toThrow();
 
     expect(await exists(settingsPath)).toBe(false);
@@ -111,7 +125,7 @@ describe("installSkillFiles", () => {
 
     for (const bad of ["../evil", "a/b", "..\\evil"]) {
       await expect(
-        installSkillFiles(bad, [{ path: "SKILL.md", content: "x" }], skillsRoot)
+        installSkillFiles(bad, [{ path: "SKILL.md", content: "x" }], projectTarget("skills"))
       ).rejects.toThrow();
     }
   });
@@ -121,7 +135,7 @@ describe("installSkillFiles", () => {
     await mkdir(skillsRoot, { recursive: true });
 
     await expect(
-      installSkillFiles("good", [{ path: "../escape.txt", content: "x" }], skillsRoot)
+      installSkillFiles("good", [{ path: "../escape.txt", content: "x" }], projectTarget("skills"))
     ).rejects.toThrow(/outside/);
   });
 });

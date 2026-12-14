@@ -35,6 +35,8 @@ Add team members, assign roles, and manage access to your Context7 dashboard fro
 | Rename teamspace      | ✓     | ✗     | ✗         |
 | Delete teamspace      | ✓     | ✗     | ✗         |
 
+<Note>Owners and admins choose who may use API keys on the **Settings** tab. See [Manage API Keys](/howto/api-keys#teamspace-api-key-access).</Note>
+
 ## Inviting Members
 
 <Steps>
@@ -59,10 +61,28 @@ The modal shows the **Shareable invite link** and a **Prompt** card. If no link 
 
 The prompt includes the invite link, the teamspace to select at sign-in, and the setup steps for each kind of tool:
 
-- **Coding agents** — run `npx ctx7@latest setup` in a terminal. Anyone who used Context7 before must run `npx ctx7@latest logout` first, because `setup` keeps an earlier login and does not show the teamspace picker.
+- **Coding agents** — run `npx ctx7@latest setup` in a terminal. Anyone who used Context7 before must run `npx ctx7@latest logout` first, because `setup` keeps an earlier login and does not show the teamspace picker. If the teamspace does not give members API keys, the prompt says to set up the MCP server with OAuth instead.
 - **claude.ai, the Claude app or ChatGPT** — add a custom connector with the URL `https://mcp.context7.com/mcp/oauth`.
 
 <Note>Every sign-in asks which teamspace to use. If a member selects the personal teamspace, they get none of the teamspace's private libraries and see no error.</Note>
+
+## Adding SSO Members with the API
+
+If your team signs in to Context7 through enterprise SSO, owners and admins can add members with the [management API](/api-reference/teamspaces/list-teamspaces) instead of inviting them. The member gets no invitation email and does not need to accept anything.
+
+```bash
+curl -X POST "https://context7.com/api/v2/teamspaces/<teamspaceId>/members/add" \
+  -H "Authorization: Bearer <api-key>" \
+  -H "Content-Type: application/json" \
+  -d '{"email": "dev@example.com", "role": "developer"}'
+```
+
+The key must have [Write access](/howto/api-keys#write-access), and its owner must have signed in to Context7 through your company's SSO. You can add only addresses on that SSO connection's domain; other addresses get `403` with the error `sso_connection_required`. The `status` in the response says when the member joins:
+
+- `added`: the person has already signed in through SSO with this email and is now a member.
+- `pending`: the person joins the next time they sign in through SSO. Until then, the entry is listed with the pending invitations and counts toward the member limit.
+
+<Note>Only a sign-in through the same SSO connection, with that email, adds the member. If the person signs in with the same email in another way, they see an ordinary invitation and accept it from the banner on their dashboard.</Note>
 
 ## Teamspace Settings
 

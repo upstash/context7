@@ -4,7 +4,7 @@ sidebarTitle: "Helm"
 description: "Deploy Context7 On-Premise on Kubernetes with the Helm chart"
 ---
 
-The Context7 Helm chart is the turnkey way to run Context7 On-Premise on Kubernetes. It renders a single-replica StatefulSet by default and switches to a multi-replica Deployment when you enable scaling, so the same chart covers both the standard install and horizontal scaling. The chart is published to `oci://ghcr.io/context7/charts`, so no repository setup is needed — `helm install` pulls it directly.
+The Context7 Helm chart is the turnkey way to run Context7 On-Premise on Kubernetes. It renders a single-replica StatefulSet by default and switches to a multi-replica Deployment when you enable scaling, so the same chart covers both the standard install and horizontal scaling. The chart is published to `oci://ghcr.io/context7/charts`. Like the image, it is private, so log in to `ghcr.io` with your license before you install it.
 
 This guide assumes you have completed the [On-Premise setup](/enterprise/on-premise) and have a valid license key.
 
@@ -13,6 +13,20 @@ This guide assumes you have completed the [On-Premise setup](/enterprise/on-prem
 - A Kubernetes cluster (v1.24+) and `helm` (v3+).
 - A Context7 license key.
 - An image pull secret for `ghcr.io`. Create it with the steps in [Registry Authentication](/enterprise/deployment/kubernetes#registry-authentication), which produces a `context7-registry` secret in the `context7` namespace.
+
+## Log in to the chart registry
+
+Get a registry token with your license key and log Helm in to `ghcr.io`:
+
+```bash
+LICENSE_KEY="<your-license-key>"
+
+curl -s -H "Authorization: Bearer $LICENSE_KEY" \
+  https://context7.com/api/v1/license/registry-token | jq -r '.token' | \
+  helm registry login ghcr.io --username x-access-token --password-stdin
+```
+
+For an air-gapped cluster, run this on a machine with internet access, then `helm pull oci://ghcr.io/context7/charts/context7-enterprise` and push the chart and the `ghcr.io/context7/enterprise` image to your internal registry.
 
 ## Single container (default)
 
@@ -49,7 +63,7 @@ helm install context7 oci://ghcr.io/context7/charts/context7-enterprise \
 ```
 
 <Note>
-`encryptionKey` is the one shared secret every replica needs. It decrypts stored credentials and signs session tokens, so keep it identical across replicas and stable over time. If it changes, stored credentials can no longer be decrypted and all sessions are invalidated.
+`encryptionKey` is the one shared secret every replica needs. It decrypts stored credentials and signs session tokens, so keep it identical across replicas. To change it, follow [Rotate the encryption key](/enterprise/deployment/scaling#rotate-the-encryption-key) and set `scaling.previousEncryptionKey` to the old key during the rotation.
 </Note>
 
 With `scaling.enabled=true` the chart runs a Deployment of stateless replicas whose readiness gates on `/api/ready`, so a pod only receives traffic once it has connected to Postgres.
@@ -133,6 +147,7 @@ See [Migrating an existing deployment](/enterprise/deployment/scaling#migrating-
 | `scaling.replicas` | `3` | Replica count when scaling is enabled. |
 | `scaling.databaseUrl` | `""` | External Postgres (with pgvector). Required when scaling is enabled. |
 | `scaling.encryptionKey` | `""` | Shared secret, identical across replicas. Required when scaling is enabled. |
+| `scaling.previousEncryptionKey` | `""` | The old key, only while you [rotate the encryption key](/enterprise/deployment/scaling#rotate-the-encryption-key). Requires chart 0.3.0 or later. |
 | `persistence.storage` | `10Gi` | Volume size for the single-replica default. |
 | `persistence.storageClass` | `""` | StorageClass for the single-replica volume. |
 | `ingress.enabled` | `false` | Create an Ingress for the service. |

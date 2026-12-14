@@ -201,7 +201,9 @@ ctx7 setup --api-key YOUR_API_KEY
 ctx7 setup --oauth
 ```
 
-Without `--api-key` or `--oauth`, setup runs the OAuth device flow: it shows a verification link and short code that you open on any device to sign in, so it works the same locally or on a remote, headless, or SSH host. The device flow returns an API key that setup uses for authentication. `--oauth` is MCP-only — use it when an IDE handles the auth flow on your behalf. If your teamspace's API key policy refuses you a key (OAuth only, or keys for owners and admins only), MCP setup continues with OAuth instead, as with `--oauth`. With `--stdio` it stops with an error, because the stdio server needs an API key.
+Without `--api-key` or `--oauth`, setup runs the OAuth device flow: it shows a verification link and short code that you open on any device to sign in, so it works the same locally or on a remote, headless, or SSH host. The device flow returns an API key that setup uses for authentication. `--oauth` is MCP-only — use it when an IDE handles the auth flow on your behalf. If your teamspace's API key policy refuses you a key (OAuth only, or keys for owners and admins only), MCP setup continues with OAuth instead, as with `--oauth`. This includes a key saved by an earlier login: setup checks it first, and signs you in again when the key is no longer valid. With `--stdio` it stops with an error, because the stdio server needs an API key.
+
+If the teamspace you pick does not allow you an API key (its policy is **Owners and admins only** and you are a developer, or it is **OAuth only**), setup continues with OAuth and configures the MCP server without a key. `--stdio` and `ctx7` CLI commands need an API key, so they are not available for that teamspace. To use another teamspace, log in again and pick it. See [Manage API Keys](/howto/api-keys#teamspace-api-key-access).
 
 ### On-premise setup
 
@@ -318,6 +320,19 @@ export CONTEXT7_API_KEY=your_key
 | `ctx7 search` / `ctx7 library` / `ctx7 docs`             | No — login gives higher rate limits                                          |
 | Hosted `ctx7 setup`                                      | Yes — unless `--api-key` is passed (`--oauth` also skips login for MCP mode) |
 | On-premise `ctx7 setup --mcp --base-url ...`             | Only when MCP authentication is enabled on the deployment                    |
+
+---
+
+## Proxy
+
+The CLI sends its requests through the proxy in `HTTPS_PROXY` or `HTTP_PROXY` (either case), and connects directly to the hosts in `NO_PROXY`. `localhost`, `127.0.0.1` and `[::1]` always connect directly.
+
+```bash
+export HTTPS_PROXY=http://proxy.example.com:8080
+ctx7 login
+```
+
+If you point the CLI at an internal deployment with `--base-url` and your proxy cannot reach it, add its host to `NO_PROXY`, for example `NO_PROXY=context7.corp.internal`. If the proxy inspects HTTPS traffic, also point `NODE_EXTRA_CA_CERTS` at your organization's root CA.
 
 ---
 

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { fetchUpgradeGuide, submitDocsFeedback, type ToolAnswer } from "./api.js";
 import { recordToolCallTelemetry } from "./auth-lifecycle-telemetry.js";
 import { registerCodeTools } from "./code-tools.js";
+import type { ALWAYS_LOAD_META } from "./constants.js";
 import {
   GET_UPGRADE_GUIDE_TOOL,
   QUERY_DOCS_TOOL,
@@ -83,7 +84,9 @@ export type UpgradeGuideRequest = z.infer<typeof upgradeGuideSchema>;
 export function registerExperimentalTools(
   server: McpServer,
   getClientContext: (toolCtx: ServerContext) => ClientContext,
-  enabled: ReadonlySet<ExperimentalTool>
+  enabled: ReadonlySet<ExperimentalTool>,
+  /** The up-front loading hint of the session's A/B arm, also given to resolve-library-id and query-docs. */
+  toolMeta?: typeof ALWAYS_LOAD_META
 ): void {
   /**
    * Answers a tool call with the API's text and records its outcome. Only an error is `isError`:
@@ -108,6 +111,7 @@ export function registerExperimentalTools(
       SUBMIT_DOCS_FEEDBACK_TOOL,
       {
         title: "Submit Documentation Feedback",
+        ...(toolMeta && { _meta: toolMeta }),
         description: `Sends feedback on documentation that 'Query Documentation' returned, so Context7 can fix its docs.
 
 Call it once after you used the documentation of a library to answer a question:

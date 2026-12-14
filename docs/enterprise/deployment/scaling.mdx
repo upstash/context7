@@ -59,11 +59,12 @@ Set the same values on every replica. Presence of `DATABASE_URL` is what switche
 | --- | --- | --- |
 | `DATABASE_URL` | Yes | PostgreSQL connection string, for example `postgres://user:pass@host:5432/context7`. Enables multi-replica mode; vectors go to pgvector in this database. |
 | `ENCRYPTION_KEY` | Yes | 64 hex characters, shared by all replicas so they can decrypt the same stored credentials and validate each other's session tokens. Generate with `openssl rand -hex 32`. |
+| `ENCRYPTION_KEY_PREVIOUS` | No | The old key while you rotate `ENCRYPTION_KEY`. See [Rotate the encryption key](#rotate-the-encryption-key). |
 | `PG_POOL_MAX` | No | Size of the main PostgreSQL connection pool per replica. Defaults to `10`. |
 | `PG_VECTOR_POOL_MAX` | No | Size of the separate pgvector connection pool per replica. Defaults to `5`. Each replica can open up to `PG_POOL_MAX` + `PG_VECTOR_POOL_MAX` connections. |
 
 <Warning>
-`ENCRYPTION_KEY` must be identical on every replica and must stay stable. If it changes, stored credentials can no longer be decrypted and all sessions are invalidated. Store it in your secret manager.
+`ENCRYPTION_KEY` must be identical on every replica. Store it in your secret manager. To change it, follow [Rotate the encryption key](#rotate-the-encryption-key). If you replace it without that procedure, Context7 cannot decrypt the stored credentials and you must enter them again.
 </Warning>
 
 ## Enable it
@@ -125,7 +126,7 @@ docker run -d --name postgres \
   pgvector/pgvector:pg16
 ```
 
-For an existing server, install the extension package (`apt-get install postgresql-16-pgvector` on Debian/Ubuntu) or build from source, then run `CREATE EXTENSION vector;`. See [pgvector installation](https://github.com/pgvector/pgvector#installation). Set `--shm-size` at least as large as `maintenance_work_mem` so parallel HNSW index builds do not run out of shared memory.
+For an existing server, install the extension package (`apt-get install postgresql-16-pgvector` on Debian/Ubuntu, `zypper install postgresql16-pgvector` on openSUSE) or build from source, then run `CREATE EXTENSION vector;`. See [pgvector installation](https://github.com/pgvector/pgvector#installation). Set `--shm-size` at least as large as `maintenance_work_mem` so parallel HNSW index builds do not run out of shared memory.
 
 </Tab>
 
@@ -172,6 +173,64 @@ If a large re-index competes with query latency on a replica, lower **Max concur
 </Step>
 
 </Steps>
+
+## Rotate the encryption key
+
+`ENCRYPTION_KEY` encrypts the credentials that Context7 stores: model API keys, connector tokens, the SSO signing key and the backup storage secret. It also signs browser sessions. MCP client authorizations and API keys are stored as hashes, so a new key does not affect them.
+
+<Note>
+Key rotation requires image version 2.0.6 or later.
+</Note>
+
+<Steps>
+
+<Step title="Generate a new key">
+
+```bash
+openssl rand -hex 32
+```
+
+</Step>
+
+<Step title="Set both keys on every replica">
+
+Set `ENCRYPTION_KEY` to the new key and `ENCRYPTION_KEY_PREVIOUS` to the old key. With the Helm chart, set `scaling.encryptionKey` and `scaling.previousEncryptionKey`.
+
+</Step>
+
+<Step title="Restart all replicas">
+
+Stop all replicas, then start them with the new values. On boot, Context7 re-encrypts every stored credential with the new key and logs the result:
+
+```
+[crypto] Re-encrypted 4 stored setting(s) with the current ENCRYPTION_KEY. Keep ENCRYPTION_KEY_PREVIOUS until a restart after every replica runs with the new key reports that no setting uses it.
+```
+
+Do not use a rolling restart. A replica that still runs with the old key cannot read the credentials that a new replica has re-encrypted.
+
+All users must sign in again, because the new key invalidates the existing browser sessions.
+
+</Step>
+
+<Step title="Remove the previous key">
+
+Restart the replicas once more, still with both keys. When the log shows the line below, remove `ENCRYPTION_KEY_PREVIOUS`:
+
+```
+[crypto] No stored setting uses ENCRYPTION_KEY_PREVIOUS. You can remove it.
+```
+
+<Warning>
+A [backup](/enterprise/backup-restore) restores only with the key that was active when the backup was made. Before you destroy the old key, take a new backup. Keep the old key for as long as you keep backups that were made with it.
+</Warning>
+
+</Step>
+
+</Steps>
+
+A single-container deployment without `ENCRYPTION_KEY` keeps its key in `/data/.encryption-key`. To move to a key in your secret manager, set `ENCRYPTION_KEY` and restart. Context7 uses the key file as the previous key and re-encrypts the credentials.
+
+If Context7 cannot decrypt a credential with any key, it logs the setting name and treats the credential as not set. Enter that credential again in **Workspace Settings**. For the SAML signing key, generate a new SP certificate in the SAML settings and give the new metadata to your identity provider.
 
 ## Docker Compose
 

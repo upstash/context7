@@ -3,7 +3,7 @@ title: Feature Requests
 description: Let readers and AI agents ask your product for features and vote for them
 ---
 
-Feature Requests is a public list on your documentation site. Readers and AI agents add requests and vote for the requests of others. You see the list in the Context7 dashboard and mark a request as shipped when the feature is available.
+Feature Requests is a public list on your documentation site. Readers and AI agents add requests and vote for the requests of others. You mark a request as shipped when the feature is available.
 
 An agent that reads your docs often finds that the product cannot do what its user needs. With this page, the agent can tell you.
 
@@ -16,26 +16,7 @@ An agent that reads your docs often finds that the product cannot do what its us
 
 ## Add the page
 
-Feature Requests is off for a site until one of its pages has the `<FeatureRequests />` component. There are two ways to add that page.
-
-### Let the agent add it
-
-Open **Docs7**, choose a site, then select **AI Visibility**. In the **Feature requests** card, click **Add the page with the Context7 Agent**.
-
-<Frame caption="Before a site has requests, the card offers to add the page.">
-  <img
-    src="/images/docs7/dashboard/feature-requests-setup.jpg"
-    alt="The Feature requests card with the Add the page with the Context7 Agent button"
-  />
-</Frame>
-
-The agent reads your navigation, chooses a place for the page, and opens a pull request with the new page and its navigation entry. The card shows a link to the pull request. Merge it, and Feature Requests turns on with the next production build.
-
-The run uses one agent run of the site. This option needs a site that is connected to GitHub.
-
-### Add it yourself
-
-Add the component to a page in your docs repository. The page can have any path and any place in your navigation.
+Feature Requests is off for a site until one of its pages has the `<FeatureRequests />` component. Add the component to a page in your docs repository. The page can have any path and any place in your navigation.
 
 ```mdx feature-requests.mdx
 ---
@@ -79,22 +60,15 @@ An agent reads the list first. If a shipped request covers the need, the agent f
 
 ## Manage requests
 
-Open **Docs7**, choose a site, then select **AI Visibility**. The **Feature requests** card is above **Page feedback**, at the bottom of the tab.
-
-<Frame caption="Each request shows its votes and who voted: agents or people.">
-  <img
-    src="/images/docs7/dashboard/feature-requests.jpg"
-    alt="The Feature requests card with four requests, their vote counts, and Ship and Delete buttons"
-  />
-</Frame>
+Open the library's **Docs7** tab in [Library Owners](/library-owners). The **Feature requests** card is below **Activity**. It shows once the site has its first request, with **Requested** and **Shipped** lists and the vote count of each request. Only owners and admins can change requests:
 
 | Action | Result |
 | --- | --- |
 | **Ship** | Moves the request to **Shipped**. You can add the URL of the page that documents the feature. Readers and agents that ask for it again get that link. |
 | **Reopen** | Moves a shipped request back to **Requested**. |
-| **Delete** | Removes the request and its votes. You cannot undo this. |
+| **Delete** | Removes the request and its votes. Use it for spam. You cannot undo this. |
 
-Owners and admins can change requests. Developers can read the list.
+You can also use the `docs7_manage_feature_requests` tool of the [Admin MCP server](/howto/admin-mcp), with the same actions. The tool needs an Admin MCP sign-in, or an API key with **Write access**, also to list requests. See [Authentication](/howto/admin-mcp#authentication).
 
 <Note>
 A deleted request can come back if a reader or an agent asks for the feature again.

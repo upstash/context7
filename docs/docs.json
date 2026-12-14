@@ -11,16 +11,36 @@
   },
   "redirects": [
     {
+      "source": "/docs7/cli",
+      "destination": "/docs7/quickstart"
+    },
+    {
       "source": "/howto/research-preview",
       "destination": "/howto/experimental-tools"
     },
     {
       "source": "/enterprise/azure-apim",
+      "destination": "/enterprise/enterprise-managed-auth/entra-apim"
+    },
+    {
+      "source": "/enterprise/enterprise-managed-auth/entra-sso",
       "destination": "/enterprise/enterprise-managed-auth/entra"
     },
     {
       "source": "/agentic-tools/overview",
       "destination": "/agentic-tools"
+    },
+    {
+      "source": "/ask/overview",
+      "destination": "/library-owners"
+    },
+    {
+      "source": "/ask/quickstart",
+      "destination": "/library-owners"
+    },
+    {
+      "source": "/ask/dashboard",
+      "destination": "/library-owners"
     }
   ],
   "colors": {
@@ -51,13 +71,9 @@
                   "adding-libraries",
                   "library-updates",
                   "howto/claiming-libraries", "howto/verification", "howto/chat-widget",
-                  "howto/rules", "howto/private-sources", "howto/experimental-tools"
+                  "howto/rules", "howto/private-sources", "howto/automatic-refresh", "howto/gitops", "howto/experimental-tools",
+                  "howto/skills-over-mcp"
                 ]
-              },
-              {
-                "group": "Ask",
-                "expanded": false,
-                "pages": ["ask/overview", "ask/quickstart", "ask/dashboard"]
               },
               {
                 "group": "Account",
@@ -85,10 +101,15 @@
                       {
                         "group": "Microsoft Entra ID",
                         "pages": [
-                          "enterprise/enterprise-managed-auth/entra-sso",
                           "enterprise/enterprise-managed-auth/entra",
-                          "enterprise/enterprise-managed-auth/mcp-gateway-entra",
-                          "enterprise/enterprise-managed-auth/entra-scim"
+                          "enterprise/enterprise-managed-auth/entra-scim",
+                          {
+                            "group": "MCP gateways (optional)",
+                            "pages": [
+                              "enterprise/enterprise-managed-auth/entra-apim",
+                              "enterprise/enterprise-managed-auth/mcp-gateway-entra"
+                            ]
+                          }
                         ]
                       },
                       "enterprise/enterprise-managed-auth/okta"
@@ -117,10 +138,12 @@
                         "group": "Security",
                         "pages": [
                           "enterprise/security/entra-sso",
+                          "enterprise/security/adfs-sso",
                           "enterprise/security/oidc-sso",
                           "enterprise/security/saml-sso",
                           "enterprise/security/library-access",
-                          "enterprise/security/mcp-oauth"
+                          "enterprise/security/mcp-oauth",
+                          "enterprise/security/outbound-connections"
                         ]
                       },
                       {
@@ -129,8 +152,10 @@
                           "enterprise/deployment/docker",
                           "enterprise/deployment/kubernetes",
                           "enterprise/deployment/helm",
+                          "enterprise/deployment/ecs",
                           "enterprise/deployment/scaling",
-                          "enterprise/deployment/vector-stores"
+                          "enterprise/deployment/vector-stores",
+                          "enterprise/deployment/metrics"
                         ]
                       },
                       {
@@ -167,6 +192,10 @@
                               "enterprise/api/parse/refresh-a-library",
                               "enterprise/api/parse/get-parse-status"
                             ]
+                          },
+                          {
+                            "group": "Usage",
+                            "pages": ["enterprise/api/usage/export-usage"]
                           }
                         ]
                       }
@@ -310,7 +339,6 @@
                 "expanded": false,
                 "pages": ["docs7/seo", "docs7/agent-readiness"]
               },
-              "docs7/cli",
               {
                 "group": "Components",
                 "expanded": false,

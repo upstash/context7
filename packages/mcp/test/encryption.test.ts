@@ -54,4 +54,11 @@ describe("generateHeaders", () => {
     const code = generateHeaders({ experimentalTools: ["code-tools"] });
     expect(code["X-Context7-Code-Tools"]).toBe("1");
   });
+
+  test("sends the client's conversation ID only when there is one", () => {
+    expect(generateHeaders({})["X-Context7-Conversation-Id"]).toBeUndefined();
+    expect(generateHeaders({ conversationId: "conv_1" })["X-Context7-Conversation-Id"]).toBe(
+      "conv_1"
+    );
+  });
 });

@@ -4,6 +4,7 @@ import { join } from "path";
 import { tmpdir } from "os";
 import { parse, type ParseError } from "jsonc-parser";
 
+import { writable } from "./writable.js";
 import { patchJsonConfig } from "../setup/mcp-writer.js";
 
 let tempDir: string;
@@ -56,7 +57,9 @@ describe("patchJsonConfig", () => {
   test("adds an entry without dropping comments or the trailing comma", async () => {
     await writeFile(configPath, JSONC_CONFIG, "utf-8");
 
-    expect(await patchJsonConfig(configPath, ["servers", "context7"], CONTEXT7_ENTRY)).toBe(true);
+    expect(
+      await patchJsonConfig(writable(configPath), ["servers", "context7"], CONTEXT7_ENTRY)
+    ).toBe(true);
 
     const after = await readFile(configPath, "utf-8");
     expectCommentsPreserved(JSONC_CONFIG, after);
@@ -72,9 +75,11 @@ describe("patchJsonConfig", () => {
 
   test("removes one entry and keeps the comments around it", async () => {
     await writeFile(configPath, JSONC_CONFIG, "utf-8");
-    await patchJsonConfig(configPath, ["servers", "context7"], CONTEXT7_ENTRY);
+    await patchJsonConfig(writable(configPath), ["servers", "context7"], CONTEXT7_ENTRY);
 
-    expect(await patchJsonConfig(configPath, ["servers", "context7"], undefined)).toBe(true);
+    expect(await patchJsonConfig(writable(configPath), ["servers", "context7"], undefined)).toBe(
+      true
+    );
 
     const after = await readFile(configPath, "utf-8");
     expectCommentsPreserved(JSONC_CONFIG, after);
@@ -99,7 +104,7 @@ describe("patchJsonConfig", () => {
       "utf-8"
     );
 
-    expect(await patchJsonConfig(configPath, ["servers"], undefined)).toBe(true);
+    expect(await patchJsonConfig(writable(configPath), ["servers"], undefined)).toBe(true);
 
     const after = await readFile(configPath, "utf-8");
     expect(parseConfig(after)).not.toHaveProperty("servers");
@@ -110,7 +115,7 @@ describe("patchJsonConfig", () => {
     await writeFile(configPath, JSONC_CONFIG, "utf-8");
 
     // Removing the section of this fixture would strand its trailing comma.
-    expect(await patchJsonConfig(configPath, ["servers"], undefined)).toBe(false);
+    expect(await patchJsonConfig(writable(configPath), ["servers"], undefined)).toBe(false);
     expect(await readFile(configPath, "utf-8")).toBe(JSONC_CONFIG);
   });
 
@@ -118,20 +123,24 @@ describe("patchJsonConfig", () => {
     const crlf = JSONC_CONFIG.replace(/\n/g, "\r\n");
     await writeFile(configPath, crlf, "utf-8");
 
-    expect(await patchJsonConfig(configPath, ["servers", "context7"], CONTEXT7_ENTRY)).toBe(true);
+    expect(
+      await patchJsonConfig(writable(configPath), ["servers", "context7"], CONTEXT7_ENTRY)
+    ).toBe(true);
 
     const after = await readFile(configPath, "utf-8");
     expect(after.split("\n").length - 1).toBe(after.split("\r\n").length - 1);
   });
 
   test("declines files it cannot edit in place so the caller can rewrite them", async () => {
-    expect(await patchJsonConfig(join(tempDir, "missing.json"), ["servers"], {})).toBe(false);
+    expect(await patchJsonConfig(writable(join(tempDir, "missing.json")), ["servers"], {})).toBe(
+      false
+    );
 
     await writeFile(configPath, "", "utf-8");
-    expect(await patchJsonConfig(configPath, ["servers"], {})).toBe(false);
+    expect(await patchJsonConfig(writable(configPath), ["servers"], {})).toBe(false);
 
     await writeFile(configPath, "{ not json", "utf-8");
-    expect(await patchJsonConfig(configPath, ["servers"], {})).toBe(false);
+    expect(await patchJsonConfig(writable(configPath), ["servers"], {})).toBe(false);
     expect(await readFile(configPath, "utf-8")).toBe("{ not json");
   });
 });
