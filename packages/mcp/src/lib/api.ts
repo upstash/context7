@@ -248,6 +248,9 @@ export async function submitDocsFeedback(
  */
 export const CODE_INDEX_WAIT_SECONDS = 5;
 
+/** Minutes the agent may keep calling for an index: the server's own bound in its 202 message. */
+const CODE_INDEX_RETRY_MINUTES = 10;
+
 /** A sentence of the server's 202 message that tells the agent to wait and call again. */
 const WAIT_ADVICE = /\b(call again|keep calling|meanwhile)\b/i;
 
@@ -264,7 +267,7 @@ export function indexingMessage(message: string | undefined): string {
  * wait: an index can take minutes, or stall, and the user's session must go on. So the server's
  * own "keep calling" advice is dropped, and the agent answers from query-docs now. The server's
  * message says how long indexing has run, and `retryAfter` (its Retry-After) when to call again:
- * a large repository takes more than one more call.
+ * a large repository takes more than one more call, so the answer keeps the server's bound.
  */
 export function indexingAnswer(
   message: string | undefined,
@@ -273,7 +276,7 @@ export function indexingAnswer(
 ): string {
   const base = indexingMessage(message);
   const after = retryAfter && retryAfter > 0 ? ` after about ${Math.ceil(retryAfter)} seconds` : "";
-  return `${base} This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. If the source is still needed at the end of the task, call ${tool} again${after}; a large repository can take several such calls.`;
+  return `${base} This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. If the source is still needed at the end of the task, call ${tool} again${after}; a large repository can take several such calls, for up to ${CODE_INDEX_RETRY_MINUTES} minutes. After that, answer from query-docs only.`;
 }
 
 /**
