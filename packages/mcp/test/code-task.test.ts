@@ -33,6 +33,8 @@ const TASK = `grep-code.${API_TASK}`;
 const CALLER: ClientContext = { transport: "http", apiKey: "ctx7sk-one" };
 const T0 = 1_800_000_000_000;
 const MESSAGE = "The source of /honojs/hono at v4.7.0 is being indexed.";
+const BOUND =
+  "Call again in about 60 seconds, and keep calling until it answers, for up to 1 minute.";
 const RESULT_TEXT = 'Library: /honojs/hono at v4.7.0\n2 matching lines in 1 files for "serve"';
 const MODERN = { [PROTOCOL_VERSION_META_KEY]: "2026-07-28" };
 
@@ -42,7 +44,12 @@ const created = (extra: Record<string, string> = {}) => ({
 });
 function indexing202(retryAfter = 60, taskId?: string, headers = created()): Response {
   return Response.json(
-    { error: "indexing", message: MESSAGE, retryAfter, ...(taskId ? { taskId } : {}) },
+    {
+      error: "indexing",
+      message: `${MESSAGE} ${BOUND}`,
+      retryAfter,
+      ...(taskId ? { taskId } : {}),
+    },
     { status: 202, headers }
   );
 }
@@ -221,6 +228,8 @@ describe("getCodeTask", () => {
     expect(view.status).toBe("completed");
     expect(JSON.stringify(view.result)).toContain(MESSAGE);
     expect(JSON.stringify(view.result)).toContain("answer from query-docs now");
+    // The server's bound survives the stored message, which lost its "call again" sentence.
+    expect(JSON.stringify(view.result)).toContain("several such calls, for up to 1 minute.");
     expect(view.result).not.toHaveProperty("isError");
   });
 

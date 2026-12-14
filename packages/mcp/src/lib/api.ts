@@ -254,6 +254,12 @@ const RETRY_BOUND = /\bfor up to (\d+) minutes?\b/i;
 /** A sentence of the server's 202 message that tells the agent to wait and call again. */
 const WAIT_ADVICE = /\b(call again|keep calling|meanwhile)\b/i;
 
+/** Minutes the server's 202 message allows for calling again ("for up to N minutes"), if it names them. */
+export function retryMinutes(message: string | undefined): number | undefined {
+  const minutes = message?.match(RETRY_BOUND)?.[1];
+  return minutes ? Number(minutes) : undefined;
+}
+
 /** The server's 202 message without its advice to call again. */
 export function indexingMessage(message: string | undefined): string {
   return (message ?? "The library source is being indexed.")
@@ -267,18 +273,19 @@ export function indexingMessage(message: string | undefined): string {
  * wait: an index can take minutes, or stall, and the user's session must go on. So the server's
  * own "keep calling" advice is dropped, and the agent answers from query-docs now. The server's
  * message says how long indexing has run, and `retryAfter` (its Retry-After) when to call again:
- * a large repository takes more than one more call, so the answer keeps the server's bound.
+ * a large repository takes more than one more call, so the answer keeps the server's bound
+ * (`minutes`, read from the full message: indexingMessage drops the sentence that names it).
  */
 export function indexingAnswer(
   message: string | undefined,
   tool: string,
-  retryAfter?: number
+  retryAfter?: number,
+  minutes = retryMinutes(message)
 ): string {
   const base = indexingMessage(message);
   const after = retryAfter && retryAfter > 0 ? ` after about ${Math.ceil(retryAfter)} seconds` : "";
-  const minutes = message?.match(RETRY_BOUND)?.[1];
   const bound = minutes
-    ? `, for up to ${minutes} minutes. After that, answer from query-docs only.`
+    ? `, for up to ${minutes} ${minutes === 1 ? "minute" : "minutes"}. After that, answer from query-docs only.`
     : ".";
   return `${base} This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. If the source is still needed at the end of the task, call ${tool} again${after}; a large repository can take several such calls${bound}`;
 }
@@ -431,6 +438,7 @@ async function codeAnswer(
       indexing: {
         retryAfter,
         message: indexingMessage(body.message),
+        retryMinutes: retryMinutes(body.message),
         ...(typeof body.taskId === "string" && body.taskId ? { taskId: body.taskId } : {}),
       },
     };

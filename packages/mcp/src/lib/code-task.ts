@@ -156,7 +156,12 @@ export async function getCodeTask(
   if (pending && waiting) return view(taskId, "working", createdAt, nowMs, answer.indexing);
   const response: ContextResponse = pending
     ? {
-        data: indexingAnswer(answer.indexing?.message, id.tool, answer.indexing?.retryAfter),
+        data: indexingAnswer(
+          answer.indexing?.message,
+          id.tool,
+          answer.indexing?.retryAfter,
+          answer.indexing?.retryMinutes
+        ),
         outcome: "not_found",
       }
     : answer;
