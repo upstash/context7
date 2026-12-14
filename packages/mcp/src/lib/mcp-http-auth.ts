@@ -235,7 +235,7 @@ export const hostedToolAuth = {
 };
 
 const limit =
-  "You've reached Context7's anonymous monthly limit. Sign in for free to get 1,000 API calls per month. No paid subscription required.";
+  "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required.";
 const fallback = `${limit} Sign in through your MCP client or configure an API key from https://context7.com/dashboard, then retry.`;
 
 function defaultServerSteps(command: string) {

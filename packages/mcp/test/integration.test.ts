@@ -2420,7 +2420,7 @@ describe("hosted monthly quota sign-in", () => {
           expect(result.content).toMatchObject([
             {
               text: expect.stringContaining(
-                "1,000 API calls per month. No paid subscription required."
+                "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required."
               ),
             },
           ]);
@@ -2488,7 +2488,9 @@ describe("hosted monthly quota sign-in", () => {
           expect.stringContaining('error="insufficient_scope"'),
         ]);
         expect(block._meta?.["mcp/www_authenticate"]).toEqual([
-          expect.stringContaining("1,000 API calls per month. No paid subscription required."),
+          expect.stringContaining(
+            "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required."
+          ),
         ]);
         token = "oat_valid-quota";
         expect(await lookup("monthly-block")).toMatchObject({ content: [{ text: STUB_DOCS }] });
