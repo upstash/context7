@@ -242,8 +242,11 @@ const fallback = `${limit} Sign in for free through your MCP client or configure
 // only have the User-Agent and sometimes client-specific session metadata.
 function quotaSignIn(meta: unknown, ctx: ClientContext) {
   const name = envelopeClientInfo(meta)?.ide;
-  const client = typeof name === "string" && name.trim() ? name : ctx.clientInfo?.ide;
-  switch (client?.trim().toLowerCase().replace(/\s+/g, "-")) {
+  const client = (typeof name === "string" && name.trim() ? name : ctx.clientInfo?.ide)?.trim();
+  // Gemini appends the configured server name. Only suggest a single command argument.
+  const geminiServer = client?.match(/^gemini-cli-mcp-client-([a-z0-9][a-z0-9._-]{0,127})$/i)?.[1];
+  if (geminiServer) return { steps: `Type \`/mcp auth ${geminiServer}\` in Gemini CLI.` };
+  switch (client?.toLowerCase().replace(/[\s-]+/g, "-")) {
     case "claudecode":
     case "claude-code":
       return { steps: "Type `/mcp`, select context7, then choose Authenticate." };
@@ -252,7 +255,6 @@ function quotaSignIn(meta: unknown, ctx: ClientContext) {
     case "codex-mcp-client":
       return { steps: "Type `/mcp login context7` in this Codex chat." };
     case "gemini-cli-mcp-client":
-    case "gemini-cli-mcp-client-context7":
     case "gemini-cli":
       return { steps: "Type `/mcp auth context7` in Gemini CLI." };
     case "opencode":

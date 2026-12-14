@@ -2378,6 +2378,10 @@ describe("hosted monthly quota sign-in", () => {
     ["Claude Code", "node/1", "/mcp", "Authenticate"],
     ["codex-cli", "node/1", "/mcp login context7", "retry"],
     ["", "codex-cli/1", "/mcp login context7", "retry"],
+    ["Gemini CLI", "node/1", "/mcp auth context7", "retry"],
+    ["gemini-cli-mcp-client-docs", "node/1", "/mcp auth docs", "retry"],
+    ["", "gemini-cli-mcp-client-Docs-API/1", "/mcp auth Docs-API", "retry"],
+    ["gemini-cli-mcp-client-docs` extra", "node/1", "https://context7.com/dashboard", "retry"],
     ["gemini-cli-mcp-client-context7", "node/1", "/mcp auth context7", "retry"],
     ["", "gemini-cli-mcp-client-context7/1", "/mcp auth context7", "retry"],
     ["gemini-cli-mcp-client", "node/1", "/mcp auth context7", "retry"],
@@ -2534,11 +2538,16 @@ describe("hosted monthly quota sign-in", () => {
     expect(text).toContain("monthly-block");
   });
 
-  test.each(["legacy", "modern"])(
-    "%s client can sign in and retry the blocked lookup",
-    async (era) => {
+  const nativeClients = [
+    ["legacy", "vscode"],
+    ["modern", "claude-ai"],
+    ["modern", "Visual Studio Code - Insiders"],
+  ];
+  test.each(nativeClients)(
+    "%s %s can sign in and retry the blocked lookup with OAuth",
+    async (era, name) => {
       const client = new Client(
-        { name: "claude-ai", version: "1" },
+        { name, version: "1" },
         { versionNegotiation: { mode: era === "modern" ? { pin: "2026-07-28" } : "legacy" } }
       );
       let token: string | undefined;
