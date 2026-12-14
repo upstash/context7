@@ -2,4 +2,4 @@
 "@upstash/context7-mcp": minor
 ---
 
-Ask compatible HTTP clients to start OAuth when an anonymous documentation lookup hits the monthly limit. Clients without automatic sign-in can use their sign-in command or a free API key.
+Offer sign-in when a hosted documentation lookup hits the monthly anonymous limit. Compatible clients can prompt for OAuth, and terminal users get instructions for their client.

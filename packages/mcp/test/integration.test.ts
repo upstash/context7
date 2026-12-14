@@ -2371,6 +2371,141 @@ describe("hosted monthly quota sign-in", () => {
     server?.child.kill();
   });
 
+  test.each([
+    ["claude-code", "codex-mcp-client/1", "/mcp", "Authenticate"],
+    ["codex-mcp-client", "claude-code/1", "/mcp login context7", "retry"],
+    ["opencode", "node/1", "opencode mcp auth context7", "retry"],
+    ["Claude Code", "node/1", "/mcp", "Authenticate"],
+    ["gemini-cli-mcp-client", "node/1", "/mcp auth context7", "retry"],
+    ["gemini-cli", "node/1", "/mcp auth context7", "retry"],
+    ["other-editor", "node/1", "https://context7.com/dashboard", "retry"],
+    ["", "Claude-Code/2.1", "/mcp", "Authenticate"],
+    ["", "codex-mcp-client/1", "/mcp login context7", "retry"],
+  ])(
+    "%s (%s) receives actionable guidance only on the monthly block",
+    async (name, ua, command, action) => {
+      const client = new Client(
+        { name: name || "legacy", version: "1" },
+        { versionNegotiation: { mode: name ? { pin: "2026-07-28" } : "legacy" } }
+      );
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(server.url), {
+          requestInit: { headers: { "user-agent": ua } },
+        })
+      );
+      try {
+        for (const tool of [QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL]) {
+          const result = await client.callTool({
+            name: tool,
+            arguments: {
+              query: "monthly-block",
+              ...(tool === QUERY_DOCS_TOOL
+                ? { libraryId: "/vercel/next.js" }
+                : { libraryName: "next" }),
+            },
+          });
+          expect(result).toMatchObject({
+            isError: true,
+            content: [{ text: expect.stringContaining(command) }],
+          });
+          expect(result.content).toMatchObject([{ text: expect.stringContaining(action) }]);
+        }
+        expect(
+          await client.callTool({
+            name: QUERY_DOCS_TOOL,
+            arguments: { libraryId: "/vercel/next.js", query: "short-limit" },
+          })
+        ).toMatchObject({ isError: true, content: [{ text: "short-limit" }] });
+      } finally {
+        await client.close();
+      }
+    }
+  );
+
+  test.each(["legacy", "modern"])(
+    "%s ChatGPT can link its account on the blocked tool result",
+    async (era) => {
+      const client = new Client(
+        { name: "ChatGPT", version: "1" },
+        { versionNegotiation: { mode: era === "modern" ? { pin: "2026-07-28" } : "legacy" } }
+      );
+      let token: string | undefined;
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(server.url), {
+          authProvider: { token: async () => token },
+        })
+      );
+      try {
+        const { tools } = await client.listTools();
+        for (const name of [QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL]) {
+          expect(tools.find((t) => t.name === name)?._meta?.securitySchemes).toEqual([
+            { type: "noauth" },
+            { type: "oauth2", scopes: ["profile", "email"] },
+          ]);
+        }
+        const lookup = (query: string) =>
+          client.callTool({
+            name: QUERY_DOCS_TOOL,
+            arguments: { libraryId: "/vercel/next.js", query },
+            ...(era === "legacy" ? { _meta: { "openai/session": "example" } } : {}),
+          });
+        expect((await lookup("ordinary"))._meta?.["mcp/www_authenticate"]).toBeUndefined();
+        const block = await lookup("monthly-block");
+        expect(block.isError).toBe(true);
+        expect(block._meta?.["mcp/www_authenticate"]).toEqual([
+          expect.stringContaining(
+            'resource_metadata="https://mcp.context7.com/.well-known/oauth-protected-resource/mcp"'
+          ),
+        ]);
+        expect(block._meta?.["mcp/www_authenticate"]).toEqual([
+          expect.stringContaining('error="insufficient_scope"'),
+        ]);
+        expect(block._meta?.["mcp/www_authenticate"]).toEqual([
+          expect.stringContaining('error_description="'),
+        ]);
+        token = "oat_valid-quota";
+        expect(await lookup("monthly-block")).toMatchObject({ content: [{ text: STUB_DOCS }] });
+        expect((await lookup("paid-limit"))._meta?.["mcp/www_authenticate"]).toBeUndefined();
+      } finally {
+        await client.close();
+      }
+    }
+  );
+
+  test("concurrent lookups keep each client's sign-in response separate", async () => {
+    const lookup = (ua: string, query: string, meta: Record<string, string> = {}) =>
+      fetch(server.url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "user-agent": ua,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: QUERY_DOCS_TOOL,
+            arguments: { libraryId: "/vercel/next.js", query },
+            _meta: meta,
+          },
+        }),
+      });
+    const [claude, vscode, codex, ordinary] = await Promise.all([
+      lookup("node/1", "monthly-block", { "com.anthropic/session": "example" }),
+      lookup("visual-studio-code-insiders/1", "monthly-block"),
+      lookup("codex-mcp-client/1", "monthly-block"),
+      lookup("VSCode/1", "ordinary"),
+    ]);
+    expect(claude.status).toBe(401);
+    expect(vscode.status).toBe(401);
+    expect(codex.status).toBe(200);
+    expect(await codex.text()).toContain("/mcp login context7");
+    expect(ordinary.status).toBe(200);
+    expect(await ordinary.text()).toContain(STUB_DOCS);
+  });
+
   test("a batch keeps both results instead of inviting a replay of the whole batch", async () => {
     const response = await fetch(server.url, {
       method: "POST",
@@ -2398,13 +2533,16 @@ describe("hosted monthly quota sign-in", () => {
     "%s client can sign in and retry the blocked lookup",
     async (era) => {
       const client = new Client(
-        { name: "quota-test", version: "1" },
+        { name: "claude-ai", version: "1" },
         { versionNegotiation: { mode: era === "modern" ? { pin: "2026-07-28" } : "legacy" } }
       );
       let token: string | undefined;
       const challenges: string[] = [];
       await client.connect(
         new StreamableHTTPClientTransport(new URL(server.url), {
+          requestInit: {
+            headers: { "user-agent": era === "legacy" ? "VSCode/1.0" : "codex-mcp-client/1" },
+          },
           authProvider: {
             token: async () => token,
             async onUnauthorized({ response }) {

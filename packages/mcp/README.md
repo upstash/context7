@@ -77,7 +77,14 @@ Check out our [project addition guide](https://context7.com/docs/adding-librarie
 
 ### Hosted sign-in at the monthly limit
 
-If you connect to `https://mcp.context7.com/mcp` without a key, a lookup that hits the monthly anonymous limit asks your MCP client to sign you in with OAuth. If your client does not prompt you, use its sign-in command or configure a [free API key](https://context7.com/dashboard). Retry the lookup if your client does not resume automatically.
+If you reach the monthly anonymous limit on `https://mcp.context7.com/mcp`, follow your client's sign-in prompt. If no prompt appears, use the command for your client:
+
+- **Claude Code:** Type `/mcp`, select **context7**, then **Authenticate**.
+- **Codex CLI:** Type `/mcp login context7` in the current chat.
+- **Gemini CLI:** Type `/mcp auth context7`.
+- **OpenCode:** Run `opencode mcp auth context7` in a terminal.
+
+Use your configured server name if it differs from `context7`. Approve in your browser, then ask the agent to retry if it doesn't resume. If your client doesn't support sign-in, configure a [free API key](https://context7.com/dashboard).
 
 <details>
 <summary><b>Installing via Smithery</b></summary>

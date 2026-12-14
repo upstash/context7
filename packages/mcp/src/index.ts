@@ -75,6 +75,8 @@ import {
   setBearerChallenge,
   usableApiKey,
   withQuotaChallenge,
+  hostedToolAuth,
+  quotaToolError,
 } from "./lib/mcp-http-auth.js";
 import { mcpRouteFromUrl } from "./lib/mcp-route.js";
 import { attachSkills } from "./lib/skills.js";
@@ -301,7 +303,12 @@ function createMcpServer(
   teamMember?: TeamMember
 ) {
   const enabled: ReadonlySet<ExperimentalTool> = new Set(experimentalTools);
-  const session = instructionsExperiment.sessionConfig(requestContext.getStore()?.instructionsArm);
+  const context = requestContext.getStore();
+  const session = instructionsExperiment.sessionConfig(context?.instructionsArm);
+  const toolMeta =
+    context?.mcpAuthMode === "observe"
+      ? { ...session.toolMeta, ...hostedToolAuth }
+      : session.toolMeta;
   // The lists also differ by arm while the instructions A/B test runs.
   const callerHint =
     signedIn || enabled.size > 0 || session.privateLists ? PRIVATE_CACHE_HINT : STATIC_CACHE_HINT;
@@ -362,7 +369,7 @@ function createMcpServer(
     RESOLVE_LIBRARY_ID_TOOL,
     {
       title: "Resolve Context7 Library ID",
-      ...(session.toolMeta && { _meta: session.toolMeta }),
+      ...(toolMeta && { _meta: toolMeta }),
       description: resolveLibraryIdDescription(
         session.toolSummaries.resolveLibraryId,
         enabled.has(CODE_TOOLS)
@@ -397,6 +404,7 @@ function createMcpServer(
         const text = searchResponse.error ?? formatSearchResults(searchResponse);
         maybeElicitAuthSignIn(server, ctx);
         recordToolCallTelemetry(ctx, searchResponse.error ? "error" : "not_found");
+        if (ctx.quota?.anonymousBlocked) return quotaToolError(ctx.quota);
         return {
           content: [
             {
@@ -430,7 +438,7 @@ function createMcpServer(
     QUERY_DOCS_TOOL,
     {
       title: "Query Documentation",
-      ...(session.toolMeta && { _meta: session.toolMeta }),
+      ...(toolMeta && { _meta: toolMeta }),
       description: queryDocsDescription(session.toolSummaries.queryDocs),
       inputSchema: z.preprocess(
         aliasArgs({ ...GLOBAL_ALIASES, ...QUERY_DOCS_ALIASES }),
@@ -480,6 +488,7 @@ function createMcpServer(
       const response = await fetchLibraryContext({ query, libraryId, language, version }, ctx);
       maybeElicitAuthSignIn(server, ctx);
       recordToolCallTelemetry(ctx, response.outcome);
+      if (ctx.quota?.anonymousBlocked) return quotaToolError(ctx.quota);
       return {
         content: [
           {
@@ -684,7 +693,6 @@ async function main() {
           apiKey,
           clientInfo: extractClientInfoFromUserAgent(req.headers["user-agent"]),
           mcpAuthMode: enforcementMode,
-          quota: { anonymousBlocked: false },
           mcpEndpoint: endpoint,
           plugin,
           transport: "http",

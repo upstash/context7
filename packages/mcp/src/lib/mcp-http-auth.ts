@@ -1,6 +1,7 @@
 import type { Request, Response as ExpressResponse } from "express";
 import type { McpHttpHandler } from "@modelcontextprotocol/server";
 import { QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL } from "./tool-names.js";
+import { envelopeClientInfo } from "./utils.js";
 import { findJsonRpcMessage } from "./json-rpc.js";
 import { recordAuthenticationEvent } from "./telemetry-runtime.js";
 import type { ClientContext } from "./types.js";
@@ -225,7 +226,76 @@ function bearerChallenge(endpoint: McpEndpoint, errorDescription?: string): stri
   return `Bearer ${parameters.join(", ")}`;
 }
 
-/** A tool error inside HTTP 200 cannot start OAuth. Challenge the blocked lookup itself. */
+const oauthScopes = ["profile", "email"];
+
+// ChatGPT discovers optional account linking at tools/list, before we know which
+// client will call the tool. Keep the public tool list identical for all clients.
+export const hostedToolAuth = {
+  securitySchemes: [{ type: "noauth" }, { type: "oauth2", scopes: oauthScopes }],
+};
+
+const limit = "Context7's monthly anonymous limit is reached.";
+const fallback = `${limit} Sign in for free through your MCP client or configure an API key from https://context7.com/dashboard, then retry.`;
+
+// A client name is only a presentation hint, never a reason to grant access.
+// Modern clients identify themselves per call. Older, stateless HTTP calls
+// only have the User-Agent and sometimes client-specific session metadata.
+function quotaSignIn(meta: unknown, ctx: ClientContext) {
+  const name = envelopeClientInfo(meta)?.ide;
+  const client = typeof name === "string" && name.trim() ? name : ctx.clientInfo?.ide;
+  switch (client?.trim().toLowerCase().replace(/\s+/g, "-")) {
+    case "claudecode":
+    case "claude-code":
+      return { steps: "Type `/mcp`, select context7, then choose Authenticate." };
+    case "codex":
+    case "codex-mcp-client":
+      return { steps: "Type `/mcp login context7` in this Codex chat." };
+    case "gemini-cli-mcp-client":
+    case "gemini-cli":
+      return { steps: "Type `/mcp auth context7` in Gemini CLI." };
+    case "opencode":
+      return { steps: "Run `opencode mcp auth context7` in your terminal." };
+    case "claude":
+    case "claude-ai":
+    case "claude.ai":
+    case "claude-desktop":
+    case "claude-user":
+    case "vscode":
+    case "vs-code":
+    case "vscode-insiders":
+    case "visual-studio-code":
+    case "visual-studio-code-insiders":
+      return { useHttpChallenge: true };
+  }
+  if (meta && typeof meta === "object" && !("openai/session" in meta)) {
+    if ("com.anthropic/session" in meta || "vscode.conversationId" in meta) {
+      return { useHttpChallenge: true };
+    }
+  }
+  return {};
+}
+
+// A transport-level 401 hides the instructions from CLI users. ChatGPT instead
+// consumes an OAuth challenge on the tool result, even without a recognizable UA.
+export function quotaToolError(quota: NonNullable<ClientContext["quota"]>) {
+  const { steps, useHttpChallenge } = quota;
+  const text = steps
+    ? `${limit} Sign in for free: ${steps} Approve in your browser, then reply “retry”.`
+    : fallback;
+  return {
+    isError: true,
+    content: [{ type: "text" as const, text }],
+    ...(!steps &&
+      !useHttpChallenge && {
+        _meta: {
+          "mcp/www_authenticate": [
+            `${bearerChallenge("/mcp")}, error="insufficient_scope", error_description="${limit} Sign in to continue."`,
+          ],
+        },
+      }),
+  };
+}
+
 export function withQuotaChallenge(
   fetch: McpHttpHandler["fetch"],
   currentContext: () => ClientContext | undefined
@@ -233,20 +303,26 @@ export function withQuotaChallenge(
   return async (request, options) => {
     const ctx = currentContext();
     const body = options?.parsedBody;
-    const response = await fetch(request, options);
     // Never replay a batch: another call in it could already have succeeded.
     if (
       !ctx ||
       ctx.apiKey ||
       ctx.mcpAuthMode !== "observe" ||
       request.method !== "POST" ||
-      Array.isArray(body) ||
-      response.status !== 200
+      Array.isArray(body)
     ) {
-      return response;
+      return fetch(request, options);
     }
-    const tool = findJsonRpcMessage(body, ["tools/call"])?.params?.name;
-    if (tool !== RESOLVE_LIBRARY_ID_TOOL && tool !== QUERY_DOCS_TOOL) return response;
+    const params = findJsonRpcMessage(body, ["tools/call"])?.params;
+    if (params?.name !== RESOLVE_LIBRARY_ID_TOOL && params?.name !== QUERY_DOCS_TOOL) {
+      return fetch(request, options);
+    }
+    ctx.quota = {
+      anonymousBlocked: false,
+      ...quotaSignIn(params._meta, ctx),
+    };
+    const response = await fetch(request, options);
+    if (!ctx.quota.useHttpChallenge || response.status !== 200) return response;
 
     // Legacy clients get an SSE stream before the tool finishes. These two tools
     // send just one result. Wait for it before committing the HTTP status, keeping
@@ -254,7 +330,7 @@ export function withQuotaChallenge(
     const result = response.headers.get("content-type")?.startsWith("text/event-stream")
       ? new Response(await response.arrayBuffer(), response)
       : response;
-    if (!ctx.quota?.anonymousBlocked) return result;
+    if (!ctx.quota.anonymousBlocked) return result;
 
     recordAuthenticationEvent({
       enforcementMode: "observe",
@@ -269,8 +345,7 @@ export function withQuotaChallenge(
         id: null,
         error: {
           code: -32001,
-          message:
-            "Context7's monthly anonymous limit is reached. Sign in for free through your MCP client or configure an API key from https://context7.com/dashboard.",
+          message: fallback,
         },
       },
       {
@@ -288,7 +363,7 @@ export function protectedResourceMetadata(resource: string) {
     // regular authorization-code flows; Context7 handles only the
     // enterprise-managed id-jag exchange.
     authorization_servers: Array.from(new Set([OAUTH_AUTH_SERVER_URL, EMA_ISSUER])),
-    scopes_supported: ["profile", "email"],
+    scopes_supported: oauthScopes,
     bearer_methods_supported: ["header"],
   };
 }
