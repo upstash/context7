@@ -29,7 +29,7 @@ const token = z.object({
 });
 const APPROVE = "Approve";
 const LIMIT =
-  "You've reached Context7's anonymous monthly limit. Sign in for free to get 1,000 API calls per month. No paid subscription required.";
+  "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required.";
 const FALLBACK = `${LIMIT} Run \`npx ctx7@latest setup --mcp --oauth\`, then sign in through your MCP client. If your client is not listed, configure a free API key from https://context7.com/dashboard.`;
 
 function configDir() {
@@ -137,7 +137,7 @@ export class DeviceLogin {
       const { user_code, device_code, expires_in, interval } = authorization.parse(
         await response.json()
       );
-      const url = `https://context7.com/oauth/device?user_code=${user_code}`;
+      const url = `https://context7.com/oauth/device?user_code=${user_code}&source=mcp`;
       this.attempt = {
         phase: "prompt",
         mode: urlMode ? "url" : "form",
@@ -233,8 +233,8 @@ export class DeviceLogin {
   private browserInstructions(login: Login) {
     return failure(
       login.mode === "form"
-        ? `Open ${login.url} in your browser. Check the device and approve Context7, then retry the lookup.`
-        : "Finish signing in to Context7 in the browser, then retry the lookup."
+        ? `${LIMIT} Open ${login.url} in your browser. Check the device and approve Context7, then retry the lookup.`
+        : `${LIMIT} Finish signing in to Context7 in the browser, then retry the lookup.`
     );
   }
 

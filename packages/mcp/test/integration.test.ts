@@ -2769,7 +2769,7 @@ describe("local monthly quota sign-in", () => {
       {
         mode: "url",
         message: expect.stringContaining(
-          "1,000 API calls per month. No paid subscription required."
+          "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required."
         ),
       },
     ]);
@@ -2790,7 +2790,7 @@ describe("local monthly quota sign-in", () => {
         content: [{ text: "Authorized docs" }],
       });
       expect(prompts).toMatchObject([
-        { mode: "url", url: "https://context7.com/oauth/device?user_code=BCDF-GHJK" },
+        { mode: "url", url: "https://context7.com/oauth/device?user_code=BCDF-GHJK&source=mcp" },
       ]);
       expect(JSON.stringify(prompts)).not.toContain("private");
       if (process.platform !== "win32") {
@@ -2843,7 +2843,7 @@ describe("local monthly quota sign-in", () => {
         content: [
           {
             text: expect.stringMatching(
-              /1,000 API calls per month\. No paid subscription required\..*ctx7@latest setup/
+              /^Sign in free for 1,000 API calls\/month\..*No paid subscription required\..*ctx7@latest setup/
             ),
           },
         ],
@@ -2867,7 +2867,7 @@ describe("local monthly quota sign-in", () => {
         {
           requestedSchema: { type: "object" },
           message: expect.stringContaining(
-            "1,000 API calls per month. No paid subscription required."
+            "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required."
           ),
         },
       ]);

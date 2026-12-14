@@ -57,7 +57,7 @@ test("only opens the prefilled link after consent and keeps polling after the to
   const result = login.resume(accept);
   await vi.waitFor(() => expect(open).toHaveBeenCalled());
   expect(open).toHaveBeenCalledExactlyOnceWith(
-    "https://context7.com/oauth/device?user_code=BCDF-GHJK"
+    "https://context7.com/oauth/device?user_code=BCDF-GHJK&source=mcp"
   );
   await vi.advanceTimersByTimeAsync(30_000);
   expect(await result).toMatchObject({ isError: true });
@@ -90,7 +90,9 @@ test("a slow URL approval stays pending across retries", async () => {
   const result = login.resume({ ...request, inputResponses: { signin: { action: "accept" } } });
   await vi.advanceTimersByTimeAsync(30_000);
   const pending = await result;
-  expect(pending?.content[0].text).toContain("Finish signing in");
+  expect(pending?.content[0].text).toMatch(
+    /^Sign in free for 1,000 API calls\/month\..*Finish signing in/
+  );
   expect(await login.prompt({}, request)).toEqual(pending);
   await vi.advanceTimersByTimeAsync(5000);
   expect(login.key).toBe("ctx7sk-approved");
@@ -130,7 +132,7 @@ test.runIf(process.platform === "linux")(
     api.mockResolvedValueOnce(Response.json({ access_token: "ctx7sk-approved" }));
     const result = await login.resume(accept);
     expect(result?.content[0].text).toContain(
-      "https://context7.com/oauth/device?user_code=BCDF-GHJK"
+      "https://context7.com/oauth/device?user_code=BCDF-GHJK&source=mcp"
     );
     expect(result?.content[0].text).not.toContain("private");
     expect(await login.prompt(codex, request)).toEqual(result);
