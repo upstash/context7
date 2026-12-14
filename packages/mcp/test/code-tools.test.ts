@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { indexingAnswer, isEmptyCodeResult } from "../src/lib/api.js";
+import { indexingAnswer, isEmptyCodeResult, retryMinutes } from "../src/lib/api.js";
 import { grepRequest, repoTarget, rewriteCodeHints } from "../src/lib/code-tools.js";
 
 const HEADER =
@@ -32,6 +32,16 @@ describe("isEmptyCodeResult", () => {
   });
 });
 
+describe("retryMinutes", () => {
+  test("reads the body's number, and the message's bound only from an older server", () => {
+    const message =
+      "Call again in about 30 seconds, and keep calling until it answers, for up to 3 minutes.";
+    expect(retryMinutes({ message, retryMinutes: 10 })).toBe(10);
+    expect(retryMinutes({ message })).toBe(3);
+    expect(retryMinutes({ message: "The library source is being indexed." })).toBeUndefined();
+  });
+});
+
 describe("indexingAnswer", () => {
   test("drops the server's advice to keep calling and sends the agent to query-docs", () => {
     const text = indexingAnswer(
@@ -39,14 +49,14 @@ describe("indexingAnswer", () => {
       "grep-code"
     );
     expect(text).toBe(
-      'Git tag "v4.7.0" is not a docs version of /honojs/hono, so its source is being indexed from the tag. A first index usually takes 1 to 3 minutes, and longer for a very large repository. This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. If the source is still needed at the end of the task, call grep-code again; a large repository can take several such calls, for up to 3 minutes. After that, answer from query-docs only.'
+      'Git tag "v4.7.0" is not a docs version of /honojs/hono, so its source is being indexed from the tag. A first index usually takes 1 to 3 minutes, and longer for a very large repository. This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. If the source is still needed at the end of the task, call grep-code again; a call sooner than that gives this same answer. A large repository can take several such calls, for up to 3 minutes. After that, answer from query-docs only.'
     );
     expect(text).not.toMatch(/keep calling|call again/i);
   });
 
   test("works without a server message", () => {
     expect(indexingAnswer(undefined, "read-code")).toMatch(
-      /^The library source is being indexed\. This is not an error\..*call read-code again; a large repository can take several such calls\.$/
+      /^The library source is being indexed\. This is not an error\..*call read-code again; a call sooner than that gives this same answer\. A large repository can take several such calls\.$/
     );
   });
 
