@@ -2539,13 +2539,15 @@ describe("hosted monthly quota sign-in", () => {
   });
 
   const nativeClients = [
-    ["legacy", "vscode"],
-    ["modern", "claude-ai"],
-    ["modern", "Visual Studio Code - Insiders"],
+    ["legacy", "vscode", "Visual Studio Code/1.150.0"],
+    ["legacy", "Claude-User", "Claude-User"],
+    ["modern", "claude-code", "Claude-User"],
+    ["modern", "claude-ai", "codex-mcp-client/1"],
+    ["modern", "Visual Studio Code - Insiders", "codex-mcp-client/1"],
   ];
   test.each(nativeClients)(
     "%s %s can sign in and retry the blocked lookup with OAuth",
-    async (era, name) => {
+    async (era, name, ua) => {
       const client = new Client(
         { name, version: "1" },
         { versionNegotiation: { mode: era === "modern" ? { pin: "2026-07-28" } : "legacy" } }
@@ -2556,7 +2558,7 @@ describe("hosted monthly quota sign-in", () => {
         new StreamableHTTPClientTransport(new URL(server.url), {
           requestInit: {
             headers: {
-              "user-agent": era === "legacy" ? "Visual Studio Code/1.150.0" : "codex-mcp-client/1",
+              "user-agent": ua,
             },
           },
           authProvider: {

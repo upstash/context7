@@ -240,7 +240,11 @@ const fallback = `${limit} Sign in for free through your MCP client or configure
 // A client name is only a presentation hint, never a reason to grant access.
 // Modern clients identify themselves per call. Older, stateless HTTP calls
 // only have the User-Agent and sometimes client-specific session metadata.
-function quotaSignIn(meta: unknown, ctx: ClientContext) {
+function quotaSignIn(meta: unknown, ctx: ClientContext, userAgent: string | null) {
+  // Claude web sends an unversioned Claude-User header but can identify as
+  // Claude Code in the protocol envelope. Only the terminal supports /mcp.
+  if (userAgent && /^Claude-User(?:[\s/]|$)/i.test(userAgent)) return { useHttpChallenge: true };
+
   const name = envelopeClientInfo(meta)?.ide;
   const client = (typeof name === "string" && name.trim() ? name : ctx.clientInfo?.ide)?.trim();
   // Gemini appends the configured server name. Only suggest a single command argument.
@@ -328,7 +332,7 @@ export function withQuotaChallenge(
       return fetch(request, options);
     }
     ctx.quota = { anonymousBlocked: false };
-    ctx.hostedSignIn = quotaSignIn(params._meta, ctx);
+    ctx.hostedSignIn = quotaSignIn(params._meta, ctx, request.headers.get("user-agent"));
     const response = await fetch(request, options);
     if (!ctx.hostedSignIn.useHttpChallenge || response.status !== 200) return response;
 
