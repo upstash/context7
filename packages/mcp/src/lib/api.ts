@@ -295,7 +295,7 @@ export function indexingAnswer(
   const bound = minutes
     ? `, for up to ${minutes} ${minutes === 1 ? "minute" : "minutes"}. After that, answer from query-docs only.`
     : ".";
-  return `${base} This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. If the source is still needed at the end of the task, call ${tool} again${after}; a call sooner than that gives this same answer. A large repository can take several such calls${bound}`;
+  return `${base} This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. If the source is still needed at the end of the task, call ${tool} again${after}${after ? "; a call sooner than that gives this same answer" : ""}. A large repository can take several such calls${bound}`;
 }
 
 /**
