@@ -2417,6 +2417,13 @@ describe("hosted monthly quota sign-in", () => {
             content: [{ text: expect.stringContaining(command) }],
           });
           expect(result.content).toMatchObject([{ text: expect.stringContaining(action) }]);
+          expect(result.content).toMatchObject([
+            {
+              text: expect.stringContaining(
+                "1,000 API calls per month. No paid subscription required."
+              ),
+            },
+          ]);
           const aliasHint = "Use your configured server name";
           if (
             command === "/mcp" ||
@@ -2481,7 +2488,7 @@ describe("hosted monthly quota sign-in", () => {
           expect.stringContaining('error="insufficient_scope"'),
         ]);
         expect(block._meta?.["mcp/www_authenticate"]).toEqual([
-          expect.stringContaining('error_description="'),
+          expect.stringContaining("1,000 API calls per month. No paid subscription required."),
         ]);
         token = "oat_valid-quota";
         expect(await lookup("monthly-block")).toMatchObject({ content: [{ text: STUB_DOCS }] });

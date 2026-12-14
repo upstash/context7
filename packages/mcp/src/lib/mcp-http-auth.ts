@@ -234,8 +234,9 @@ export const hostedToolAuth = {
   securitySchemes: [{ type: "noauth" }, { type: "oauth2", scopes: oauthScopes }],
 };
 
-const limit = "Context7's monthly anonymous limit is reached.";
-const fallback = `${limit} Sign in for free through your MCP client or configure an API key from https://context7.com/dashboard, then retry.`;
+const limit =
+  "You've reached Context7's anonymous monthly limit. Sign in for free to get 1,000 API calls per month. No paid subscription required.";
+const fallback = `${limit} Sign in through your MCP client or configure an API key from https://context7.com/dashboard, then retry.`;
 
 function defaultServerSteps(command: string) {
   return { steps: `${command} Use your configured server name if it differs from context7.` };
@@ -293,9 +294,7 @@ export function quotaToolError({
   steps,
   useHttpChallenge,
 }: NonNullable<ClientContext["hostedSignIn"]>) {
-  const text = steps
-    ? `${limit} Sign in for free: ${steps} Approve in your browser, then reply “retry”.`
-    : fallback;
+  const text = steps ? `${limit} ${steps} Approve in your browser, then reply “retry”.` : fallback;
   return {
     isError: true,
     content: [{ type: "text" as const, text }],
@@ -303,7 +302,7 @@ export function quotaToolError({
       !useHttpChallenge && {
         _meta: {
           "mcp/www_authenticate": [
-            `${bearerChallenge("/mcp")}, error="insufficient_scope", error_description="${limit} Sign in to continue."`,
+            `${bearerChallenge("/mcp")}, error="insufficient_scope", error_description="${limit}"`,
           ],
         },
       }),
