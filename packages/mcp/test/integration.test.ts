@@ -2376,6 +2376,10 @@ describe("hosted monthly quota sign-in", () => {
     ["codex-mcp-client", "claude-code/1", "/mcp login context7", "retry"],
     ["opencode", "node/1", "opencode mcp auth context7", "retry"],
     ["Claude Code", "node/1", "/mcp", "Authenticate"],
+    ["codex-cli", "node/1", "/mcp login context7", "retry"],
+    ["", "codex-cli/1", "/mcp login context7", "retry"],
+    ["gemini-cli-mcp-client-context7", "node/1", "/mcp auth context7", "retry"],
+    ["", "gemini-cli-mcp-client-context7/1", "/mcp auth context7", "retry"],
     ["gemini-cli-mcp-client", "node/1", "/mcp auth context7", "retry"],
     ["gemini-cli", "node/1", "/mcp auth context7", "retry"],
     ["other-editor", "node/1", "https://context7.com/dashboard", "retry"],
@@ -2483,7 +2487,7 @@ describe("hosted monthly quota sign-in", () => {
         },
         body: JSON.stringify({
           jsonrpc: "2.0",
-          id: 1,
+          id: ua,
           method: "tools/call",
           params: {
             name: QUERY_DOCS_TOOL,
@@ -2500,6 +2504,7 @@ describe("hosted monthly quota sign-in", () => {
     ]);
     expect(claude.status).toBe(401);
     expect(vscode.status).toBe(401);
+    expect(await vscode.json()).toMatchObject({ id: "visual-studio-code-insiders/1" });
     expect(codex.status).toBe(200);
     expect(await codex.text()).toContain("/mcp login context7");
     expect(ordinary.status).toBe(200);

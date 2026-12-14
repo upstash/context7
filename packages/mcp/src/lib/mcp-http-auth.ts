@@ -247,10 +247,12 @@ function quotaSignIn(meta: unknown, ctx: ClientContext) {
     case "claudecode":
     case "claude-code":
       return { steps: "Type `/mcp`, select context7, then choose Authenticate." };
+    case "codex-cli":
     case "codex":
     case "codex-mcp-client":
       return { steps: "Type `/mcp login context7` in this Codex chat." };
     case "gemini-cli-mcp-client":
+    case "gemini-cli-mcp-client-context7":
     case "gemini-cli":
       return { steps: "Type `/mcp auth context7` in Gemini CLI." };
     case "opencode":
@@ -311,7 +313,11 @@ export function withQuotaChallenge(
       ctx.apiKey ||
       ctx.mcpAuthMode !== "observe" ||
       request.method !== "POST" ||
-      Array.isArray(body)
+      Array.isArray(body) ||
+      !body ||
+      typeof body !== "object" ||
+      !("id" in body) ||
+      (typeof body.id !== "string" && typeof body.id !== "number")
     ) {
       return fetch(request, options);
     }
@@ -342,7 +348,7 @@ export function withQuotaChallenge(
     return Response.json(
       {
         jsonrpc: "2.0",
-        id: null,
+        id: body.id,
         error: {
           code: -32001,
           message: fallback,
