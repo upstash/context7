@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { indexingAnswer, isEmptyCodeResult, retryMinutes } from "../src/lib/api.js";
-import { grepRequest, repoTarget, rewriteCodeHints } from "../src/lib/code-tools.js";
+import { diffRequest, grepRequest, repoTarget, rewriteCodeHints } from "../src/lib/code-tools.js";
 
 const HEADER =
   "Library: /colinhacks/zod at v3.24.2 (commit 0123456789ab, the commit the docs were built from) | License: MIT";
@@ -107,6 +107,19 @@ describe("rewriteCodeHints", () => {
     );
   });
 
+  test("turns the diff API's hints into code tool calls", () => {
+    expect(
+      rewriteCodeHints(
+        'One hunk of src/a.ts is larger than max_patch_bytes and was cut. Read the rest with query-code operation "read" and path "src/a.ts#L10-L400".'
+      )
+    ).toBe(
+      'One hunk of src/a.ts is larger than max_patch_bytes and was cut. Read the rest with read-code with file_path "src/a.ts", offset 10, limit 391.'
+    );
+    expect(rewriteCodeHints("Source code diff failed. Use query-code for now.")).toBe(
+      "Source code diff failed. Use grep-code or read-code for now."
+    );
+  });
+
   test("names the tool for each operation and the tool's own flags", () => {
     expect(
       rewriteCodeHints(
@@ -184,5 +197,16 @@ describe("grepRequest", () => {
   test("sends a repository URL to the API as its library ID", () => {
     const request = grepRequest({ ...base, repo: "https://github.com/pydantic/pydantic-core" });
     expect(typeof request === "object" && request.libraryId).toBe("/pydantic/pydantic-core");
+  });
+});
+
+describe("diffRequest", () => {
+  test("reads the repository and a tree URL's ref like the other code tools", () => {
+    expect(
+      diffRequest({ repo: "https://github.com/honojs/hono/tree/v4.0.0", base: "v3.12.0" })
+    ).toMatchObject({ libraryId: "/honojs/hono", base: "v3.12.0", version: "v4.0.0" });
+    expect(diffRequest({ repo: "expressjs/express", base: "4.18.2", version: "5.0.0" })).toEqual(
+      expect.objectContaining({ libraryId: "/expressjs/express", base: "4.18.2", version: "5.0.0" })
+    );
   });
 });

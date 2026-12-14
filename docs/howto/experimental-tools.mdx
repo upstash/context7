@@ -1,11 +1,11 @@
 ---
 title: Experimental Tools
-description: Turn on experimental Context7 MCP tools, such as documentation feedback, upgrade guides and source code search
+description: Turn on experimental Context7 MCP tools, such as documentation feedback, upgrade guides, source code search and source code diff
 ---
 
 Experimental tools are Context7 MCP tools that are still in development. They are off by default. They can change or be removed without notice.
 
-Anyone with a Context7 account can turn them on from the **Tools** tab of the dashboard: [documentation feedback](#documentation-feedback), [upgrade guides](#upgrade-guides) and [source code search](#source-code-search).
+Anyone with a Context7 account can turn them on from the **Tools** tab of the dashboard: [documentation feedback](#documentation-feedback), [upgrade guides](#upgrade-guides) and [source code search](#source-code-search). [Source code diff](#source-code-diff) comes with **All experimental tools** or a [flag](#for-every-tool-at-once).
 
 ## Turn them on
 
@@ -169,3 +169,26 @@ A qualified symbol such as `QueuePool.__init__` is answered from the owner's own
 These tools need `@upstash/context7-mcp` 4.7.3 or later. Earlier versions, from 4.6.0, list one `query-code` tool with an `operation` field instead.
 
 Without the MCP server, the `ctx7 code` command gives the same search in a terminal, for example `npx ctx7@latest code /colinhacks/zod "safeExtend" --op definition`.
+
+## Source code diff
+
+With source code diff on, the server lists a `diff-code` tool, and also the [source code search](#source-code-search) tools, because its results point to `read-code`. The agent calls it for the exact changes in a library's source between two versions, such as whether a function, type or option was renamed, removed or changed its signature, or what changed in one file. For the migration steps of an upgrade, it uses [`get-upgrade-guide`](#upgrade-guides) when that tool is on. It compares the library's source between two git tags, like `git diff` on two checkouts. By default it lists the exported functions, classes and types that were added, removed or changed, with the possibly breaking ones first.
+
+| Field | Description |
+| --- | --- |
+| `repo` | The repository, as for the [source code search](#source-code-search) tools |
+| `base` | The older version: a git tag, such as `v3.22.0`. A tag is indexed on first use |
+| `version` | The newer version: a git tag, such as `v3.23.0`, optional. Without it, the version the latest docs describe |
+| `view` | `api` lists the changed symbols (default). `name-status` and `stat` list the changed files, like `git diff --name-status` and `--stat`. `patch` shows the unified diff |
+| `only_breaking` | With `api`, only the possibly breaking changes. "Possibly breaking" comes from signatures only, so it does not prove compatibility |
+| `symbol` | Only this symbol and its members, such as `ZodString.email`, with `api` or `patch` |
+| `grep` | A regex that keeps only changes whose added or removed lines match, such as `@deprecated` |
+| `path`, `glob` | Only a folder or file, or files that match a glob |
+| `scope` | `package` (default): the library's package folder, without tests, examples and docs. `repo`: the whole repository |
+| `head_limit`, `offset` | Page through the results: at most 500 symbols, files or hunks per page, 50 by default |
+
+A result that is not complete says so, with a `Next:` line for the next page or a narrower call. When either version is not indexed yet, the tool waits up to about 20 seconds for the index. If the index is not done by then, the tool tells the agent to answer from `query-docs` now. Only if it still needs the diff, it calls again after the wait the server names, for as long as the server says. A tag that does not exist gives an error that lists the docs versions.
+
+The tool needs `@upstash/context7-mcp` 4.9.10 or later.
+
+Without the MCP server, the experimental `ctx7 diff` command, which `ctx7 --help` does not list, gives the same diff in a terminal, for example `npx ctx7@latest diff /colinhacks/zod v3.22.0 v3.23.0 --only-breaking`.

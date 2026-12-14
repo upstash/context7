@@ -81,6 +81,27 @@ export type CodeRequest = {
   offset?: number;
 };
 
+export const DIFF_VIEWS = ["api", "name-status", "stat", "patch"] as const;
+export const DIFF_SCOPES = ["package", "repo"] as const;
+
+/** A GET /v2/code/diff request, as diff-code (code-tools.ts) sends it. */
+export type DiffRequest = {
+  libraryId: string;
+  /** The older version: a git tag, or a commit from a result header. */
+  base: string;
+  /** The newer version. Default: the version the latest docs describe. */
+  version?: string;
+  view?: (typeof DIFF_VIEWS)[number];
+  symbol?: string;
+  grep?: string;
+  path?: string;
+  glob?: string;
+  scope?: (typeof DIFF_SCOPES)[number];
+  only_breaking?: boolean;
+  head_limit?: number;
+  offset?: number;
+};
+
 /** Arms of the server instructions A/B test. */
 export type InstructionsVariant = "control" | "treatment";
 
