@@ -578,8 +578,9 @@ export function registerDocsCommands(program: Command): void {
       await codeCommand(libraryId, pattern, options);
     });
 
+  // Experimental, like the MCP diff-code tool: hidden from --help until it leaves the experiment.
   program
-    .command("diff")
+    .command("diff", { hidden: true })
     .argument(
       "<libraryId>",
       "Context7 library ID of a Git repository (e.g., /colinhacks/zod or /expressjs/express)"
