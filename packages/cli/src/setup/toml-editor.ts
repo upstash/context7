@@ -115,26 +115,54 @@ function parseTomlStringArray(
   throw new Error("Unterminated TOML array in MCP args");
 }
 
+export interface TomlTable {
+  /** Start of the header line, after any BOM. */
+  headerStart: number;
+  /** Start of the line after the header. */
+  bodyStart: number;
+  /** Start of the next table header of any kind, or the end of the file. */
+  bodyEnd: number;
+  /** Like bodyEnd, but steps over `[mcp_servers.<name>.*]` sub-tables. */
+  blockEnd: number;
+}
+
+/** Finds the `[mcp_servers.<name>]` header on a real header line (not a comment). */
+export function findTomlTable(raw: string, serverName: string): TomlTable | null {
+  const escapedName = serverName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const prefix = `\\[[\\t ]*(?:mcp_servers|"mcp_servers"|'mcp_servers')[\\t ]*\\.[\\t ]*(?:${escapedName}|"${escapedName}"|'${escapedName}')[\\t ]*`;
+  const headerRe = new RegExp(`^(\\uFEFF?)[\\t ]*${prefix}\\][\\t ]*(?:#.*)?\\r?$`, "m");
+  const subTableRe = new RegExp(`^[\\uFEFF\\t ]*${prefix}\\.`);
+  const header = headerRe.exec(raw);
+  if (!header) return null;
+
+  const headerStart = header.index + header[1].length;
+  const newline = raw.indexOf("\n", header.index + header[0].length);
+  const bodyStart = newline === -1 ? raw.length : newline + 1;
+
+  const nextHeaderRe = /^[\t ]*\[[^\r\n]+\][\t ]*(?:#.*)?\r?$/gm;
+  nextHeaderRe.lastIndex = bodyStart;
+  let bodyEnd = -1;
+  let next: RegExpExecArray | null;
+  while ((next = nextHeaderRe.exec(raw)) !== null) {
+    if (bodyEnd === -1) bodyEnd = next.index;
+    if (!subTableRe.test(next[0])) return { headerStart, bodyStart, bodyEnd, blockEnd: next.index };
+  }
+  return {
+    headerStart,
+    bodyStart,
+    bodyEnd: bodyEnd === -1 ? raw.length : bodyEnd,
+    blockEnd: raw.length,
+  };
+}
+
 function findTomlServerArgs(
   raw: string,
   serverName: string
 ): { start: number; end: number; tokens: TomlStringToken[] } | null {
-  const escapedName = serverName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const tableKey = `(?:mcp_servers|"mcp_servers"|'mcp_servers')`;
-  const serverKey = `(?:${escapedName}|"${escapedName}"|'${escapedName}')`;
-  const headerRe = new RegExp(
-    `^[\\uFEFF\\t ]*\\[[\\t ]*${tableKey}[\\t ]*\\.[\\t ]*${serverKey}[\\t ]*\\][\\t ]*(?:#.*)?\\r?$`,
-    "m"
-  );
-  const header = headerRe.exec(raw);
-  if (!header) return null;
-
-  const bodyStart = raw.indexOf("\n", header.index + header[0].length) + 1;
-  const effectiveBodyStart = bodyStart === 0 ? raw.length : bodyStart;
-  const nextHeaderRe = /^[\t ]*\[[^\r\n]+\][\t ]*(?:#.*)?\r?$/gm;
-  nextHeaderRe.lastIndex = effectiveBodyStart;
-  const nextHeader = nextHeaderRe.exec(raw);
-  const bodyEnd = nextHeader?.index ?? raw.length;
+  const table = findTomlTable(raw, serverName);
+  if (!table) return null;
+  const effectiveBodyStart = table.bodyStart;
+  const bodyEnd = table.bodyEnd;
 
   const body = raw.slice(effectiveBodyStart, bodyEnd);
   const argsRe = /^[\t ]*(?:args|"args"|'args')[\t ]*=[\t ]*/gm;

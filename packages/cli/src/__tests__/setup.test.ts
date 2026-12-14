@@ -464,7 +464,7 @@ describe("TOML config", () => {
     expect(await readTomlServerExists(path, "context7")).toBe(false);
 
     await writeFile(path, commented + live);
-    await appendTomlServer(path, "context7", { url: "https://new.com" });
+    await appendTomlServer(writable(path), "context7", { url: "https://new.com" });
     let content = await readFile(path, "utf-8");
     expect(content.match(/^\[mcp_servers\.context7\]/gm)?.length).toBe(1);
     expect(content).toContain('url = "https://new.com"');
@@ -472,10 +472,64 @@ describe("TOML config", () => {
     expect(content).toContain(commented);
 
     await writeFile(path, commented + live);
-    expect(await removeTomlServer(path, "context7")).toEqual({ removed: true });
+    expect(await removeTomlServer(writable(path), "context7")).toEqual({ removed: true });
     content = await readFile(path, "utf-8");
     expect(content).not.toMatch(/^\[mcp_servers\.context7\]/m);
     expect(content).toContain('# url = "https://old.com"');
+  });
+
+  test("TOML helpers handle a BOM-prefixed file", async () => {
+    const path = join(tempDir, "config.toml");
+    const raw = '\uFEFF[mcp_servers.context7]\nurl = "https://old.com"\n';
+
+    await writeFile(path, raw);
+    expect(await readTomlServerExists(path, "context7")).toBe(true);
+
+    await appendTomlServer(writable(path), "context7", { url: "https://new.com" });
+    const content = await readFile(path, "utf-8");
+    expect(content.match(/\[mcp_servers\.context7\]/g)?.length).toBe(1);
+    expect(content).toContain('url = "https://new.com"');
+
+    await writeFile(path, raw);
+    expect(await removeTomlServer(writable(path), "context7")).toEqual({ removed: true });
+    expect(await readFile(path, "utf-8")).not.toContain("context7");
+  });
+
+  test("TOML helpers handle a quoted header with spaces inside the brackets", async () => {
+    const path = join(tempDir, "config.toml");
+    const raw = '[ mcp_servers."context7" ]\nurl = "https://old.com"\n';
+
+    await writeFile(path, raw);
+    expect(await readTomlServerExists(path, "context7")).toBe(true);
+
+    await appendTomlServer(writable(path), "context7", { url: "https://new.com" });
+    const content = await readFile(path, "utf-8");
+    expect(content).not.toContain('"context7"');
+    expect(content.match(/\[mcp_servers\.context7\]/g)?.length).toBe(1);
+    expect(content).not.toContain("https://old.com");
+
+    await writeFile(path, raw);
+    expect(await removeTomlServer(writable(path), "context7")).toEqual({ removed: true });
+  });
+
+  test("TOML helpers stop at an indented following table", async () => {
+    const path = join(tempDir, "config.toml");
+    const raw =
+      '[mcp_servers.context7]\nurl = "https://old.com"\n\n  [mcp_servers.other]\n  url = "https://other.com"\n';
+
+    await writeFile(path, raw);
+    await appendTomlServer(writable(path), "context7", { url: "https://new.com" });
+    const content = await readFile(path, "utf-8");
+    expect(content).toContain('url = "https://new.com"');
+    expect(content).toContain("[mcp_servers.other]");
+    expect(content).toContain('url = "https://other.com"');
+
+    await writeFile(path, raw);
+    expect(await removeTomlServer(writable(path), "context7")).toEqual({ removed: true });
+    const after = await readFile(path, "utf-8");
+    expect(after).not.toContain("context7");
+    expect(after).toContain("[mcp_servers.other]");
+    expect(after).toContain('url = "https://other.com"');
   });
 
   test("appendTomlServer does not accumulate blank lines on repeated overwrites", async () => {
