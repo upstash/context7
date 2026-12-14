@@ -2942,20 +2942,22 @@ describe("local monthly quota sign-in", () => {
     dir: string,
     name: string,
     env: Record<string, string> = {},
-    legacy = false
+    legacy = false,
+    elicit = true
   ) {
     const client = new Client(
       { name, version: "1.0" },
       {
         versionNegotiation: { mode: legacy ? "legacy" : { pin: "2026-07-28" } },
-        capabilities: { elicitation: { url: {}, form: {} } },
+        capabilities: elicit ? { elicitation: { url: {}, form: {} } } : {},
       }
     );
     const prompts: unknown[] = [];
-    client.setRequestHandler("elicitation/create", async ({ params }) => {
-      prompts.push(params);
-      return params.mode === "url" ? { action: "accept" } : { action: "decline" };
-    });
+    if (elicit)
+      client.setRequestHandler("elicitation/create", async ({ params }) => {
+        prompts.push(params);
+        return params.mode === "url" ? { action: "accept" } : { action: "decline" };
+      });
     const fixture = path.join(PKG_ROOT, "test/fixtures/device-api.mjs");
     await client.connect(
       new StdioClientTransport({
@@ -2966,6 +2968,26 @@ describe("local monthly quota sign-in", () => {
     );
     return { client, prompts };
   }
+
+  test.for(["zed", "claude-desktop", "opencode"])(
+    "%s without prompts has a usable fallback",
+    async (name, { onTestFinished }) => {
+      const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+      onTestFinished(() => rm(dir, { recursive: true, force: true }));
+      const { client } = await connectLocal(dir, name, {}, false, false);
+      onTestFinished(() => client.close());
+      expect(await client.callTool(lookup)).toMatchObject({
+        isError: true,
+        content: [
+          {
+            text: expect.stringContaining(
+              name === "opencode" ? "opencode mcp auth context7" : "https://context7.com/dashboard"
+            ),
+          },
+        ],
+      });
+    }
+  );
 
   test.for([true, false])(
     "a failed prompt offers manual setup (legacy: %s)",
@@ -2980,7 +3002,16 @@ describe("local monthly quota sign-in", () => {
         throw new Error("Prompt unavailable");
       });
       // Clients surface the failed prompt either as a tool error or a rejection.
-      await client.callTool(lookup).catch(() => undefined);
+      const first = await client.callTool(lookup).catch((err) => ({ thrown: err.message }));
+      if (legacy) {
+        expect(first).toMatchObject({
+          isError: true,
+          content: [{ text: expect.stringContaining("https://context7.com/dashboard") }],
+        });
+      } else {
+        // The modern client fails locally before it can return an input response.
+        expect(first).toEqual({ thrown: "Prompt unavailable" });
+      }
       expect(attempted).toBe(true);
       expect(await client.callTool(search)).toMatchObject({
         isError: true,

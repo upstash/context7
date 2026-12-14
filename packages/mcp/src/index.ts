@@ -243,9 +243,10 @@ async function runLookup<T>(
   }
   if (deviceLogin && ctx.quota?.anonymousBlocked) {
     recordToolCallTelemetry(ctx, "error");
-    return {
-      reply: await deviceLogin.prompt(ctx, toolCtx.mcpReq, server.server.getClientCapabilities()),
-    };
+    const reply = await deviceLogin.prompt(ctx, toolCtx.mcpReq, server.server);
+    if (reply) return { reply };
+    ctx = getClientContext(toolCtx);
+    value = await lookup(ctx);
   }
   return { ctx, value };
 }

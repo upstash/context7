@@ -3,6 +3,7 @@ import {
   inputRequired,
   inputResponse,
   type ClientCapabilities,
+  type McpServer,
   type ServerContext,
 } from "@modelcontextprotocol/server";
 import { randomUUID } from "node:crypto";
@@ -29,7 +30,7 @@ const token = z.object({
 const APPROVE = "Approve";
 const LIMIT =
   "You've reached Context7's anonymous monthly limit. Sign in for free to get 1,000 API calls per month. No paid subscription required.";
-const FALLBACK = `${LIMIT} Run \`npx ctx7@latest setup --mcp --oauth\`, then sign in through your MCP client.`;
+const FALLBACK = `${LIMIT} Run \`npx ctx7@latest setup --mcp --oauth\`, then sign in through your MCP client. If your client is not listed, configure a free API key from https://context7.com/dashboard.`;
 
 function configDir() {
   const xdg = process.env.XDG_CONFIG_HOME;
@@ -96,7 +97,7 @@ export class DeviceLogin {
     this.key = saved === rejected ? undefined : saved;
   }
 
-  async prompt(ctx: ClientContext, req: LoginRequest, initialized?: ClientCapabilities) {
+  async prompt(ctx: ClientContext, req: LoginRequest, legacy?: McpServer["server"]) {
     // agy 1.5.30 advertises both prompt modes but waits indefinitely on either.
     if (ctx.clientInfo?.ide?.toLowerCase() === "antigravity-client") return failure();
     const attempt = this.attempt;
@@ -111,11 +112,12 @@ export class DeviceLogin {
         `${LIMIT} If you see a Context7 sign-in prompt, finish it and retry the lookup. If no prompt appeared, configure a free API key from https://context7.com/dashboard in your MCP client.`
       );
     }
-    // Legacy clients advertise capabilities at initialize. The SDK translates
-    // inputRequired into a prompt and resumes the handler on their behalf.
+    // Legacy clients advertise capabilities at initialize.
     const envelope = req.envelope as Record<string, ClientCapabilities> | undefined;
-    const caps = (envelope ? envelope[CLIENT_CAPABILITIES_META_KEY] : initialized)?.elicitation;
-    if (ctx.clientInfo?.ide?.toLowerCase() === "opencode" && !req.envelope && !caps) {
+    const caps = (
+      envelope ? envelope[CLIENT_CAPABILITIES_META_KEY] : legacy?.getClientCapabilities()
+    )?.elicitation;
+    if (ctx.clientInfo?.ide?.toLowerCase() === "opencode" && !caps) {
       return failure(
         `${LIMIT} To switch to hosted Context7, run \`npx ctx7@latest setup --mcp --oauth --opencode\` (add \`--project\` for project settings), then \`opencode mcp auth context7\` and finish in the browser.`
       );
@@ -161,6 +163,22 @@ export class DeviceLogin {
               required: ["choice"],
             },
           });
+      // Send legacy prompts directly so we can recover when a client rejects
+      // elicitation. Modern clients fulfill input requests on their own.
+      // Bare elicitation: {} only works through the SDK compatibility path.
+      if (
+        !req.envelope &&
+        legacy &&
+        (urlMode || caps?.form) &&
+        signin.method === "elicitation/create"
+      ) {
+        const params =
+          signin.params.mode === "url"
+            ? { ...signin.params, elicitationId: randomUUID() }
+            : signin.params;
+        const answer = await legacy.elicitInput(params);
+        return await this.resume({ inputResponses: { signin: answer } });
+      }
       return inputRequired({ inputRequests: { signin } });
     } catch {
       this.attempt = "finished";
