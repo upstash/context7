@@ -156,7 +156,8 @@ export async function readTomlServerExists(filePath: string, serverName: string)
 export function isStdioContext7Entry(entry: unknown): entry is Record<string, unknown> {
   if (!entry || typeof entry !== "object") return false;
   const e = entry as Record<string, unknown>;
-  const refs = (s: unknown) => typeof s === "string" && s.includes(STDIO_PACKAGE);
+  const refs = (s: unknown) =>
+    typeof s === "string" && (s === STDIO_PACKAGE || s.startsWith(`${STDIO_PACKAGE}@`));
 
   if (Array.isArray(e.command)) {
     return (e.command as unknown[]).some(refs);
