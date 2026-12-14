@@ -2929,7 +2929,7 @@ describe("code tools", () => {
       });
       expect(indexing.isError).toBeFalsy();
       expect((indexing.content as { text: string }[])[0].text).toMatch(
-        /being indexed\..*do not wait: answer from query-docs now.*call grep-code once more/s
+        /being indexed\..*do not wait: answer from query-docs now.*call grep-code again/s
       );
 
       const noSource = await client.callTool({
@@ -3072,7 +3072,7 @@ describe("diff-code", () => {
       const indexing = await diff(client, { repo: "colinhacks/zod", base: "v-indexing" });
       expect(indexing.result.isError).toBeFalsy();
       expect(indexing.text).toMatch(
-        /being indexed\..*answer from query-docs now.*call diff-code once more/s
+        /being indexed\..*answer from query-docs now.*call diff-code again after about 30 seconds/s
       );
       expect(indexing.text).not.toMatch(/keep calling/i);
 
