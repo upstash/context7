@@ -237,6 +237,10 @@ export const hostedToolAuth = {
 const limit = "Context7's monthly anonymous limit is reached.";
 const fallback = `${limit} Sign in for free through your MCP client or configure an API key from https://context7.com/dashboard, then retry.`;
 
+function defaultServerSteps(command: string) {
+  return { steps: `${command} Use your configured server name if it differs from context7.` };
+}
+
 // A client name is only a presentation hint, never a reason to grant access.
 // Modern clients identify themselves per call. Older, stateless HTTP calls
 // only have the User-Agent and sometimes client-specific session metadata.
@@ -253,16 +257,16 @@ function quotaSignIn(meta: unknown, ctx: ClientContext, userAgent: string | null
   switch (client?.toLowerCase().replace(/[\s-]+/g, "-")) {
     case "claudecode":
     case "claude-code":
-      return { steps: "Type `/mcp`, select context7, then choose Authenticate." };
+      return defaultServerSteps("Type `/mcp`, select context7, then choose Authenticate.");
     case "codex-cli":
     case "codex":
     case "codex-mcp-client":
-      return { steps: "Type `/mcp login context7` in this Codex chat." };
+      return defaultServerSteps("Type `/mcp login context7` in this Codex chat.");
     case "gemini-cli-mcp-client":
     case "gemini-cli":
-      return { steps: "Type `/mcp auth context7` in Gemini CLI." };
+      return defaultServerSteps("Type `/mcp auth context7` in Gemini CLI.");
     case "opencode":
-      return { steps: "Run `opencode mcp auth context7` in your terminal." };
+      return defaultServerSteps("Run `opencode mcp auth context7` in your terminal.");
     case "claude":
     case "claude-ai":
     case "claude.ai":

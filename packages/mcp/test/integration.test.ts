@@ -2417,6 +2417,18 @@ describe("hosted monthly quota sign-in", () => {
             content: [{ text: expect.stringContaining(command) }],
           });
           expect(result.content).toMatchObject([{ text: expect.stringContaining(action) }]);
+          const aliasHint = "Use your configured server name";
+          if (
+            command === "/mcp" ||
+            command === "/mcp login context7" ||
+            command.startsWith("opencode")
+          ) {
+            expect(result.content).toMatchObject([{ text: expect.stringContaining(aliasHint) }]);
+          } else if (command === "/mcp auth docs") {
+            expect(result.content).toMatchObject([
+              { text: expect.not.stringContaining(aliasHint) },
+            ]);
+          }
         }
         expect(
           await client.callTool({
