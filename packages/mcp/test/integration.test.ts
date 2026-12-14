@@ -2498,13 +2498,13 @@ describe("hosted monthly quota sign-in", () => {
       });
     const [claude, vscode, codex, ordinary] = await Promise.all([
       lookup("node/1", "monthly-block", { "com.anthropic/session": "example" }),
-      lookup("visual-studio-code-insiders/1", "monthly-block"),
+      lookup("Visual Studio Code - Insiders/1.150.0", "monthly-block"),
       lookup("codex-mcp-client/1", "monthly-block"),
       lookup("VSCode/1", "ordinary"),
     ]);
     expect(claude.status).toBe(401);
     expect(vscode.status).toBe(401);
-    expect(await vscode.json()).toMatchObject({ id: "visual-studio-code-insiders/1" });
+    expect(await vscode.json()).toMatchObject({ id: "Visual Studio Code - Insiders/1.150.0" });
     expect(codex.status).toBe(200);
     expect(await codex.text()).toContain("/mcp login context7");
     expect(ordinary.status).toBe(200);
@@ -2546,7 +2546,9 @@ describe("hosted monthly quota sign-in", () => {
       await client.connect(
         new StreamableHTTPClientTransport(new URL(server.url), {
           requestInit: {
-            headers: { "user-agent": era === "legacy" ? "VSCode/1.0" : "codex-mcp-client/1" },
+            headers: {
+              "user-agent": era === "legacy" ? "Visual Studio Code/1.150.0" : "codex-mcp-client/1",
+            },
           },
           authProvider: {
             token: async () => token,
