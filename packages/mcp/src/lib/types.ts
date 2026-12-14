@@ -82,6 +82,7 @@ export type CodeRequest = {
 };
 
 export const DIFF_VIEWS = ["api", "name-status", "stat", "patch"] as const;
+export const DIFF_SCOPES = ["package", "repo"] as const;
 
 /** A GET /v2/code/diff request, as diff-code (code-tools.ts) sends it. */
 export type DiffRequest = {
@@ -95,7 +96,7 @@ export type DiffRequest = {
   grep?: string;
   path?: string;
   glob?: string;
-  scope?: "package" | "repo";
+  scope?: (typeof DIFF_SCOPES)[number];
   only_breaking?: boolean;
   head_limit?: number;
   offset?: number;

@@ -16,6 +16,7 @@ import {
 } from "./tool-names.js";
 import {
   CODE_OUTPUT_MODES,
+  DIFF_SCOPES,
   DIFF_VIEWS,
   type ClientContext,
   type CodeRequest,
@@ -355,6 +356,9 @@ const symbolSchema = z.object({
   offset: bounded(0, 10_000).describe("Skip the first N results, for the next page."),
 });
 
+/** diff-code's number ranges, as the diff API takes them. */
+const DIFF_LIMITS = { head_limit: [1, 500], offset: [0, 100_000] } as const;
+
 const diffSchema = z.object({
   repo: libraryFields.repo,
   base: z
@@ -403,7 +407,7 @@ const diffSchema = z.object({
     .optional()
     .describe('Glob to filter files (e.g. "*.d.ts", "!**/test/**")'),
   scope: z
-    .enum(["package", "repo"])
+    .enum(DIFF_SCOPES)
     .optional()
     .describe(
       '"package" (default): only the library\'s package folder, without tests, examples and docs. "repo": the whole repository.'
@@ -412,10 +416,10 @@ const diffSchema = z.object({
     .boolean()
     .optional()
     .describe('With view "api": only the possibly breaking changes.'),
-  head_limit: bounded(1, 500).describe(
+  head_limit: bounded(...DIFF_LIMITS.head_limit).describe(
     "Return only the first N symbols, files or hunks. Default: 50."
   ),
-  offset: bounded(0, 100_000).describe("Skip the first N results, for the next page."),
+  offset: bounded(...DIFF_LIMITS.offset).describe("Skip the first N results, for the next page."),
 });
 
 /** Maps diff-code's arguments to a /v2/code/diff request. */
@@ -512,6 +516,18 @@ export function codeToolResult(response: ContextResponse): CallToolResult {
   };
 }
 
+/** Waits for a code tool's API answer, then prompts for sign-in and records the call. */
+async function recordedAnswer(
+  server: McpServer,
+  ctx: ClientContext,
+  answer: Promise<ContextResponse>
+): Promise<ContextResponse> {
+  const response = await answer;
+  maybeElicitAuthSignIn(server, ctx);
+  recordToolCallTelemetry(ctx, response.outcome);
+  return response;
+}
+
 /**
  * Registers grep-code, glob-code, read-code and find-symbol. Experimental: called from
  * registerExperimentalTools when the code tools are on.
@@ -530,9 +546,11 @@ export function registerCodeTools(
     // the real result: the API then names a task in its 202. Any other client gets the
     // "still indexing" text.
     const tasks = clientDeclaresTasks(toolCtx.mcpReq.envelope);
-    const response = await fetchLibraryCode(request, ctx, tool, { task: tasks });
-    maybeElicitAuthSignIn(server, ctx);
-    recordToolCallTelemetry(ctx, response.outcome);
+    const response = await recordedAnswer(
+      server,
+      ctx,
+      fetchLibraryCode(request, ctx, tool, { task: tasks })
+    );
     if (tasks && response.indexing) {
       const task = createCodeTask(tool, response.indexing);
       // The SDK sends a tools/call result with a `resultType` as it is; its types do not model one.
@@ -656,8 +674,9 @@ ${THIRD_PARTY}`,
 }
 
 /**
- * Registers diff-code. Experimental: called from registerExperimentalTools when it is on. The diff
- * endpoint makes no tasks, so a version being indexed gets the text answer in every client.
+ * Registers diff-code. Experimental: called from registerExperimentalTools when it is on, always
+ * with the code tools (see experimentalToolsFrom). The diff endpoint makes no tasks, so a version
+ * being indexed gets the text answer in every client.
  */
 export function registerDiffCodeTool(
   server: McpServer,
@@ -676,7 +695,7 @@ export function registerDiffCodeTool(
 - ${THIRD_PARTY}`,
       inputSchema: z.preprocess(
         (args) =>
-          clampNumbers({ head_limit: [1, 500], offset: [0, 100_000] })(
+          clampNumbers(DIFF_LIMITS)(
             aliasArgs({
               ...LIBRARY_ALIASES,
               base: ["from", "fromVersion", "baseVersion", "oldVersion"],
@@ -691,10 +710,9 @@ export function registerDiffCodeTool(
     },
     async (input: z.infer<typeof diffSchema>, toolCtx) => {
       const ctx = getClientContext(toolCtx);
-      const response = await fetchLibraryDiff(diffRequest(input), ctx);
-      maybeElicitAuthSignIn(server, ctx);
-      recordToolCallTelemetry(ctx, response.outcome);
-      return codeToolResult(response);
+      return codeToolResult(
+        await recordedAnswer(server, ctx, fetchLibraryDiff(diffRequest(input), ctx))
+      );
     }
   );
 }

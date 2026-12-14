@@ -321,6 +321,13 @@ export async function getLibraryCode(
 
 export const DIFF_VIEWS = ["api", "name-status", "stat", "patch"] as const;
 export type DiffView = (typeof DIFF_VIEWS)[number];
+export const DIFF_SCOPES = ["package", "repo"] as const;
+export type DiffScope = (typeof DIFF_SCOPES)[number];
+/** The ranges /api/v2/code/diff accepts. */
+export const DIFF_LIMITS = {
+  headLimit: { min: 1, max: 500 },
+  offset: { min: 0, max: 100_000 },
+} as const;
 
 /** Options of `ctx7 diff`, as sent to /api/v2/code/diff. */
 export interface DiffOptions {
@@ -332,7 +339,7 @@ export interface DiffOptions {
   path?: string;
   glob?: string[];
   /** "package" (the default): the library's package folder; "repo": the whole repository. */
-  scope?: "package" | "repo";
+  scope?: DiffScope;
   onlyBreaking?: boolean;
   headLimit?: number;
   offset?: number;

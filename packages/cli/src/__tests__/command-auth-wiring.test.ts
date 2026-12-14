@@ -20,6 +20,8 @@ vi.mock("../utils/api.js", async () => {
   return {
     CODE_OPERATIONS: actual.CODE_OPERATIONS,
     CODE_LIMITS: actual.CODE_LIMITS,
+    DIFF_LIMITS: actual.DIFF_LIMITS,
+    DIFF_SCOPES: actual.DIFF_SCOPES,
     DIFF_VIEWS: actual.DIFF_VIEWS,
     hasSourceCode: actual.hasSourceCode,
     resolveLibrary: (...args: unknown[]) => mockResolveLibrary(...args),

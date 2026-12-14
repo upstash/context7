@@ -3,6 +3,7 @@ import type { McpHttpRoute } from "./mcp-route.js";
 export type UpstreamOperation =
   | "auth_check"
   | "fetch_code"
+  | "fetch_code_diff"
   | "fetch_context"
   | "fetch_experimental_tools"
   | "fetch_upgrade_guide"

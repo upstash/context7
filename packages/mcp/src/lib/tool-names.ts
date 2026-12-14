@@ -38,11 +38,18 @@ export const EXPERIMENTAL_TOOL_NAMES = [
 
 export type ExperimentalTool = (typeof EXPERIMENTAL_TOOL_NAMES)[number];
 
-/** Known experimental tool names in catalog order, without duplicates. */
+/**
+ * Known experimental tool names in catalog order, without duplicates. diff-code turns on the code
+ * tools too: its results point to read-code, and resolve-library-id marks the libraries it can
+ * compare with "Source code" only with the code tools on.
+ */
 export function experimentalToolsFrom(values: unknown): ExperimentalTool[] {
   if (!Array.isArray(values)) return [];
   return EXPERIMENTAL_TOOL_NAMES.filter(
-    (name) => values.includes(name) || (name === CODE_TOOLS && values.includes(LEGACY_CODE_TOOLS))
+    (name) =>
+      values.includes(name) ||
+      (name === CODE_TOOLS &&
+        (values.includes(LEGACY_CODE_TOOLS) || values.includes(DIFF_CODE_TOOL)))
   );
 }
 

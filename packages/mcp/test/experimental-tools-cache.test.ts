@@ -111,6 +111,11 @@ describe("experimentalToolsFromChoice", () => {
     expect(experimentalToolsFromChoice({ all: false, tools: ["code-tools"] })).toEqual([
       "code-tools",
     ]);
+    // diff-code's results point to read-code, so it turns on the code tools too.
+    expect(experimentalToolsFromChoice({ all: false, tools: ["diff-code"] })).toEqual([
+      "code-tools",
+      "diff-code",
+    ]);
     expect(experimentalToolsFromChoice(null)).toEqual([]);
     expect(experimentalToolsFromChoice("all")).toEqual([]);
   });

@@ -11,8 +11,11 @@ import {
   hasSourceCode,
   CODE_LIMITS,
   CODE_OPERATIONS,
+  DIFF_LIMITS,
+  DIFF_SCOPES,
   DIFF_VIEWS,
   type CodeOperation,
+  type DiffScope,
   type DiffView,
   type RetryableResult,
 } from "../utils/api.js";
@@ -435,13 +438,13 @@ async function diffCommand(
     return;
   }
   const scope = options.scope;
-  if (scope && scope !== "package" && scope !== "repo") {
-    log.error(`Invalid --scope "${scope}". Use package or repo.`);
+  if (scope && !DIFF_SCOPES.includes(scope as DiffScope)) {
+    log.error(`Invalid --scope "${scope}". Use one of: ${DIFF_SCOPES.join(", ")}.`);
     process.exitCode = 1;
     return;
   }
-  const headLimit = wholeNumber(options.headLimit, "--head-limit", CODE_LIMITS.headLimit);
-  const offset = wholeNumber(options.offset, "--offset", { min: 0, max: 100_000 });
+  const headLimit = wholeNumber(options.headLimit, "--head-limit", DIFF_LIMITS.headLimit);
+  const offset = wholeNumber(options.offset, "--offset", DIFF_LIMITS.offset);
   if (headLimit === null || offset === null) return;
   const accessToken = await getValidAccessToken();
   await runRetryable(
@@ -457,7 +460,7 @@ async function diffCommand(
           grep: options.grep,
           path: options.path,
           glob: options.glob,
-          scope: scope as "package" | "repo" | undefined,
+          scope: scope as DiffScope | undefined,
           onlyBreaking: options.onlyBreaking,
           headLimit: headLimit || undefined,
           offset: offset || undefined,
