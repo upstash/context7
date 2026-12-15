@@ -9,7 +9,7 @@ import {
 } from "./tool-names.js";
 
 const operations = Object.keys(NAVIGATION_TOOLS) as NavigationOperation[];
-let capabilities: { expires: number; operations: NavigationOperation[] } | undefined;
+let capabilities: { expires: number; operations: NavigationOperation[] | undefined } | undefined;
 let refreshing: Promise<NavigationOperation[]> | undefined;
 
 // Deployment capabilities are common to all callers. Never cache an identity or a choice here.
@@ -35,12 +35,14 @@ async function readCapabilities(): Promise<NavigationOperation[] | undefined> {
 // Only cold starts wait for the probe. A single background refresh serves all HTTP
 // sessions, and the API still enforces its operation switch on every call and poll.
 function availableOperations() {
-  if (capabilities && capabilities.expires > Date.now()) return capabilities.operations;
+  if (capabilities && capabilities.expires > Date.now()) return capabilities.operations ?? [];
   refreshing ??= readCapabilities().then((result) => {
-    const available = result ?? capabilities?.operations ?? [];
-    capabilities = { expires: Date.now() + 30_000, operations: available };
+    const available = result ?? capabilities?.operations;
+    // Retry sooner only when we have never received a valid list, including an empty one.
+    const ttl = available === undefined ? 5_000 : 30_000;
+    capabilities = { expires: Date.now() + ttl, operations: available };
     refreshing = undefined;
-    return available;
+    return available ?? [];
   });
   return capabilities?.operations ?? refreshing;
 }

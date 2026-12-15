@@ -79,3 +79,35 @@ test("keeps navigation during background probe failures and honors an explicit r
   }
   expect(await resolve()).toEqual({ enabled: new Set(), navigation: [] });
 });
+
+test("retries a failed cold probe after five seconds and shares the retry", async () => {
+  vi.useFakeTimers();
+  const { resolveExperimentalTools } = await import("../src/lib/code-navigation.js");
+  const probe = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ operations: ["map"] }));
+  vi.stubGlobal("fetch", probe);
+  const resolve = async () => (await resolveExperimentalTools([CODE_NAVIGATION])).navigation;
+  expect(await resolve()).toEqual([]);
+  vi.advanceTimersByTime(4999);
+  expect(await resolve()).toEqual([]);
+  expect(probe).toHaveBeenCalledTimes(1);
+  vi.advanceTimersByTime(1);
+  expect(await resolve()).toEqual([]);
+  vi.advanceTimersByTime(5000);
+  expect(await Promise.all([resolve(), resolve()])).toEqual([["map"], ["map"]]);
+  expect(probe).toHaveBeenCalledTimes(3);
+});
+
+test("keeps an explicitly empty list for the full cache period", async () => {
+  vi.useFakeTimers();
+  const { resolveExperimentalTools } = await import("../src/lib/code-navigation.js");
+  const probe = vi.fn(async () => Response.json({ operations: [] }));
+  vi.stubGlobal("fetch", probe);
+  await resolveExperimentalTools([CODE_NAVIGATION]);
+  vi.advanceTimersByTime(29999);
+  await resolveExperimentalTools([CODE_NAVIGATION]);
+  expect(probe).toHaveBeenCalledTimes(1);
+});
