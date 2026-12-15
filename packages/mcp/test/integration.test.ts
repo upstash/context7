@@ -2373,12 +2373,12 @@ describe("hosted monthly quota sign-in", () => {
 
   test.each([
     ["claude-code", "codex-mcp-client/1", "/mcp", "Authenticate"],
-    ["codex-mcp-client", "claude-code/1", "/mcp login context7", "retry"],
+    ["codex-mcp-client", "claude-code/1", "codex mcp login context7", "retry"],
     ["opencode", "node/1", "opencode mcp auth context7", "retry"],
     ["Claude Code", "node/1", "/mcp", "Authenticate"],
-    ["codex", "node/1", "/mcp login context7", "retry"],
-    ["codex-cli", "node/1", "/mcp login context7", "retry"],
-    ["", "codex-cli/1", "/mcp login context7", "retry"],
+    ["codex", "node/1", "codex mcp login context7", "retry"],
+    ["codex-cli", "node/1", "codex mcp login context7", "retry"],
+    ["", "codex-cli/1", "codex mcp login context7", "retry"],
     ["Gemini CLI", "node/1", "/mcp auth context7", "retry"],
     ["gemini-cli-mcp-client-docs", "node/1", "/mcp auth docs", "retry"],
     ["", "gemini-cli-mcp-client-Docs-API/1", "/mcp auth Docs-API", "retry"],
@@ -2389,7 +2389,7 @@ describe("hosted monthly quota sign-in", () => {
     ["gemini-cli", "node/1", "/mcp auth context7", "retry"],
     ["other-editor", "node/1", "https://context7.com/dashboard", "retry"],
     ["", "Claude-Code/2.1", "/mcp", "Authenticate"],
-    ["", "codex-mcp-client/1", "/mcp login context7", "retry"],
+    ["", "codex-mcp-client/1", "codex mcp login context7", "retry"],
   ])(
     "%s (%s) receives actionable guidance only on the monthly block",
     async (name, ua, command, action) => {
@@ -2417,26 +2417,27 @@ describe("hosted monthly quota sign-in", () => {
             isError: true,
             content: [{ text: expect.stringContaining(command) }],
           });
-          expect(result.content).toMatchObject([{ text: expect.stringContaining(action) }]);
-          expect(result.content).toMatchObject([
-            {
-              text: expect.stringContaining(
-                command === "/mcp login context7"
-                  ? "Sign in free for 1,000 API calls/month. Choose Reconnect if Codex shows it. Only in Codex CLI, if no prompt appears, use `/mcp login context7`. No paid subscription required."
-                  : "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required."
-              ),
-            },
-          ]);
+          const text = (result.content as { text: string }[])[0].text;
+          expect(text).toContain(action);
+          expect(text).toContain("Sign in free for 1,000 API calls/month.");
+          expect(text).toContain("No paid subscription required.");
           const challenge = result._meta?.["mcp/www_authenticate"];
-          if (command === "/mcp login context7") {
+          if (command === "codex mcp login context7") {
             expect(challenge).toEqual([expect.stringContaining('error="insufficient_scope"')]);
+            expect(text).toContain("Choose Reconnect if shown.");
+            expect(text).toContain(
+              "`codex mcp login context7` in a terminal on the machine running Codex"
+            );
+            expect(text).toContain("`--no-browser`");
+            expect(text).toContain("new thread");
+            expect(text).not.toContain("/mcp");
           } else if (!command.startsWith("https://")) {
             expect(challenge).toBeUndefined();
           }
           const aliasHint = "Use your configured server name";
           if (
             command === "/mcp" ||
-            command === "/mcp login context7" ||
+            command === "codex mcp login context7" ||
             command.startsWith("opencode")
           ) {
             expect(result.content).toMatchObject([{ text: expect.stringContaining(aliasHint) }]);
@@ -2540,7 +2541,7 @@ describe("hosted monthly quota sign-in", () => {
     expect(vscode.status).toBe(401);
     expect(await vscode.json()).toMatchObject({ id: "Visual Studio Code - Insiders/1.150.0" });
     expect(codex.status).toBe(200);
-    expect(await codex.text()).toContain("/mcp login context7");
+    expect(await codex.text()).toContain("codex mcp login context7");
     expect(ordinary.status).toBe(200);
     expect(await ordinary.text()).toContain(STUB_DOCS);
   });
