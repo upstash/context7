@@ -86,5 +86,8 @@ export function mcpServerCard(resourceUrl = RESOURCE_URL) {
   };
 }
 
-// Antigravity can disable eager tools when its prompt budget fills up (#4189).
+/**
+ * Ask Claude Code to load the tool up front. Leave Antigravity on its default
+ * because it can disable eager tools when its prompt budget fills up (#4189).
+ */
 export const ALWAYS_LOAD_META = { "anthropic/alwaysLoad": true } as const;
