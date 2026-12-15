@@ -2,4 +2,4 @@
 "@upstash/context7-mcp": patch
 ---
 
-Add opt-in repository call navigation, impact analysis, behavior search and module maps. Existing experimental selections and documentation defaults stay unchanged.
+Add call navigation, impact analysis, behavior search and module maps to the experimental tools. Enable Code navigation in the dashboard or use the existing experimental flag. Documentation defaults stay unchanged.

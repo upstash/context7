@@ -45,7 +45,7 @@ import {
   loadInstructionsExperiment,
 } from "./lib/instructions-experiment.js";
 import { aliasArgs, GLOBAL_ALIASES, QUERY_DOCS_ALIASES } from "./lib/tool-args.js";
-import { selectedOperations, intelligenceInstructions } from "./lib/code-intelligence.js";
+import { resolveExperimentalTools, intelligenceInstructions } from "./lib/code-intelligence.js";
 import { registerExperimentalTools } from "./lib/experimental-tools.js";
 import { serverInstructions } from "./lib/server-instructions.js";
 import { queryDocsDescription, resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
@@ -341,12 +341,12 @@ function createMcpServer(
       "resources/templates/list": STATIC_CACHE_HINT,
       "server/discover": callerHint,
     },
-    instructions:
-      serverInstructions({
-        base: session.instructions,
-        codeTools: enabled.has(CODE_TOOLS),
-        feedbackRequest: enabled.has(SUBMIT_DOCS_FEEDBACK_TOOL),
-      }) + intelligenceInstructions(intelligence),
+    instructions: serverInstructions({
+      base: session.instructions,
+      codeTools: enabled.has(CODE_TOOLS),
+      feedbackRequest: enabled.has(SUBMIT_DOCS_FEEDBACK_TOOL),
+      navigation: intelligenceInstructions(intelligence),
+    }),
   };
   const server = mcpInstrumentation
     ? mcpInstrumentation.createServer(serverInfo, serverOptions, mcpContext)
@@ -700,17 +700,16 @@ async function main() {
         // Every experimental tool by URL flag; else the signed-in user's dashboard choice, from the
         // in-memory snapshot when the hosted server has one, or else the cached API lookup. Only
         // POST carries MCP messages.
-        context.experimentalTools = experimental
+        const choice = experimental
           ? EXPERIMENTAL_TOOL_NAMES
           : req.method !== "POST"
             ? []
             : isSnapshotEnabled()
               ? snapshotExperimentalTools(apiKey)
               : await fetchExperimentalTools(context);
-        context.intelligence = await selectedOperations(
-          context.experimentalTools,
-          req.query.intelligence
-        );
+        const resolved = await resolveExperimentalTools(choice);
+        context.experimentalTools = resolved.experimentalTools;
+        context.intelligence = resolved.intelligence;
         // The caller's teamspace, from the in-memory snapshot: its skills are listed next to
         // context7-mcp. Over stdio, or without the snapshot, there is none.
         context.teamMember = req.method === "POST" ? teamMemberOf(apiKey) : undefined;
@@ -937,7 +936,7 @@ async function main() {
       isEnabledFlag(process.env.CONTEXT7_RESEARCH_PREVIEW);
     stdioSessionId = randomUUID();
     // Read once at start: a dashboard change shows after the client restarts the server.
-    stdioExperimentalTools = stdioExperimental
+    const choice = stdioExperimental
       ? EXPERIMENTAL_TOOL_NAMES
       : await fetchExperimentalTools(
           { apiKey: stdioApiKey, transport: "stdio", sessionId: stdioSessionId },
@@ -946,10 +945,8 @@ async function main() {
               `Could not read your experimental tools choice: ${cause}. The server lists no experimental tools until it restarts.`
             )
         );
-    const intelligence = await selectedOperations(
-      stdioExperimentalTools,
-      process.env.CONTEXT7_CODE_INTELLIGENCE
-    );
+    const { experimentalTools, intelligence } = await resolveExperimentalTools(choice);
+    stdioExperimentalTools = experimentalTools;
     const rawStdioTransport = new StdioServerTransport();
     const stdioTransport = mcpInstrumentation
       ? mcpInstrumentation.instrumentStdioTransport(rawStdioTransport)

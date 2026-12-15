@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { intelligenceInstructions } from "../src/lib/code-intelligence.js";
 import { Client } from "@modelcontextprotocol/client";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/client/stdio";
@@ -247,6 +248,7 @@ function startStubApi(): Promise<string> {
       for (let n = 1; n <= 9; n++) {
         apiKeys[sha(`ctx7sk-exp-code-${n}`)] = "user_code";
         apiKeys[sha(`ctx7sk-exp-all-${n}`)] = "user_all";
+        apiKeys[sha(`ctx7sk-exp-nav-${n}`)] = "user_nav";
       }
       res.setHeader("Content-Type", "application/json");
       res.setHeader("ETag", '"1"');
@@ -256,6 +258,7 @@ function startStubApi(): Promise<string> {
           users: {
             user_code: { all: false, tools: ["query-code", "not-a-tool"] },
             user_all: { all: true, tools: [] },
+            user_nav: { all: false, tools: ["code-navigation"] },
           },
           apiKeys,
         })
@@ -334,7 +337,11 @@ function startStubApi(): Promise<string> {
       res.end(
         JSON.stringify({
           all: bearer.startsWith("ctx7sk-exp-all"),
-          tools: bearer.startsWith("ctx7sk-exp-code") ? ["query-code", "not-a-tool"] : [],
+          tools: bearer.startsWith("ctx7sk-exp-code")
+            ? ["query-code", "not-a-tool"]
+            : bearer.startsWith("ctx7sk-exp-nav")
+              ? ["code-navigation"]
+              : [],
         })
       );
       return;
@@ -947,6 +954,14 @@ describe("experimental tools", () => {
         base: SERVER_INSTRUCTIONS,
         codeTools: true,
         feedbackRequest: true,
+        navigation: intelligenceInstructions([
+          "callers",
+          "callees",
+          "trace",
+          "discover",
+          "impact",
+          "map",
+        ]),
       })
     );
   });
@@ -1255,38 +1270,34 @@ describe("experimental tools", () => {
     });
   });
 
-  test("requires server support and explicit selection even for all-experimental users", async () => {
-    const environment = {
-      ...childEnv,
-      CODE_INTELLIGENCE_OPERATIONS: "callers",
-      OTEL_EXPORTER_PROMETHEUS_PORT: String(await getFreePort()),
-    };
-    const { child, url } = await startHttpChild({ port: 0, environment });
-    try {
-      expect(await toolNames(httpUrl + "?experimental=1&intelligence=callers")).not.toContain(
-        "find-callers"
+  test("lists navigation through the dashboard choice or all experimental tools", async () => {
+    for (const key of ["ctx7sk-exp-nav-1", "ctx7sk-exp-all-1"]) {
+      await withClient(
+        httpUrl,
+        async (client) => {
+          const names = (await client.listTools()).tools.map((t) => t.name);
+          expect(names).toEqual(
+            expect.arrayContaining([
+              "find-symbol",
+              "read-code",
+              "find-callers",
+              "find-callees",
+              "trace-call-path",
+              "analyze-impact",
+              "search-code",
+              "get-repo-map",
+            ])
+          );
+          expect(client.getInstructions()).toContain("find-callers");
+          if (key === "ctx7sk-exp-nav-1") expect(names).not.toContain("get-upgrade-guide");
+          const result = await client.callTool({
+            name: "find-callers",
+            arguments: { repo: "example/retry-kit", target: "send" },
+          });
+          expect(result.content).toEqual([{ type: "text", text: STUB_CODE }]);
+        },
+        key
       );
-      expect(await toolNames(url + "?experimental=1")).not.toContain("find-callers");
-      expect(await toolNames(url + "?intelligence=callers")).not.toContain("find-callers");
-      const selected = url + "?intelligence=callers";
-      for (const key of ["ctx7sk-exp-code-1", "ctx7sk-exp-all-1"]) {
-        await withClient(
-          selected,
-          async (client) => {
-            expect((await client.listTools()).tools.map((t) => t.name)).toContain("find-callers");
-            expect(client.getInstructions()).toContain("find-callers");
-            expect(client.getInstructions()).not.toContain("find-callees");
-            const result = await client.callTool({
-              name: "find-callers",
-              arguments: { repo: "example/retry-kit", target: "send" },
-            });
-            expect(result.content).toEqual([{ type: "text", text: STUB_CODE }]);
-          },
-          key
-        );
-      }
-    } finally {
-      child.kill();
     }
   });
 
@@ -1298,6 +1309,7 @@ describe("experimental tools", () => {
           "glob-code",
           "read-code",
           "find-symbol",
+          "find-callers",
           "get-upgrade-guide",
           "submit-docs-feedback",
         ])
@@ -1316,6 +1328,7 @@ describe("experimental tools", () => {
       expect.arrayContaining(["grep-code", "glob-code", "read-code", "find-symbol"])
     );
     expect(names).not.toContain("query-code");
+    expect(names).not.toContain("find-callers");
     expect(names).not.toContain("get-upgrade-guide");
     expect(names).not.toContain("submit-docs-feedback");
 
@@ -1408,19 +1421,23 @@ describe("experimental tools", () => {
     }
   });
 
-  test("lists the dashboard choice over stdio with an API key", async () => {
-    const client = new Client({ name: "experimental-test", version: "1.0.0" });
-    await client.connect(
-      stdioTransport({ ...childEnv, CONTEXT7_API_KEY: "ctx7sk-exp-code-stdio" })
-    );
-    try {
-      const names = (await client.listTools()).tools.map((tool) => tool.name);
-      expect(names).toContain("grep-code");
-      expect(names).not.toContain("get-upgrade-guide");
-    } finally {
-      await client.close();
+  test.each(["code", "nav"])(
+    "lists the dashboard %s choice over stdio with an API key",
+    async (group) => {
+      const client = new Client({ name: "experimental-test", version: "1.0.0" });
+      await client.connect(
+        stdioTransport({ ...childEnv, CONTEXT7_API_KEY: `ctx7sk-exp-${group}-stdio` })
+      );
+      try {
+        const names = (await client.listTools()).tools.map((tool) => tool.name);
+        expect(names).toContain("grep-code");
+        expect(names.includes("find-callers")).toBe(group === "nav");
+        expect(names).not.toContain("get-upgrade-guide");
+      } finally {
+        await client.close();
+      }
     }
-  });
+  );
 
   test("lists every experimental tool over stdio with the old CONTEXT7_RESEARCH_PREVIEW=1", async () => {
     const client = new Client({ name: "experimental-test", version: "1.0.0" });
@@ -1433,6 +1450,7 @@ describe("experimental tools", () => {
           "glob-code",
           "read-code",
           "find-symbol",
+          "find-callers",
           "get-upgrade-guide",
           "submit-docs-feedback",
         ])
@@ -2745,88 +2763,108 @@ describe("code tools", () => {
     return { result, query: request?.query };
   }
 
-  test("keeps the comparison adapter exclusive and maps every pilot operation", async () => {
-    const ops = "callers,callees,trace,impact,discover,map";
-    const settings = {
-      ...childEnv,
-      CONTEXT7_EXPERIMENTAL: "1",
-      CODE_INTELLIGENCE_OPERATIONS: ops,
-      CONTEXT7_CODE_INTELLIGENCE: ops,
-    };
-    const repo = "example/retry-kit";
-    const args = { repo, version: "v1" };
-    const queries: Record<string, string>[] = [];
-    for (const variant of ["dedicated", "combined"]) {
-      const client = await stdioClient({ ...settings, CONTEXT7_GRAPH_VARIANT: variant });
-      try {
-        const names = (await client.listTools()).tools.map((t) => t.name);
-        const combined = variant === "combined";
-        for (const name of ["trace-call-path", "find-callers", "find-callees"]) {
-          expect(names.includes(name)).toBe(!combined);
-          expect(client.getInstructions()?.includes(name)).toBe(!combined);
-        }
-        const legacy = await sent(client, "find-symbol", {
-          libraryId: "/example/retry-kit",
-          name: "send",
-          head_limit: "10",
-        });
-        expect(Object.fromEntries(legacy.query!)).toMatchObject({
-          pattern: "send",
-          head_limit: "10",
-          operation: "definition",
-        });
-        const trace = await sent(client, combined ? "find-symbol" : "trace-call-path", {
-          ...args,
-          ...(combined
-            ? { operation: "trace", symbol: "request", path: "src/client.ts" }
-            : { from: "request", from_path: "src/client.ts" }),
-          to: "send",
-          to_path: "src/transport.ts",
-          max_depth: 2,
-          max_paths: 3,
-        });
-        queries.push(Object.fromEntries(trace.query!));
-        expect(queries.at(-1)).toMatchObject({
-          operation: "trace",
-          pattern: "request",
-          to: "send",
-          max_depth: "2",
-          max_paths: "3",
-          path: "src/client.ts",
-          to_path: "src/transport.ts",
-        });
-        const impact = await sent(client, "analyze-impact", {
+  test("maps navigation operations and repairs common arguments over stdio", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    const args = { libraryId: "/example/retry-kit", tag: "v1" };
+    try {
+      const tools = (await client.listTools()).tools;
+      for (const name of [
+        "trace-call-path",
+        "find-callers",
+        "find-callees",
+        "analyze-impact",
+        "search-code",
+        "get-repo-map",
+      ]) {
+        expect(tools.filter((t) => t.name === name)).toHaveLength(1);
+        expect(client.getInstructions()).toContain(name);
+      }
+      expect(
+        tools.find((t) => t.name === "get-repo-map")?.inputSchema.properties?.path
+      ).toMatchObject({ type: "string" });
+      const legacy = await sent(client, "find-symbol", {
+        ...args,
+        name: "send",
+        head_limit: "10",
+      });
+      expect(Object.fromEntries(legacy.query!)).toMatchObject({
+        pattern: "send",
+        head_limit: "10",
+        operation: "definition",
+      });
+      for (const operation of ["callers", "callees"]) {
+        const direct = await sent(client, "find-" + operation, {
           ...args,
           target: "send",
-          include_tests: false,
+          headLimit: "100",
         });
-        expect(impact.query?.get("include_tests")).toBe("false");
-        const discovery = await sent(client, "search-code", {
-          ...args,
-          query: "forward a request",
-          offset: 2,
-          generation: "xyz",
+        expect(Object.fromEntries(direct.query!)).toMatchObject({
+          libraryId: args.libraryId,
+          version: args.tag,
+          operation,
+          pattern: "send",
+          head_limit: "50",
         });
-        expect(Object.fromEntries(discovery.query!)).toMatchObject({
-          operation: "discover",
-          pattern: "forward a request",
-          generation: "xyz",
-        });
-        const map = await sent(client, "get-repo-map", { ...args, path: "src" });
-        expect(map.query?.get("operation")).toBe("map");
-      } finally {
-        await client.close();
       }
+      const trace = await sent(client, "trace-call-path", {
+        ...args,
+        from: "request",
+        from_path: "src/client.ts",
+        to: "send",
+        to_path: "src/transport.ts",
+        max_depth: "2",
+        max_paths: 9,
+      });
+      expect(Object.fromEntries(trace.query!)).toMatchObject({
+        operation: "trace",
+        pattern: "request",
+        to: "send",
+        max_depth: "2",
+        max_paths: "3",
+        path: "src/client.ts",
+        to_path: "src/transport.ts",
+      });
+      const impact = await sent(client, "analyze-impact", {
+        ...args,
+        target: "send",
+        include_tests: false,
+        max_depth: "4",
+      });
+      expect(Object.fromEntries(impact.query!)).toMatchObject({
+        operation: "impact",
+        include_tests: "false",
+        max_depth: "3",
+      });
+      const discovery = await sent(client, "search-code", {
+        ...args,
+        query: "forward a request",
+        offset: "2",
+        generation: "xyz",
+        path: "src/",
+      });
+      expect(Object.fromEntries(discovery.query!)).toMatchObject({
+        operation: "discover",
+        pattern: "forward a request",
+        generation: "xyz",
+        offset: "2",
+        path: "src",
+      });
+      const map = await sent(client, "get-repo-map", { ...args, path: "src/" });
+      expect(Object.fromEntries(map.query!)).toMatchObject({ operation: "map", path: "src" });
+      for (const path of ["../src/", "src//", "/src/", "src/a.ts#L12"]) {
+        const rejected = await sent(client, "get-repo-map", { ...args, path });
+        expect(rejected.query).toBeUndefined();
+        expect(rejected.result.isError).toBe(true);
+      }
+    } finally {
+      await client.close();
     }
-    expect(queries[0]).toEqual(queries[1]);
   });
 
   test("validates callers before sending one versioned query over stdio", async () => {
     const client = await stdioClient({
       ...childEnv,
       CONTEXT7_EXPERIMENTAL: "1",
-      CODE_INTELLIGENCE_OPERATIONS: "callers",
-      CONTEXT7_CODE_INTELLIGENCE: "callers",
     });
     try {
       const args = {
@@ -2849,7 +2887,7 @@ describe("code tools", () => {
         { target: " " },
         { target: "c7:old" },
         { offset: 1 },
-        { head_limit: 51 },
+        { head_limit: "many" },
         { max_depth: 1 },
       ]) {
         const rejected = await sent(client, "find-callers", { ...args, ...invalid });

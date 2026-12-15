@@ -9,7 +9,7 @@ import {
 import type { DocsFeedback, UpgradeGuideRequest } from "./experimental-tools.js";
 import {
   DIFF_CODE_TOOL,
-  INTELLIGENCE_TOOLS,
+  INTELLIGENCE_OPERATION_BY_TOOL,
   experimentalToolsFromChoice,
   GET_UPGRADE_GUIDE_TOOL,
   type CodeTool,
@@ -548,8 +548,7 @@ export async function fetchCodeTask(
   try {
     const url = new URL(`${CONTEXT7_API_BASE_URL}/v2/code/tasks/${encodeURIComponent(taskId)}`);
     const headers = generateHeaders(context);
-    headers["X-Context7-Code-Operation"] =
-      Object.entries(INTELLIGENCE_TOOLS).find(([, name]) => name === tool)?.[0] ?? "legacy";
+    headers["X-Context7-Code-Operation"] = INTELLIGENCE_OPERATION_BY_TOOL[tool] ?? "legacy";
     const abortSignal = AbortSignal.timeout(API_TIMEOUT_MS);
     return await observeUpstreamRequest(
       "fetch_code",

@@ -15,7 +15,8 @@ export const CODE_TOOL_NAMES = [
   READ_CODE_TOOL,
   FIND_SYMBOL_TOOL,
 ] as const;
-// Deliberately outside EXPERIMENTAL_TOOL_NAMES. Legacy "all" never opts in.
+/** Supported operations in the experimental code navigation group. */
+export const CODE_NAVIGATION = "code-navigation" as const;
 export const INTELLIGENCE_TOOLS = {
   callers: "find-callers",
   callees: "find-callees",
@@ -27,6 +28,9 @@ export const INTELLIGENCE_TOOLS = {
 export type IntelligenceOperation = keyof typeof INTELLIGENCE_TOOLS;
 export const CODE_TASK_TOOLS = [...CODE_TOOL_NAMES, ...Object.values(INTELLIGENCE_TOOLS)] as const;
 export type CodeTool = (typeof CODE_TASK_TOOLS)[number];
+export const INTELLIGENCE_OPERATION_BY_TOOL = Object.fromEntries(
+  Object.entries(INTELLIGENCE_TOOLS).map(([operation, tool]) => [tool, operation])
+) as Partial<Record<CodeTool, IntelligenceOperation>>;
 
 /** The experimental tool that lists the source code tools. */
 export const CODE_TOOLS = "code-tools" as const;
@@ -42,6 +46,7 @@ const LEGACY_CODE_TOOLS = "query-code";
  */
 export const EXPERIMENTAL_TOOL_NAMES = [
   CODE_TOOLS,
+  CODE_NAVIGATION,
   DIFF_CODE_TOOL,
   GET_UPGRADE_GUIDE_TOOL,
   SUBMIT_DOCS_FEEDBACK_TOOL,

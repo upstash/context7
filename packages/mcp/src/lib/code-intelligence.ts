@@ -1,5 +1,6 @@
 import { CONTEXT7_API_BASE_URL } from "./constants.js";
 import {
+  CODE_NAVIGATION,
   CODE_TOOLS,
   INTELLIGENCE_TOOLS,
   type ExperimentalTool,
@@ -30,20 +31,27 @@ async function readCapabilities(): Promise<string[]> {
   }
 }
 
-export async function selectedOperations(
-  experimental: readonly ExperimentalTool[],
-  requested: unknown
-): Promise<IntelligenceOperation[]> {
-  if (!experimental.includes(CODE_TOOLS) || typeof requested !== "string") return [];
-  const allow = process.env.CODE_INTELLIGENCE_OPERATIONS?.split(",").map((s) => s.trim());
-  const wanted = requested.split(",").map((s) => s.trim());
-  const selected = operations.filter((op) => allow?.includes(op) && wanted.includes(op));
-  if (!selected.length) return [];
+/** Navigation results rely on find-symbol and read-code. Include source search only
+ * when the API supports at least one selected navigation tool. */
+export async function resolveExperimentalTools(experimentalTools: readonly ExperimentalTool[]) {
+  if (!experimentalTools.includes(CODE_NAVIGATION)) return { experimentalTools, intelligence: [] };
   if (!capabilities || capabilities.expires <= Date.now()) {
     capabilities = { expires: Date.now() + 30_000, result: readCapabilities() };
   }
   const available = await capabilities.result;
-  return selected.filter((op) => available.includes(op));
+  const intelligence = operations.filter((op) => available.includes(op));
+  if (!intelligence.length) {
+    return {
+      experimentalTools: experimentalTools.filter((tool) => tool !== CODE_NAVIGATION),
+      intelligence,
+    };
+  }
+  return {
+    experimentalTools: experimentalTools.includes(CODE_TOOLS)
+      ? experimentalTools
+      : [CODE_TOOLS, ...experimentalTools],
+    intelligence,
+  };
 }
 
 const guidance: Record<IntelligenceOperation, string> = {
@@ -57,23 +65,9 @@ const guidance: Record<IntelligenceOperation, string> = {
 
 export function intelligenceInstructions(selected: readonly IntelligenceOperation[]): string {
   if (!selected.length) return "";
-  const combined = new Set<string>(combinedOperations(selected));
   return (
-    "\n\nUse query-docs for public usage, find-symbol for declarations or references, and " +
-    selected
-      .map((op) =>
-        combined.has(op)
-          ? guidance[op].replace(INTELLIGENCE_TOOLS[op], "find-symbol " + op)
-          : guidance[op]
-      )
-      .join(", ") +
+    "Use query-docs for public usage, find-symbol for declarations or references, and " +
+    selected.map((op) => guidance[op]).join(", ") +
     ". Reuse the commit and target IDs. State coverage gaps. Static links cannot establish runtime order."
   );
-}
-
-// Offline comparison only. Never register the same graph operation under two names.
-export function combinedOperations(selected: readonly IntelligenceOperation[]) {
-  return process.env.CONTEXT7_GRAPH_VARIANT === "combined"
-    ? selected.filter((op) => op === "callers" || op === "callees" || op === "trace")
-    : [];
 }
