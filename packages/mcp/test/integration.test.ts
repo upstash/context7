@@ -966,13 +966,14 @@ describe("experimental tools", () => {
     );
   });
 
-  test("asks clients to load the docs tools up front without a test", async () => {
+  test("keeps the docs tools callable by not advertising antigravity/alwaysLoad", async () => {
     const tools = await withClient(httpUrl, async (client) => (await client.listTools()).tools);
     for (const name of [RESOLVE_LIBRARY_ID_TOOL, QUERY_DOCS_TOOL]) {
-      expect(tools.find((t) => t.name === name)?._meta).toMatchObject({
-        "anthropic/alwaysLoad": true,
-        "antigravity/alwaysLoad": true,
-      });
+      const meta = tools.find((t) => t.name === name)?._meta;
+      // Antigravity evicts alwaysLoad tools from Eager: and Lazy: under a tight
+      // prompt budget, leaving them uncallable (#4189).
+      expect(meta).toMatchObject({ "anthropic/alwaysLoad": true });
+      expect(meta).not.toHaveProperty("antigravity/alwaysLoad");
     }
   });
 
