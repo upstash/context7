@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { resolveExperimentalTools } from "../src/lib/code-navigation.js";
 import { createClientIpAssertion, generateHeaders } from "../src/lib/encryption.js";
 
 const KEY = "0123456789abcdef".repeat(4);
@@ -42,16 +43,20 @@ describe("client IP assertions", () => {
 });
 
 describe("generateHeaders", () => {
-  test("marks experimental use, and the code tools only when they are on", () => {
+  test("marks experimental use, and the code tools only when they are on", async () => {
     const off = generateHeaders({});
     expect(off["X-Context7-Experimental"]).toBeUndefined();
     expect(off["X-Context7-Code-Tools"]).toBeUndefined();
 
-    const guide = generateHeaders({ experimentalTools: ["get-upgrade-guide"] });
+    const guide = generateHeaders({
+      experimentalTools: await resolveExperimentalTools(["get-upgrade-guide"]),
+    });
     expect(guide["X-Context7-Experimental"]).toBe("1");
     expect(guide["X-Context7-Code-Tools"]).toBeUndefined();
 
-    const code = generateHeaders({ experimentalTools: ["code-tools"] });
+    const code = generateHeaders({
+      experimentalTools: await resolveExperimentalTools(["code-tools"]),
+    });
     expect(code["X-Context7-Code-Tools"]).toBe("1");
   });
 

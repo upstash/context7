@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { indexingAnswer, isEmptyCodeResult, retryMinutes } from "../src/lib/api.js";
-import { diffRequest, grepRequest, repoTarget, rewriteCodeHints } from "../src/lib/code-tools.js";
+import { repoTarget } from "../src/lib/code-tool-args.js";
+import { diffRequest, grepRequest, rewriteCodeHints } from "../src/lib/code-tools.js";
 
 const HEADER =
   "Library: /colinhacks/zod at v3.24.2 (commit 0123456789ab, the commit the docs were built from) | License: MIT";
