@@ -1,6 +1,6 @@
 import type { CallToolResult, McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { registerIntelligenceTools } from "./code-intelligence-tools.js";
+import { registerNavigationTools } from "./code-navigation-tools.js";
 import { fetchLibraryCode, fetchLibraryDiff } from "./api.js";
 import { clientDeclaresTasks, createCodeTask, registerCodeTaskHandlers } from "./code-task.js";
 import { maybeElicitAuthSignIn } from "./auth/auth-prompt.js";
@@ -23,8 +23,9 @@ import {
   GLOB_CODE_TOOL,
   GREP_CODE_TOOL,
   READ_CODE_TOOL,
-  INTELLIGENCE_TOOLS,
+  NAVIGATION_TOOLS,
   type CodeTool,
+  type NavigationOperation,
 } from "./tool-names.js";
 import {
   CODE_OUTPUT_MODES,
@@ -468,7 +469,7 @@ async function recordedAnswer(
 export function registerCodeTools(
   server: McpServer,
   getClientContext: (toolCtx: ServerContext) => ClientContext,
-  intelligence: ClientContext["intelligence"] = []
+  navigation: readonly NavigationOperation[] = []
 ): void {
   const run = async (tool: CodeTool, request: CodeRequest | string, toolCtx: ServerContext) => {
     const ctx = getClientContext(toolCtx);
@@ -498,7 +499,7 @@ export function registerCodeTools(
     server,
     getClientContext,
     codeToolResult,
-    intelligence.map((op) => INTELLIGENCE_TOOLS[op])
+    navigation.map((op) => NAVIGATION_TOOLS[op])
   );
 
   server.registerTool(
@@ -581,32 +582,32 @@ export function registerCodeTools(
     (input: z.infer<typeof readSchema>, toolCtx) => run(READ_CODE_TOOL, readRequest(input), toolCtx)
   );
 
-  registerIntelligenceTools(server, run, intelligence);
+  registerNavigationTools(server, run, navigation);
 
-  const description = `Code navigation by symbol name in a repository's source at one version (by default the one its Context7 docs describe, or the default branch head), like an editor's go-to-definition on a checkout of that version.
+  server.registerTool(
+    FIND_SYMBOL_TOOL,
+    {
+      title: "Find Repository Symbol",
+      description: `Code navigation by symbol name in a repository's source at one version (by default the one its Context7 docs describe, or the default branch head), like an editor's go-to-definition on a checkout of that version.
 
 operation:
 - definition: where a symbol is defined, e.g. "createClient", "Client.send" or "tokio::time::timeout". Optional path: a library file that uses the symbol, to pick the right definition
 - references: where a symbol is used, as whole-word name matches without comments and strings (compiler-resolved for a few libraries; the result says which)
 - outline: the symbols of the file in path, or the library's exported API without path
 
-${THIRD_PARTY}`;
-  const normalizeSymbolArgs = (args: unknown) =>
-    clampNumbers({ head_limit: [1, 500], offset: [0, 10_000] })(
-      aliasArgs({
-        ...LIBRARY_ALIASES,
-        symbol: ["pattern", "name", "query"],
-        path: ["file_path", "filePath", "file"],
-        head_limit: HEAD_LIMIT_ALIASES,
-      })(args)
-    );
-
-  server.registerTool(
-    FIND_SYMBOL_TOOL,
-    {
-      title: "Find Repository Symbol",
-      description,
-      inputSchema: z.preprocess(normalizeSymbolArgs, symbolSchema),
+${THIRD_PARTY}`,
+      inputSchema: z.preprocess(
+        (args) =>
+          clampNumbers({ head_limit: [1, 500], offset: [0, 10_000] })(
+            aliasArgs({
+              ...LIBRARY_ALIASES,
+              symbol: ["pattern", "name", "query"],
+              path: ["file_path", "filePath", "file"],
+              head_limit: HEAD_LIMIT_ALIASES,
+            })(args)
+          ),
+        symbolSchema
+      ),
       annotations: ANNOTATIONS,
     },
     (input: z.infer<typeof symbolSchema>, toolCtx) =>

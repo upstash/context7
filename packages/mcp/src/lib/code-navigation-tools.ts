@@ -11,7 +11,7 @@ import {
   bounded,
 } from "./code-tool-args.js";
 import { aliasArgs, type AliasMap } from "./tool-args.js";
-import { INTELLIGENCE_TOOLS, type CodeTool, type IntelligenceOperation } from "./tool-names.js";
+import { NAVIGATION_TOOLS, type CodeTool, type NavigationOperation } from "./tool-names.js";
 import type { CodeRequest } from "./types.js";
 
 function safePath(value: string): boolean {
@@ -124,7 +124,7 @@ const mapSchema = z
   .refine(validPage, "Supply generation for a later page.");
 
 type Run = (tool: CodeTool, request: CodeRequest, ctx: ServerContext) => Promise<CallToolResult>;
-type Register = (server: McpServer, run: Run, operation: IntelligenceOperation) => void;
+type Register = (server: McpServer, run: Run, operation: NavigationOperation) => void;
 
 const targetAliases = { target: ["symbol", "name", "pattern"] };
 
@@ -144,7 +144,7 @@ function navigationTool<S extends z.ZodObject>(options: {
   const clamp = clampNumbers(options.limits);
   const inputSchema = z.preprocess((args) => clamp(aliases(args)), options.schema);
   return (server, run, operation) => {
-    const name = INTELLIGENCE_TOOLS[operation];
+    const name = NAVIGATION_TOOLS[operation];
     server.registerTool(
       name,
       {
@@ -167,7 +167,7 @@ function targetRequest({
   return { ...repoTarget(repo, version), pattern: target, ...params };
 }
 
-const tools: Record<IntelligenceOperation, Register> = {
+const tools: Record<NavigationOperation, Register> = {
   callers: navigationTool({
     title: "Find Direct Callers",
     description:
@@ -231,10 +231,10 @@ const tools: Record<IntelligenceOperation, Register> = {
   }),
 };
 
-export function registerIntelligenceTools(
+export function registerNavigationTools(
   server: McpServer,
   run: Run,
-  selected: readonly IntelligenceOperation[]
+  selected: readonly NavigationOperation[]
 ) {
   for (const operation of selected) tools[operation](server, run, operation);
 }

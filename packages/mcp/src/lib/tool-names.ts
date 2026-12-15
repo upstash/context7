@@ -17,7 +17,7 @@ export const CODE_TOOL_NAMES = [
 ] as const;
 /** Supported operations in the experimental code navigation group. */
 export const CODE_NAVIGATION = "code-navigation" as const;
-export const INTELLIGENCE_TOOLS = {
+export const NAVIGATION_TOOLS = {
   callers: "find-callers",
   callees: "find-callees",
   trace: "trace-call-path",
@@ -25,12 +25,12 @@ export const INTELLIGENCE_TOOLS = {
   impact: "analyze-impact",
   map: "get-repo-map",
 } as const;
-export type IntelligenceOperation = keyof typeof INTELLIGENCE_TOOLS;
-export const CODE_TASK_TOOLS = [...CODE_TOOL_NAMES, ...Object.values(INTELLIGENCE_TOOLS)] as const;
+export type NavigationOperation = keyof typeof NAVIGATION_TOOLS;
+export const CODE_TASK_TOOLS = [...CODE_TOOL_NAMES, ...Object.values(NAVIGATION_TOOLS)] as const;
 export type CodeTool = (typeof CODE_TASK_TOOLS)[number];
-export const INTELLIGENCE_OPERATION_BY_TOOL = Object.fromEntries(
-  Object.entries(INTELLIGENCE_TOOLS).map(([operation, tool]) => [tool, operation])
-) as Partial<Record<CodeTool, IntelligenceOperation>>;
+export const NAVIGATION_OPERATION_BY_TOOL = Object.fromEntries(
+  Object.entries(NAVIGATION_TOOLS).map(([operation, tool]) => [tool, operation])
+) as Partial<Record<CodeTool, NavigationOperation>>;
 
 /** The experimental tool that lists the source code tools. */
 export const CODE_TOOLS = "code-tools" as const;
@@ -53,6 +53,12 @@ export const EXPERIMENTAL_TOOL_NAMES = [
 ] as const;
 
 export type ExperimentalTool = (typeof EXPERIMENTAL_TOOL_NAMES)[number];
+
+/** The dashboard choice or flag after checking the API's supported operations. */
+export interface ResolvedExperimentalTools {
+  enabled: ReadonlySet<ExperimentalTool>;
+  navigation: readonly NavigationOperation[];
+}
 
 /**
  * Known experimental tool names in catalog order, without duplicates. diff-code turns on the code

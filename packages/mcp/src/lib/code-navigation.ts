@@ -2,18 +2,19 @@ import { CONTEXT7_API_BASE_URL } from "./constants.js";
 import {
   CODE_NAVIGATION,
   CODE_TOOLS,
-  INTELLIGENCE_TOOLS,
+  NAVIGATION_TOOLS,
   type ExperimentalTool,
-  type IntelligenceOperation,
+  type ResolvedExperimentalTools,
+  type NavigationOperation,
 } from "./tool-names.js";
 
-const operations = Object.keys(INTELLIGENCE_TOOLS) as IntelligenceOperation[];
-let capabilities: { expires: number; operations: IntelligenceOperation[] } | undefined;
-let refreshing: Promise<IntelligenceOperation[]> | undefined;
+const operations = Object.keys(NAVIGATION_TOOLS) as NavigationOperation[];
+let capabilities: { expires: number; operations: NavigationOperation[] } | undefined;
+let refreshing: Promise<NavigationOperation[]> | undefined;
 
 // Deployment capabilities are common to all callers. Never cache an identity or a choice here.
 // A valid empty list disables navigation. A failed refresh leaves the last list intact.
-async function readCapabilities(): Promise<IntelligenceOperation[] | undefined> {
+async function readCapabilities(): Promise<NavigationOperation[] | undefined> {
   try {
     const response = await fetch(
       `${CONTEXT7_API_BASE_URL}/v2/mcp/experimental-tools?capabilities=code`,
@@ -46,24 +47,17 @@ function availableOperations() {
 
 /** Navigation results rely on find-symbol and read-code. Include source search only
  * when the API supports at least one selected navigation tool. */
-export async function resolveExperimentalTools(experimentalTools: readonly ExperimentalTool[]) {
-  if (!experimentalTools.includes(CODE_NAVIGATION)) return { experimentalTools, intelligence: [] };
-  const intelligence = await availableOperations();
-  if (!intelligence.length) {
-    return {
-      experimentalTools: experimentalTools.filter((tool) => tool !== CODE_NAVIGATION),
-      intelligence,
-    };
-  }
-  return {
-    experimentalTools: experimentalTools.includes(CODE_TOOLS)
-      ? experimentalTools
-      : [CODE_TOOLS, ...experimentalTools],
-    intelligence,
-  };
+export async function resolveExperimentalTools(
+  choice: readonly ExperimentalTool[]
+): Promise<ResolvedExperimentalTools> {
+  const enabled = new Set(choice);
+  const navigation = enabled.has(CODE_NAVIGATION) ? await availableOperations() : [];
+  if (navigation.length) enabled.add(CODE_TOOLS);
+  else enabled.delete(CODE_NAVIGATION);
+  return { enabled, navigation };
 }
 
-const guidance: Record<IntelligenceOperation, string> = {
+const guidance: Record<NavigationOperation, string> = {
   callers: "find-callers for direct incoming calls",
   callees: "find-callees for direct outgoing calls",
   trace: "trace-call-path for a chain between two known endpoints",
@@ -72,7 +66,7 @@ const guidance: Record<IntelligenceOperation, string> = {
   map: "get-repo-map for a package overview",
 };
 
-export function intelligenceInstructions(selected: readonly IntelligenceOperation[]): string {
+export function navigationInstructions(selected: readonly NavigationOperation[]): string {
   if (!selected.length) return "";
   return (
     "Use query-docs for public usage, find-symbol for declarations or references, and " +
