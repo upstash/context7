@@ -32,6 +32,11 @@ describe("recoverLibraryId", () => {
       "/vercel/next.js/v15.1.8"
     );
     expect(recoverLibraryId("E:/git-bash/git/git")).toBe("/git/git");
+    expect(recoverLibraryId("C:/Git/git/git/v2.48.0")).toBe("/git/git/v2.48.0");
+  });
+
+  test("keeps a nested portable install under a top-level Git folder", () => {
+    expect(recoverLibraryId("C:/Git/tools/PortableGit/facebook/react")).toBe("/facebook/react");
   });
 
   test("recovers from a versioned Scoop Git install", () => {

@@ -25,6 +25,15 @@ export function recoverLibraryId(input: string): string {
   );
   if (scoopMatch) return `/${scoopMatch[1]}`;
 
-  const match = normalized.match(/^[A-Za-z]:.*?\/(?:Git|PortableGit|git-bash)\/(.+)$/i);
-  return match ? `/${match[1]}` : input;
+  const gitPath = /\/(?:Git|PortableGit|git-bash)\/(.+)$/i;
+  const match = normalized.match(gitPath);
+  if (!match) return input;
+
+  // C:/Git may itself contain a portable install. Keep the nested match when
+  // the first folder leaves more than an owner, repo and optional version.
+  if (match.index === 2 && match[1].split("/", 4).length > 3) {
+    const nested = normalized.slice(3).match(gitPath);
+    if (nested) return `/${nested[1]}`;
+  }
+  return `/${match[1]}`;
 }
