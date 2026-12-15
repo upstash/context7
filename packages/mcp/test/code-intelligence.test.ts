@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { CODE_NAVIGATION, CODE_TOOLS, experimentalToolsFromChoice } from "../src/lib/tool-names.js";
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.resetModules();
 });
@@ -46,3 +47,35 @@ test.each([{}, { operations: "callers" }, { operations: [] }, null])(
     ).toEqual([CODE_TOOLS]);
   }
 );
+
+test("keeps navigation during background probe failures and honors an explicit rollback", async () => {
+  vi.useFakeTimers();
+  const { resolveExperimentalTools } = await import("../src/lib/code-intelligence.js");
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const probe = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ operations: ["callers"] }))
+    .mockReturnValueOnce(pending)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(Response.json({ operations: [] }));
+  vi.stubGlobal("fetch", probe);
+  const resolve = () => resolveExperimentalTools([CODE_NAVIGATION]);
+  const first = await resolve();
+  expect(first.intelligence).toEqual(["callers"]);
+  vi.advanceTimersByTime(30_001);
+  expect(await Promise.all([resolve(), resolve()])).toEqual([first, first]);
+  expect(probe).toHaveBeenCalledTimes(2);
+  finish(new Response(null, { status: 503 }));
+  await vi.advanceTimersByTimeAsync(1);
+  expect(await resolve()).toEqual(first);
+  for (const attempt of [3, 4]) {
+    await vi.advanceTimersByTimeAsync(30_001);
+    expect(await resolve()).toEqual(first);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(probe).toHaveBeenCalledTimes(attempt);
+  }
+  expect(await resolve()).toEqual({ experimentalTools: [], intelligence: [] });
+});

@@ -10,7 +10,7 @@ import {
   clampNumbers,
   bounded,
 } from "./code-tool-args.js";
-import { aliasArgs } from "./tool-args.js";
+import { aliasArgs, type AliasMap } from "./tool-args.js";
 import { INTELLIGENCE_TOOLS, type CodeTool, type IntelligenceOperation } from "./tool-names.js";
 import type { CodeRequest } from "./types.js";
 
@@ -126,15 +126,21 @@ const mapSchema = z
 type Run = (tool: CodeTool, request: CodeRequest, ctx: ServerContext) => Promise<CallToolResult>;
 type Register = (server: McpServer, run: Run, operation: IntelligenceOperation) => void;
 
-const aliases = aliasArgs({ ...LIBRARY_ALIASES, head_limit: HEAD_LIMIT_ALIASES });
+const targetAliases = { target: ["symbol", "name", "pattern"] };
 
 function navigationTool<S extends z.ZodObject>(options: {
   title: string;
   description: string;
   schema: S;
+  aliases?: AliasMap;
   limits: Parameters<typeof clampNumbers>[0];
   toRequest: (input: z.output<S>) => CodeRequest;
 }): Register {
+  const aliases = aliasArgs({
+    ...LIBRARY_ALIASES,
+    head_limit: HEAD_LIMIT_ALIASES,
+    ...options.aliases,
+  });
   const clamp = clampNumbers(options.limits);
   const inputSchema = z.preprocess((args) => clamp(aliases(args)), options.schema);
   return (server, run, operation) => {
@@ -168,6 +174,7 @@ const tools: Record<IntelligenceOperation, Register> = {
       "Who directly calls a known function or method? Returns callers and invocation lines. Use find-symbol references for imports or value uses. Indexed public TypeScript and JavaScript only. Partial results cannot rule out calls.",
     schema: directSchema,
     limits: paging,
+    aliases: targetAliases,
     toRequest: targetRequest,
   }),
   callees: navigationTool({
@@ -176,6 +183,7 @@ const tools: Record<IntelligenceOperation, Register> = {
       "What does this function directly invoke? Returns outgoing calls in source order with invocation lines. Nested callback bodies have their own calls. Indexed public TypeScript and JavaScript only. Partial results cannot rule out calls.",
     schema: directSchema,
     limits: paging,
+    aliases: targetAliases,
     toRequest: targetRequest,
   }),
   impact: navigationTool({
@@ -184,6 +192,7 @@ const tools: Record<IntelligenceOperation, Register> = {
       "Plan a change to a known symbol. Follow incoming calls across levels to callers and test candidates with distance and evidence. Indexed public TypeScript and JavaScript only. Static links cannot establish breakage or test coverage.",
     schema: impactSchema,
     limits: impactLimits,
+    aliases: targetAliases,
     toRequest: targetRequest,
   }),
   trace: navigationTool({
@@ -204,6 +213,7 @@ const tools: Record<IntelligenceOperation, Register> = {
     description:
       "Locate an implementation by describing behavior without a known identifier. Inspect ranked source candidates before making claims. Prefer grep-code for exact text and query-docs for usage.",
     schema: discoverSchema,
+    aliases: { query: ["pattern"] },
     limits: paging,
     toRequest: ({ repo, version, query, ...params }) => ({
       ...repoTarget(repo, version),

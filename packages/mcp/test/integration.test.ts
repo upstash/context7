@@ -2795,7 +2795,7 @@ describe("code tools", () => {
       for (const operation of ["callers", "callees"]) {
         const direct = await sent(client, "find-" + operation, {
           ...args,
-          target: "send",
+          [operation === "callers" ? "symbol" : "name"]: "send",
           headLimit: "100",
         });
         expect(Object.fromEntries(direct.query!)).toMatchObject({
@@ -2826,18 +2826,19 @@ describe("code tools", () => {
       });
       const impact = await sent(client, "analyze-impact", {
         ...args,
-        target: "send",
+        pattern: "send",
         include_tests: false,
         max_depth: "4",
       });
       expect(Object.fromEntries(impact.query!)).toMatchObject({
         operation: "impact",
+        pattern: "send",
         include_tests: "false",
         max_depth: "3",
       });
       const discovery = await sent(client, "search-code", {
         ...args,
-        query: "forward a request",
+        pattern: "forward a request",
         offset: "2",
         generation: "xyz",
         path: "src/",

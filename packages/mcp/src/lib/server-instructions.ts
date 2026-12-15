@@ -73,7 +73,8 @@ export const CLAUDE_CODE_INSTRUCTIONS_LIMIT = 2048;
  * With all experimental sections on, the text is longer than 2048 characters. Claude Code then
  * keeps the first sentence of the code tools section, which says when to read library source, and
  * cuts the rest. The details it cuts are also in the code tools' parameter descriptions, and the
- * feedback request is also in the 'submit-docs-feedback' tool description.
+ * feedback request is also in the 'submit-docs-feedback' tool description. The navigation section
+ * falls beyond the cutoff, so each navigation tool describes when to use it and its limits.
  */
 export function serverInstructions(
   options: {

@@ -8,11 +8,12 @@ import {
 } from "./tool-names.js";
 
 const operations = Object.keys(INTELLIGENCE_TOOLS) as IntelligenceOperation[];
-let capabilities: { expires: number; result: Promise<string[]> } | undefined;
+let capabilities: { expires: number; operations: IntelligenceOperation[] } | undefined;
+let refreshing: Promise<IntelligenceOperation[]> | undefined;
 
 // Deployment capabilities are common to all callers. Never cache an identity or a choice here.
-// A pre-pilot API, an outage or an invalid response advertises no pilot operations.
-async function readCapabilities(): Promise<string[]> {
+// A valid empty list disables navigation. A failed refresh leaves the last list intact.
+async function readCapabilities(): Promise<IntelligenceOperation[] | undefined> {
   try {
     const response = await fetch(
       `${CONTEXT7_API_BASE_URL}/v2/mcp/experimental-tools?capabilities=code`,
@@ -21,25 +22,33 @@ async function readCapabilities(): Promise<string[]> {
         redirect: "error",
       }
     );
-    if (!response.ok) return [];
-    const data = (await response.json()) as { operations?: unknown };
-    return Array.isArray(data.operations)
-      ? data.operations.filter((s) => typeof s === "string")
-      : [];
+    if (!response.ok) return;
+    const { operations: available } = (await response.json()) as { operations?: unknown };
+    if (!Array.isArray(available) || !available.every((op) => typeof op === "string")) return;
+    return operations.filter((op) => available.includes(op));
   } catch {
-    return [];
+    return;
   }
+}
+
+// Only cold starts wait for the probe. A single background refresh serves all HTTP
+// sessions, and the API still enforces its operation switch on every call and poll.
+function availableOperations() {
+  if (capabilities && capabilities.expires > Date.now()) return capabilities.operations;
+  refreshing ??= readCapabilities().then((result) => {
+    const available = result ?? capabilities?.operations ?? [];
+    capabilities = { expires: Date.now() + 30_000, operations: available };
+    refreshing = undefined;
+    return available;
+  });
+  return capabilities?.operations ?? refreshing;
 }
 
 /** Navigation results rely on find-symbol and read-code. Include source search only
  * when the API supports at least one selected navigation tool. */
 export async function resolveExperimentalTools(experimentalTools: readonly ExperimentalTool[]) {
   if (!experimentalTools.includes(CODE_NAVIGATION)) return { experimentalTools, intelligence: [] };
-  if (!capabilities || capabilities.expires <= Date.now()) {
-    capabilities = { expires: Date.now() + 30_000, result: readCapabilities() };
-  }
-  const available = await capabilities.result;
-  const intelligence = operations.filter((op) => available.includes(op));
+  const intelligence = await availableOperations();
   if (!intelligence.length) {
     return {
       experimentalTools: experimentalTools.filter((tool) => tool !== CODE_NAVIGATION),
