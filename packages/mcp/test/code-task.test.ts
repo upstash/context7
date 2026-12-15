@@ -23,6 +23,7 @@ import {
   clientDeclaresTasks,
   createCodeTask,
   getCodeTask,
+  parseCodeTaskId,
   pollSeconds,
 } from "../src/lib/code-task.js";
 import { codeToolResult, registerCodeTools } from "../src/lib/code-tools.js";
@@ -70,8 +71,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const poll = (seconds: number, taskId = TASK, context = CALLER) =>
-  getCodeTask(taskId, context, codeToolResult, T0 + seconds * 1000);
+const available = new Set(["grep-code"] as const);
+const poll = async (seconds: number, taskId = TASK, context = CALLER) =>
+  getCodeTask(parseCodeTaskId(taskId, available), context, codeToolResult, T0 + seconds * 1000);
 
 test.each([
   ["grep-code", "legacy"],
@@ -291,12 +293,14 @@ describe("getCodeTask", () => {
 describe("cancelCodeTask", () => {
   test("deletes the API's task, and rejects an unknown one", async () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
-    await cancelCodeTask(TASK, CALLER);
+    await cancelCodeTask(parseCodeTaskId(TASK, available), CALLER);
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(String(url)).toMatch(new RegExp(`/v2/code/tasks/${API_TASK}$`));
     expect(init?.method).toBe("DELETE");
     fetchMock.mockResolvedValueOnce(Response.json({ error: "task_not_found" }, { status: 404 }));
-    await expect(cancelCodeTask(TASK, CALLER)).rejects.toThrow("Unknown task");
+    await expect(cancelCodeTask(parseCodeTaskId(TASK, available), CALLER)).rejects.toThrow(
+      "Unknown task"
+    );
   });
 });
 
@@ -453,7 +457,11 @@ describe("over MCP", () => {
     );
     for (const method of ["tasks/get", "tasks/update", "tasks/cancel"]) {
       expect((await call(method, "abc")).error).toMatchObject({ code: -32602 });
+      expect((await call(method, `find-callees.${API_TASK}`)).error).toMatchObject({
+        code: -32602,
+      });
       expect((await call(method, TASK, false)).error).toMatchObject({ code: -32021 });
     }
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });
