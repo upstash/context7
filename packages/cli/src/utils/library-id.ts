@@ -21,10 +21,10 @@ export function recoverLibraryId(input: string): string {
   // Scoop installs Git under apps/git/<version> with a "current" junction.
   // Discard either form before recovering the library ID.
   const scoopMatch = normalized.match(
-    /^[A-Za-z]:\/.*\/apps\/git\/(?:v?\d+(?:\.\d+)+[^/]*|current)\/(.+)$/i
+    /^[A-Za-z]:.*\/apps\/git\/(?:v?\d+(?:\.\d+)+[^/]*|current)\/(.+)$/i
   );
   if (scoopMatch) return `/${scoopMatch[1]}`;
 
-  const match = normalized.match(/^[A-Za-z]:\/.*?\/(?:Git|PortableGit|git-bash)\/(.+)$/i);
+  const match = normalized.match(/^[A-Za-z]:.*?\/(?:Git|PortableGit|git-bash)\/(.+)$/i);
   return match ? `/${match[1]}` : input;
 }
