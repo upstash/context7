@@ -2422,11 +2422,17 @@ describe("hosted monthly quota sign-in", () => {
             {
               text: expect.stringContaining(
                 command === "/mcp login context7"
-                  ? "Sign in free for 1,000 API calls/month with `/mcp login context7` in this chat. No paid subscription required."
+                  ? "Sign in free for 1,000 API calls/month. Choose Reconnect if Codex shows it. Only in Codex CLI, if no prompt appears, use `/mcp login context7`. No paid subscription required."
                   : "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required."
               ),
             },
           ]);
+          const challenge = result._meta?.["mcp/www_authenticate"];
+          if (command === "/mcp login context7") {
+            expect(challenge).toEqual([expect.stringContaining('error="insufficient_scope"')]);
+          } else if (!command.startsWith("https://")) {
+            expect(challenge).toBeUndefined();
+          }
           const aliasHint = "Use your configured server name";
           if (
             command === "/mcp" ||
@@ -2567,6 +2573,7 @@ describe("hosted monthly quota sign-in", () => {
     ["legacy", "Claude-User", "Claude-User"],
     ["modern", "claude-code", "Claude-User"],
     ["modern", "claude-ai", "codex-mcp-client/1"],
+    ["modern", "claude-desktop", "node/1"],
     ["modern", "Visual Studio Code - Insiders", "codex-mcp-client/1"],
   ];
   test.each(nativeClients)(

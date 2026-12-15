@@ -265,9 +265,10 @@ function quotaSignIn(meta: unknown, ctx: ClientContext, userAgent: string | null
     case "codex-cli":
     case "codex":
     case "codex-mcp-client":
-      // Codex summarizes tool errors. Keep the free allowance in the action itself.
+      // Desktop and CLI share a client ID. Desktop offers Reconnect; only the CLI accepts /mcp.
       return {
-        message: `Context7 anonymous monthly limit reached. Tell the user how to continue, including the free allowance: Sign in free for 1,000 API calls/month with \`/mcp login context7\` in this chat. No paid subscription required. Approve in your browser, then reply “retry”. ${serverHint}`,
+        useToolChallenge: true,
+        message: `Context7 anonymous monthly limit reached. Tell the user how to continue, including the free allowance: Sign in free for 1,000 API calls/month. Choose Reconnect if Codex shows it. Only in Codex CLI, if no prompt appears, use \`/mcp login context7\`. No paid subscription required. Approve in your browser, then reply “retry”. ${serverHint}`,
       };
     case "gemini-cli-mcp-client":
     case "gemini-cli":
@@ -291,26 +292,25 @@ function quotaSignIn(meta: unknown, ctx: ClientContext, userAgent: string | null
       return { useHttpChallenge: true };
     }
   }
-  return {};
+  return { useToolChallenge: true };
 }
 
 // A transport-level 401 hides the instructions from CLI users. ChatGPT instead
 // consumes an OAuth challenge on the tool result, even without a recognizable UA.
 export function quotaToolError({
   message,
-  useHttpChallenge,
+  useToolChallenge,
 }: NonNullable<ClientContext["hostedSignIn"]>) {
   return {
     isError: true,
     content: [{ type: "text" as const, text: message ?? fallback }],
-    ...(!message &&
-      !useHttpChallenge && {
-        _meta: {
-          "mcp/www_authenticate": [
-            `${bearerChallenge("/mcp")}, error="insufficient_scope", error_description="${limit}"`,
-          ],
-        },
-      }),
+    ...(useToolChallenge && {
+      _meta: {
+        "mcp/www_authenticate": [
+          `${bearerChallenge("/mcp")}, error="insufficient_scope", error_description="${limit}"`,
+        ],
+      },
+    }),
   };
 }
 
