@@ -104,6 +104,40 @@ test.each([
   expect((await fetchCodeTask(API_TASK, CALLER, "find-callers")).outcome).toBe(outcome);
 });
 
+test.each([
+  [409, "stale_target", "invalid"],
+  [409, "stale_page", "invalid"],
+  [404, "operation_unavailable", "unavailable"],
+] as const)(
+  "classifies %s %s on both a direct call and a replay",
+  async (status, error, outcome) => {
+    const { fetchCodeTask, fetchLibraryCode } = await import("../src/lib/api.js");
+    const message = "Use the API's recovery instructions.";
+    const reply = () => Response.json({ error, message }, { status, headers: created() });
+    fetchMock.mockResolvedValueOnce(reply()).mockResolvedValueOnce(reply());
+    const direct = await fetchLibraryCode(
+      { libraryId: "/honojs/hono", operation: "callers", pattern: "serve" },
+      CALLER,
+      "find-callers"
+    );
+    const replay = await fetchCodeTask(API_TASK, CALLER, "find-callers");
+    expect(direct).toMatchObject({ data: message, outcome });
+    expect(replay).toMatchObject({ data: message, outcome, createdAt: T0 });
+    expect(replay.ended).toBeUndefined();
+    expect(console.error).not.toHaveBeenCalled();
+  }
+);
+
+test("a replay keeps unrelated 404s indistinguishable from an unknown task", async () => {
+  const { fetchCodeTask } = await import("../src/lib/api.js");
+  fetchMock.mockResolvedValueOnce(Response.json({ error: "library_not_found" }, { status: 404 }));
+  expect(await fetchCodeTask(API_TASK, CALLER, "find-callers")).toEqual({
+    data: "",
+    outcome: "not_found",
+    ended: "unknown",
+  });
+});
+
 describe("clientDeclaresTasks", () => {
   const envelope = (capabilities: unknown, meta: object = MODERN) => ({
     ...meta,

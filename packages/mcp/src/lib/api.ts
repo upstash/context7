@@ -346,6 +346,11 @@ async function codeErrorAnswer(
       ...transient,
     };
   const message = await parseErrorResponse(response, context);
+  // Navigation also reports expected outcomes in non-2xx JSON responses.
+  if (response.status === 409 && (code === "stale_target" || code === "stale_page"))
+    return { data: message, outcome: "invalid" };
+  if (response.status === 404 && code === "operation_unavailable")
+    return { data: message, outcome: "unavailable" };
   // For a git tag, index_failed means that the tag may not exist; the message lists the docs
   // versions, and the caller's hint says how to call again with one.
   if (code === "index_failed" && indexFailedHint)
@@ -556,7 +561,14 @@ export async function fetchCodeTask(
       async (response): Promise<CodeTaskAnswer> => {
         const created = Number(response.headers.get("X-Context7-Task-Created"));
         const createdAt = Number.isFinite(created) && created > 0 ? created : undefined;
-        if (response.status === 404) return { data: "", outcome: "not_found", ended: "unknown" };
+        if (response.status === 404) {
+          // A live replay can return the operation's own 404 after it was disabled.
+          // Keep all other 404s opaque, including another caller's task.
+          const body =
+            method === "GET" ? await readJson<{ error?: string }>(response.clone()) : undefined;
+          if (body?.error !== "operation_unavailable")
+            return { data: "", outcome: "not_found", ended: "unknown" };
+        }
         if (response.status === 410)
           return { data: "", outcome: "not_found", ended: "cancelled", createdAt };
         if (method === "DELETE") return { data: "", outcome: "success" };
