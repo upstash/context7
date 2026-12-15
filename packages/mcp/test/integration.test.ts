@@ -966,13 +966,14 @@ describe("experimental tools", () => {
     );
   });
 
-  test("asks clients to load the docs tools up front without a test", async () => {
-    const tools = await withClient(httpUrl, async (client) => (await client.listTools()).tools);
-    for (const name of [RESOLVE_LIBRARY_ID_TOOL, QUERY_DOCS_TOOL]) {
-      expect(tools.find((t) => t.name === name)?._meta).toMatchObject({
-        "anthropic/alwaysLoad": true,
-        "antigravity/alwaysLoad": true,
-      });
+  test("requests eager loading in Claude Code and leaves Antigravity loading at its default", async () => {
+    for (const transport of [httpTransport(httpUrl), stdioTransport(childEnv)]) {
+      const { tools } = await withTransport(transport, (client) => client.listTools());
+      for (const name of [RESOLVE_LIBRARY_ID_TOOL, QUERY_DOCS_TOOL]) {
+        const meta = tools.find((tool) => tool.name === name)?._meta;
+        expect(meta?.["anthropic/alwaysLoad"]).toBe(true);
+        expect(meta).not.toHaveProperty("antigravity/alwaysLoad");
+      }
     }
   });
 
