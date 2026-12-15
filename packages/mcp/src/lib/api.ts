@@ -9,6 +9,7 @@ import {
 import type { DocsFeedback, UpgradeGuideRequest } from "./experimental-tools.js";
 import {
   DIFF_CODE_TOOL,
+  INTELLIGENCE_TOOLS,
   experimentalToolsFromChoice,
   GET_UPGRADE_GUIDE_TOOL,
   type CodeTool,
@@ -379,6 +380,16 @@ export async function fetchLibraryCode(
   const version = codeVersion(request);
   if (version) params.set("version", version);
   if (request.operation) params.set("operation", request.operation);
+  for (const field of [
+    "to",
+    "to_path",
+    "max_depth",
+    "max_paths",
+    "include_tests",
+    "generation",
+  ] as const) {
+    if (request[field] !== undefined) params.set(field, String(request[field]));
+  }
   if (request.pattern !== undefined) params.set("pattern", request.pattern);
   if (request.fixed_strings) params.set("fixed_strings", "true");
   if (request.ignore_case) params.set("ignore_case", "true");
@@ -501,6 +512,16 @@ async function codeAnswer(
   }
   const text = await response.text();
   if (!text) return { data: "No source results for this query.", outcome: "not_found" };
+  switch (response.headers.get("X-Context7-Code-Outcome")) {
+    case "empty":
+      return { data: text, outcome: "not_found" };
+    case "stale_target":
+    case "ambiguous":
+      return { data: text, outcome: "invalid" };
+    case "unsupported":
+    case "inconclusive":
+      return { data: text, outcome: "unavailable" };
+  }
   return { data: text, outcome: isEmptyCodeResult(text) ? "not_found" : "success" };
 }
 
@@ -527,6 +548,8 @@ export async function fetchCodeTask(
   try {
     const url = new URL(`${CONTEXT7_API_BASE_URL}/v2/code/tasks/${encodeURIComponent(taskId)}`);
     const headers = generateHeaders(context);
+    headers["X-Context7-Code-Operation"] =
+      Object.entries(INTELLIGENCE_TOOLS).find(([, name]) => name === tool)?.[0] ?? "legacy";
     const abortSignal = AbortSignal.timeout(API_TIMEOUT_MS);
     return await observeUpstreamRequest(
       "fetch_code",

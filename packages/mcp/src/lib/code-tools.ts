@@ -1,5 +1,6 @@
 import type { CallToolResult, McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { combinedOperations } from "./code-intelligence.js";
 import { fetchLibraryCode, fetchLibraryDiff } from "./api.js";
 import { clientDeclaresTasks, createCodeTask, registerCodeTaskHandlers } from "./code-task.js";
 import { maybeElicitAuthSignIn } from "./auth/auth-prompt.js";
@@ -13,6 +14,7 @@ import {
   GLOB_CODE_TOOL,
   GREP_CODE_TOOL,
   READ_CODE_TOOL,
+  INTELLIGENCE_TOOLS,
   type CodeTool,
 } from "./tool-names.js";
 import {
@@ -332,6 +334,141 @@ const readSchema = z.object({
   limit: bounded(1, 10_000).describe(`The number of lines to read (at most ${MAX_READ_LINES})`),
 });
 
+function safePath(value: string): boolean {
+  const file = value.replace(/#L[1-9]\d{0,8}$/, "");
+  return (
+    !/[\\:#\p{Cc}]/u.test(file) &&
+    !file.split("/").some((part) => !part || part === "." || part === "..")
+  );
+}
+const pilotPath = z
+  .string()
+  .trim()
+  .min(1)
+  .max(500)
+  .refine(safePath, "Use a repository-relative path.")
+  .describe("Declaration file relative to the repository, optionally with #L40.");
+const pilotFields = {
+  repo: libraryFields.repo.trim().min(1).max(1000).describe(libraryFields.repo.description!),
+  version: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(libraryFields.version.description!),
+};
+const pilotPage = {
+  head_limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(50)
+    .optional()
+    .describe("Distinct results per page, default 10."),
+  offset: z
+    .number()
+    .int()
+    .min(0)
+    .max(10000)
+    .optional()
+    .describe("Skip results. Reuse the returned target ID for later pages."),
+};
+const target = z
+  .string()
+  .trim()
+  .min(1)
+  .max(1000)
+  .describe("Qualified symbol name or c7: target ID. Omit the file hint with an ID.");
+const directFields = { ...pilotFields, target, path: pilotPath.optional(), ...pilotPage };
+function validTarget(arg: { target: string; path?: string; offset?: number }) {
+  return arg.target.startsWith("c7:") ? !arg.path : !arg.offset;
+}
+const directSchema = z
+  .strictObject(directFields)
+  .refine(validTarget, "Use a target ID without path for later pages.");
+const impactSchema = z
+  .strictObject({
+    ...directFields,
+    max_depth: z
+      .number()
+      .int()
+      .min(1)
+      .max(3)
+      .optional()
+      .describe("Maximum reverse hops, default 2."),
+    include_tests: z
+      .boolean()
+      .optional()
+      .describe("Include reachable test candidates, default true."),
+  })
+  .refine(validTarget, "Use a target ID without path for later pages.");
+const traceSchema = z
+  .strictObject({
+    ...pilotFields,
+    from: target,
+    to: target,
+    from_path: pilotPath.optional(),
+    to_path: pilotPath.optional(),
+    max_depth: z
+      .number()
+      .int()
+      .min(1)
+      .max(5)
+      .optional()
+      .describe("Maximum directed hops, default 3."),
+    max_paths: z
+      .number()
+      .int()
+      .min(1)
+      .max(3)
+      .optional()
+      .describe("Maximum tied shortest paths, default 1."),
+  })
+  .refine(
+    (arg) =>
+      validTarget({ target: arg.from, path: arg.from_path }) &&
+      validTarget({ target: arg.to, path: arg.to_path }) &&
+      (arg.from !== arg.to || arg.from_path !== arg.to_path),
+    "Use distinct endpoints and omit file hints with IDs."
+  );
+const discoveryFields = {
+  ...pilotFields,
+  path: pilotPath
+    .refine((s) => !s.includes("#"))
+    .optional()
+    .describe("Restrict to this repository file or directory."),
+  head_limit: pilotPage.head_limit,
+  offset: z
+    .number()
+    .int()
+    .min(0)
+    .max(10000)
+    .optional()
+    .describe("Skip results within the returned generation."),
+  generation: z
+    .string()
+    .regex(/^[a-zA-Z0-9_-]{1,128}$/)
+    .optional()
+    .describe("Reuse the generation and commit when paging."),
+};
+const validPage = (arg: { offset?: number; generation?: string }) =>
+  !arg.offset || !!arg.generation;
+const discoverSchema = z
+  .strictObject({
+    ...discoveryFields,
+    query: z
+      .string()
+      .trim()
+      .min(1)
+      .max(1000)
+      .describe("Describe one behavior. Omit secrets and private code."),
+  })
+  .refine(validPage, "Supply generation for a later page.");
+const mapSchema = z
+  .strictObject(discoveryFields)
+  .refine(validPage, "Supply generation for a later page.");
+
 const SYMBOL_OPERATIONS = ["definition", "references", "outline"] as const;
 
 const symbolSchema = z.object({
@@ -536,7 +673,8 @@ async function recordedAnswer(
  */
 export function registerCodeTools(
   server: McpServer,
-  getClientContext: (toolCtx: ServerContext) => ClientContext
+  getClientContext: (toolCtx: ServerContext) => ClientContext,
+  intelligence: ClientContext["intelligence"] = []
 ): void {
   const run = async (tool: CodeTool, request: CodeRequest | string, toolCtx: ServerContext) => {
     const ctx = getClientContext(toolCtx);
@@ -562,7 +700,12 @@ export function registerCodeTools(
   };
 
   // The Tasks extension's methods, only where tasks can be stored (see index.ts).
-  registerCodeTaskHandlers(server, getClientContext, codeToolResult);
+  registerCodeTaskHandlers(
+    server,
+    getClientContext,
+    codeToolResult,
+    intelligence.map((op) => INTELLIGENCE_TOOLS[op])
+  );
 
   server.registerTool(
     GREP_CODE_TOOL,
@@ -644,30 +787,193 @@ export function registerCodeTools(
     (input: z.infer<typeof readSchema>, toolCtx) => run(READ_CODE_TOOL, readRequest(input), toolCtx)
   );
 
-  server.registerTool(
-    FIND_SYMBOL_TOOL,
-    {
-      title: "Find Repository Symbol",
-      description: `Code navigation by symbol name in a repository's source at one version (by default the one its Context7 docs describe, or the default branch head), like an editor's go-to-definition on a checkout of that version.
+  const direct = (
+    operation: "callers" | "callees",
+    { repo, version, target, ...page }: z.infer<typeof directSchema>
+  ): CodeRequest => ({ ...repoTarget(repo, version), operation, pattern: target, ...page });
+  const trace = ({
+    repo,
+    version,
+    from,
+    from_path,
+    ...params
+  }: z.infer<typeof traceSchema>): CodeRequest => ({
+    ...repoTarget(repo, version),
+    operation: "trace",
+    pattern: from,
+    path: from_path,
+    ...params,
+  });
+  const combined = combinedOperations(intelligence);
+  for (const operation of intelligence) {
+    if (combined.some((op) => op === operation)) continue;
+    const name = INTELLIGENCE_TOOLS[operation];
+    const common = { annotations: ANNOTATIONS };
+    if (operation === "callers" || operation === "callees") {
+      const incoming = operation === "callers";
+      server.registerTool(
+        name,
+        {
+          ...common,
+          title: incoming ? "Find Direct Callers" : "Find Direct Callees",
+          description:
+            (incoming
+              ? "Who directly calls a known function or method? Returns callers and invocation lines. Use find-symbol references for imports or value uses."
+              : "What does this function directly invoke? Returns outgoing calls in source order with invocation lines. Nested callback bodies have their own calls.") +
+            " Indexed public TypeScript and JavaScript only. Partial results cannot rule out calls. " +
+            THIRD_PARTY,
+          inputSchema: directSchema,
+        },
+        (input: z.infer<typeof directSchema>, ctx) => run(name, direct(operation, input), ctx)
+      );
+    } else if (operation === "trace") {
+      server.registerTool(
+        name,
+        {
+          ...common,
+          title: "Trace a Static Call Path",
+          description:
+            "Can one known symbol reach another through a bounded chain of static calls? Each hop cites its source. Indexed public TypeScript and JavaScript only. This cannot prove runtime execution. " +
+            THIRD_PARTY,
+          inputSchema: traceSchema,
+        },
+        (input: z.infer<typeof traceSchema>, ctx) => run(name, trace(input), ctx)
+      );
+    } else if (operation === "impact") {
+      server.registerTool(
+        name,
+        {
+          ...common,
+          title: "Analyze Change Impact",
+          description:
+            "Plan a change to a known symbol. Follow incoming calls across levels to callers and test candidates with distance and evidence. Indexed public TypeScript and JavaScript only. Static links cannot establish breakage or test coverage. " +
+            THIRD_PARTY,
+          inputSchema: impactSchema,
+        },
+        ({ repo, version, target, ...params }: z.infer<typeof impactSchema>, ctx) =>
+          run(name, { ...repoTarget(repo, version), operation, pattern: target, ...params }, ctx)
+      );
+    } else if (operation === "discover") {
+      server.registerTool(
+        name,
+        {
+          ...common,
+          title: "Find Code by Behavior",
+          description:
+            "Locate an implementation by describing behavior without a known identifier. Inspect ranked source candidates before making claims. Prefer grep-code for exact text and query-docs for usage. " +
+            THIRD_PARTY,
+          inputSchema: discoverSchema,
+        },
+        ({ repo, version, query, ...params }: z.infer<typeof discoverSchema>, ctx) =>
+          run(name, { ...repoTarget(repo, version), operation, pattern: query, ...params }, ctx)
+      );
+    } else if (operation === "map") {
+      server.registerTool(
+        name,
+        {
+          ...common,
+          title: "Map Repository Modules",
+          description:
+            "Orient yourself in an unfamiliar repository or folder. See representative exports and available package entry points with source locations. Use find-symbol outline for one known file. " +
+            THIRD_PARTY,
+          inputSchema: mapSchema,
+        },
+        ({ repo, version, ...params }: z.infer<typeof mapSchema>, ctx) =>
+          run(name, { ...repoTarget(repo, version), operation, ...params }, ctx)
+      );
+    }
+  }
+
+  const description = `Code navigation by symbol name in a repository's source at one version (by default the one its Context7 docs describe, or the default branch head), like an editor's go-to-definition on a checkout of that version.
 
 operation:
 - definition: where a symbol is defined, e.g. "createClient", "Client.send" or "tokio::time::timeout". Optional path: a library file that uses the symbol, to pick the right definition
 - references: where a symbol is used, as whole-word name matches without comments and strings (compiler-resolved for a few libraries; the result says which)
 - outline: the symbols of the file in path, or the library's exported API without path
 
-${THIRD_PARTY}`,
-      inputSchema: z.preprocess(
-        (args) =>
-          clampNumbers({ head_limit: [1, 500], offset: [0, 10_000] })(
-            aliasArgs({
-              ...LIBRARY_ALIASES,
-              symbol: ["pattern", "name", "query"],
-              path: ["file_path", "filePath", "file"],
-              head_limit: HEAD_LIMIT_ALIASES,
-            })(args)
-          ),
-        symbolSchema
-      ),
+${THIRD_PARTY}`;
+  const normalizeSymbolArgs = (args: unknown) =>
+    clampNumbers({ head_limit: [1, 500], offset: [0, 10_000] })(
+      aliasArgs({
+        ...LIBRARY_ALIASES,
+        symbol: ["pattern", "name", "query"],
+        path: ["file_path", "filePath", "file"],
+        head_limit: HEAD_LIMIT_ALIASES,
+      })(args)
+    );
+  if (combined.length) {
+    const schema = symbolSchema.extend({
+      operation: z.enum([...SYMBOL_OPERATIONS, ...combined]).default("definition"),
+      ...(combined.includes("trace")
+        ? {
+            to: target
+              .optional()
+              .describe("Destination symbol for trace. Use symbol for the start."),
+            to_path: pilotPath.optional(),
+            max_depth: traceSchema.shape.max_depth,
+            max_paths: traceSchema.shape.max_paths,
+          }
+        : {}),
+    });
+    server.registerTool(
+      FIND_SYMBOL_TOOL,
+      {
+        title: "Find Repository Symbol",
+        description:
+          description +
+          "\nStatic call evidence for indexed public TypeScript and JavaScript only. " +
+          combined
+            .map((op) =>
+              op === "callers"
+                ? "callers finds incoming calls."
+                : op === "callees"
+                  ? "callees lists outgoing calls."
+                  : "trace follows directed calls from 'symbol' to the destination 'to' within max_depth."
+            )
+            .join(" "),
+        inputSchema: z.preprocess(normalizeSymbolArgs, schema),
+        annotations: ANNOTATIONS,
+      },
+      (input: z.infer<typeof schema>, ctx) => {
+        const { operation, repo, version, symbol, path, ...params } = input;
+        if (operation === "trace") {
+          const parsed = traceSchema.safeParse({
+            repo,
+            version,
+            from: symbol,
+            from_path: path,
+            ...params,
+          });
+          return run(
+            INTELLIGENCE_TOOLS[operation],
+            parsed.success
+              ? trace(parsed.data)
+              : "Provide a start symbol, destination to and valid path bounds.",
+            ctx
+          );
+        }
+        if (operation === "callers" || operation === "callees") {
+          const parsed = directSchema.safeParse({ repo, version, target: symbol, path, ...params });
+          return run(
+            INTELLIGENCE_TOOLS[operation],
+            parsed.success
+              ? direct(operation, parsed.data)
+              : "Provide a symbol and valid direct lookup parameters.",
+            ctx
+          );
+        }
+        return run(FIND_SYMBOL_TOOL, symbolRequest({ ...input, operation }), ctx);
+      }
+    );
+    return;
+  }
+
+  server.registerTool(
+    FIND_SYMBOL_TOOL,
+    {
+      title: "Find Repository Symbol",
+      description,
+      inputSchema: z.preprocess(normalizeSymbolArgs, symbolSchema),
       annotations: ANNOTATIONS,
     },
     (input: z.infer<typeof symbolSchema>, toolCtx) =>

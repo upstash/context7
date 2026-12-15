@@ -9,7 +9,7 @@ import {
 import { z } from "zod";
 import { fetchCodeTask, indexingMessage, type CodeTaskAnswer } from "./api.js";
 import { recordToolCallOutcome } from "./telemetry-runtime.js";
-import { CODE_TOOL_NAMES, type CodeTool } from "./tool-names.js";
+import { CODE_TOOL_NAMES, CODE_TASK_TOOLS, type CodeTool } from "./tool-names.js";
 import type { ClientContext, ContextResponse } from "./types.js";
 
 // MCP tasks for the code tools (the Tasks extension, SEP-2663). When a code tool call finds the
@@ -84,7 +84,7 @@ function parseCodeTaskId(taskId: string): { tool: CodeTool; apiTaskId: string } 
   const dot = taskId.indexOf(".");
   const tool = taskId.slice(0, dot) as CodeTool;
   const apiTaskId = taskId.slice(dot + 1);
-  if (dot < 1 || !CODE_TOOL_NAMES.includes(tool) || !/^[A-Za-z0-9_-]+$/.test(apiTaskId))
+  if (dot < 1 || !CODE_TASK_TOOLS.includes(tool) || !/^[A-Za-z0-9_-]+$/.test(apiTaskId))
     return null;
   return { tool, apiTaskId };
 }
@@ -185,23 +185,27 @@ const taskParams = z.object({ taskId: z.string().min(1).max(MAX_TASK_ID_LENGTH) 
 export function registerCodeTaskHandlers(
   server: McpServer,
   getClientContext: (toolCtx: ServerContext) => ClientContext,
-  toResult: ToolResult
+  toResult: ToolResult,
+  pilotTools: readonly CodeTool[] = []
 ): void {
-  const context = (toolCtx: ServerContext): ClientContext => {
+  const available = new Set<CodeTool>([...CODE_TOOL_NAMES, ...pilotTools]);
+  const context = (toolCtx: ServerContext, taskId: string): ClientContext => {
     if (!clientDeclaresTasks(toolCtx.mcpReq.envelope))
       throw new MissingRequiredClientCapabilityError({
         requiredCapabilities: { extensions: { [TASKS_EXTENSION]: {} } },
       });
+    const id = parseCodeTaskId(taskId);
+    if (!id || !available.has(id.tool)) throw unknownTask();
     return getClientContext(toolCtx);
   };
   server.server.setRequestHandler("tasks/get", { params: taskParams }, ({ taskId }, toolCtx) =>
-    getCodeTask(taskId, context(toolCtx), toResult)
+    getCodeTask(taskId, context(toolCtx, taskId), toResult)
   );
   server.server.setRequestHandler(
     "tasks/cancel",
     { params: taskParams },
     async ({ taskId }, toolCtx) => {
-      await cancelCodeTask(taskId, context(toolCtx));
+      await cancelCodeTask(taskId, context(toolCtx, taskId));
       return {};
     }
   );
@@ -210,8 +214,8 @@ export function registerCodeTaskHandlers(
     "tasks/update",
     { params: taskParams },
     async ({ taskId }, toolCtx) => {
-      context(toolCtx);
-      if (!parseCodeTaskId(taskId)) throw unknownTask();
+      context(toolCtx, taskId);
+
       return {};
     }
   );

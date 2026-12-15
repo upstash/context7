@@ -45,6 +45,7 @@ import {
   loadInstructionsExperiment,
 } from "./lib/instructions-experiment.js";
 import { aliasArgs, GLOBAL_ALIASES, QUERY_DOCS_ALIASES } from "./lib/tool-args.js";
+import { selectedOperations, intelligenceInstructions } from "./lib/code-intelligence.js";
 import { registerExperimentalTools } from "./lib/experimental-tools.js";
 import { serverInstructions } from "./lib/server-instructions.js";
 import { queryDocsDescription, resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
@@ -297,7 +298,8 @@ function createMcpServer(
   mcpContext: McpRequestContext,
   experimentalTools: readonly ExperimentalTool[],
   signedIn: boolean,
-  teamMember?: TeamMember
+  teamMember?: TeamMember,
+  intelligence: NonNullable<ClientContext["intelligence"]> = []
 ) {
   const enabled: ReadonlySet<ExperimentalTool> = new Set(experimentalTools);
   const session = instructionsExperiment.sessionConfig(requestContext.getStore()?.instructionsArm);
@@ -339,11 +341,12 @@ function createMcpServer(
       "resources/templates/list": STATIC_CACHE_HINT,
       "server/discover": callerHint,
     },
-    instructions: serverInstructions({
-      base: session.instructions,
-      codeTools: enabled.has(CODE_TOOLS),
-      feedbackRequest: enabled.has(SUBMIT_DOCS_FEEDBACK_TOOL),
-    }),
+    instructions:
+      serverInstructions({
+        base: session.instructions,
+        codeTools: enabled.has(CODE_TOOLS),
+        feedbackRequest: enabled.has(SUBMIT_DOCS_FEEDBACK_TOOL),
+      }) + intelligenceInstructions(intelligence),
   };
   const server = mcpInstrumentation
     ? mcpInstrumentation.createServer(serverInfo, serverOptions, mcpContext)
@@ -495,7 +498,7 @@ function createMcpServer(
     }
   );
 
-  registerExperimentalTools(server, getClientContext, enabled, session.toolMeta);
+  registerExperimentalTools(server, getClientContext, enabled, session.toolMeta, intelligence);
 
   return server;
 }
@@ -593,7 +596,8 @@ async function main() {
           mcpContext,
           context?.experimentalTools ?? [],
           !!context?.apiKey,
-          context?.teamMember
+          context?.teamMember,
+          context?.intelligence
         );
       },
       {
@@ -703,6 +707,10 @@ async function main() {
             : isSnapshotEnabled()
               ? snapshotExperimentalTools(apiKey)
               : await fetchExperimentalTools(context);
+        context.intelligence = await selectedOperations(
+          context.experimentalTools,
+          req.query.intelligence
+        );
         // The caller's teamspace, from the in-memory snapshot: its skills are listed next to
         // context7-mcp. Over stdio, or without the snapshot, there is none.
         context.teamMember = req.method === "POST" ? teamMemberOf(apiKey) : undefined;
@@ -938,6 +946,10 @@ async function main() {
               `Could not read your experimental tools choice: ${cause}. The server lists no experimental tools until it restarts.`
             )
         );
+    const intelligence = await selectedOperations(
+      stdioExperimentalTools,
+      process.env.CONTEXT7_CODE_INTELLIGENCE
+    );
     const rawStdioTransport = new StdioServerTransport();
     const stdioTransport = mcpInstrumentation
       ? mcpInstrumentation.instrumentStdioTransport(rawStdioTransport)
@@ -945,7 +957,13 @@ async function main() {
 
     const stdioHandle = serveStdio(
       (mcpContext) => {
-        const server = createMcpServer(mcpContext, stdioExperimentalTools, !!stdioApiKey);
+        const server = createMcpServer(
+          mcpContext,
+          stdioExperimentalTools,
+          !!stdioApiKey,
+          undefined,
+          intelligence
+        );
 
         // Capture client info from MCP initialize handshake (stdio only — HTTP
         // mode plumbs client info through requestContext per request).

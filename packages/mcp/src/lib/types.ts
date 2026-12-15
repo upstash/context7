@@ -1,4 +1,4 @@
-import type { ExperimentalTool, ToolCallOutcome } from "./tool-names.js";
+import type { ExperimentalTool, IntelligenceOperation, ToolCallOutcome } from "./tool-names.js";
 import type { TeamMember } from "./team-skills-snapshot.js";
 
 export interface SearchResult {
@@ -64,7 +64,13 @@ export type CodeRequest = {
   libraryId: string;
   /** A git tag, or a commit from a result header. A version suffix on libraryId also works. */
   version?: string;
-  operation?: CodeOperation;
+  operation?: CodeOperation | IntelligenceOperation;
+  to?: string;
+  to_path?: string;
+  max_depth?: number;
+  max_paths?: number;
+  include_tests?: boolean;
+  generation?: string;
   pattern?: string;
   fixed_strings?: boolean;
   ignore_case?: boolean;
@@ -140,6 +146,7 @@ export interface ClientContext {
    * `X-Context7-Code-Tools: 1` too.
    */
   experimentalTools?: readonly ExperimentalTool[];
+  intelligence?: readonly IntelligenceOperation[];
   /** The caller's arm in the server instructions A/B test; sent on API calls (see encryption.ts). */
   instructionsArm?: InstructionsArm;
   /** The caller in its teamspace (`teamMemberOf`), whose skills are served next to context7-mcp. */

@@ -15,7 +15,18 @@ export const CODE_TOOL_NAMES = [
   READ_CODE_TOOL,
   FIND_SYMBOL_TOOL,
 ] as const;
-export type CodeTool = (typeof CODE_TOOL_NAMES)[number];
+// Deliberately outside EXPERIMENTAL_TOOL_NAMES. Legacy "all" never opts in.
+export const INTELLIGENCE_TOOLS = {
+  callers: "find-callers",
+  callees: "find-callees",
+  trace: "trace-call-path",
+  discover: "search-code",
+  impact: "analyze-impact",
+  map: "get-repo-map",
+} as const;
+export type IntelligenceOperation = keyof typeof INTELLIGENCE_TOOLS;
+export const CODE_TASK_TOOLS = [...CODE_TOOL_NAMES, ...Object.values(INTELLIGENCE_TOOLS)] as const;
+export type CodeTool = (typeof CODE_TASK_TOOLS)[number];
 
 /** The experimental tool that lists the source code tools. */
 export const CODE_TOOLS = "code-tools" as const;
@@ -59,7 +70,7 @@ export const MCP_TOOL_NAMES = [
   RESOLVE_LIBRARY_ID_TOOL,
   GET_UPGRADE_GUIDE_TOOL,
   SUBMIT_DOCS_FEEDBACK_TOOL,
-  ...CODE_TOOL_NAMES,
+  ...CODE_TASK_TOOLS,
   DIFF_CODE_TOOL,
 ] as const;
 
