@@ -86,13 +86,5 @@ export function mcpServerCard(resourceUrl = RESOURCE_URL) {
   };
 }
 
-/**
- * Tool `_meta` that asks Claude Code and Antigravity to load the tool up front instead of
- * deferring it behind tool search. Antigravity reads its key since CLI 1.3.3 (its changelog:
- * "mark a tool as always loaded by setting `_meta: {"antigravity/alwaysLoad": true}`").
- * Other clients ignore the keys.
- */
-export const ALWAYS_LOAD_META = {
-  "anthropic/alwaysLoad": true,
-  "antigravity/alwaysLoad": true,
-} as const;
+// Antigravity can disable eager tools when its prompt budget fills up (#4189).
+export const ALWAYS_LOAD_META = { "anthropic/alwaysLoad": true } as const;
