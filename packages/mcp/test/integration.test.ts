@@ -757,6 +757,55 @@ describe("OAuth discovery", () => {
   });
 });
 
+describe("rejected request logs", () => {
+  // A 2026-07-28 envelope without the MCP-Protocol-Version header, which the SDK refuses.
+  const envelopeBody = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/list",
+    params: {
+      _meta: {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+      },
+    },
+  });
+
+  test("name the client from the User-Agent", async () => {
+    const server = await startHttpChild({
+      environment: { ...childEnv, MCP_AUTH_ENFORCEMENT: "observe" },
+      port: await getFreePort(),
+    });
+    const post = (headers: Record<string, string>) =>
+      fetch(server.url, {
+        method: "POST",
+        headers: { Accept: "application/json, text/event-stream", ...headers },
+        body: envelopeBody,
+      });
+    try {
+      const json = { "Content-Type": "application/json" };
+      expect((await post({ ...json, "User-Agent": "Probe-Client/1.2.3 (test)" })).status).toBe(400);
+      expect((await post({ ...json, "User-Agent": "" })).status).toBe(400);
+      expect((await post({ ...json, "User-Agent": "a=userAgent=x/1" })).status).toBe(400);
+      expect((await post({ "Content-Type": "text/plain", "User-Agent": "other/9" })).status).toBe(
+        415
+      );
+
+      const lines = server
+        .stderr()
+        .split("\n")
+        .filter((line) => line.startsWith("MCP handler error:"));
+      expect(lines).toHaveLength(4);
+      expect(lines[0]).toMatch(/\(version-header-missing\).* userAgent=probe-client\/1\.2\.3$/);
+      expect(lines[1]).toMatch(/ userAgent=unknown\/unknown$/);
+      expect(lines[2]).toMatch(/ userAgent=a\/1$/);
+      expect(lines[3]).toMatch(/^MCP handler error: Unsupported Media Type.* userAgent=other\/9$/);
+    } finally {
+      server.child.kill();
+    }
+  });
+});
+
 // A malformed body fails inside express.json(), which calls next(err). That
 // jumps past every 3-arg middleware — CORS, both /mcp routes (so neither the
 // auth check nor handleMcpRequest's catch runs) and the catch-all 404 — and

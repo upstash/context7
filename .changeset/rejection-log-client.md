@@ -2,4 +2,4 @@
 "@upstash/context7-mcp": patch
 ---
 
-Log the client name and version with each rejected HTTP request
+Log the User-Agent product name and version with each rejected HTTP request
