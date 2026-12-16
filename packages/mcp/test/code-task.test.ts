@@ -310,6 +310,22 @@ describe("getCodeTask", () => {
     expect((await poll(180)).status).toBe("working");
   });
 
+  test("keeps a live 503 index_failed poll working until the API stores a result", async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { error: "index_failed", message: "The source could not be indexed." },
+        { status: 503, headers: created() }
+      )
+    );
+    expect((await poll(60)).status).toBe("working");
+    expect(recordCodeRequest).toHaveBeenCalledWith(expect.any(Number), {
+      tool: "grep-code",
+      operation: "legacy",
+      phase: "poll",
+      result: "index_failed",
+    });
+  });
+
   test("completes with a stored final answer, such as a failed index, instead of waiting", async () => {
     fetchMock.mockResolvedValue(
       Response.json(

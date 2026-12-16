@@ -11,7 +11,7 @@ import { codeResult, fetchCodeTask, indexingMessage, type CodeTaskAnswer } from 
 import { recordCodeRequest, recordToolCallOutcome } from "./telemetry-runtime.js";
 import {
   CODE_TOOL_NAMES,
-  NAVIGATION_OPERATION_BY_TOOL,
+  codeTaskOperation,
   GREP_CODE_TOOL,
   FIND_SYMBOL_TOOL,
   type CodeTool,
@@ -174,7 +174,7 @@ export async function getCodeTask(
   const terminalPoll = !working && !answer.ended && !answer.stored;
   recordCodeRequest(startedAt, {
     tool: id.tool,
-    operation: id.mode ?? NAVIGATION_OPERATION_BY_TOOL[id.tool] ?? "legacy",
+    operation: codeTaskOperation(id.tool, id.mode),
     phase: answer.stored ? "stored" : "poll",
     result: answer.ended ?? (pending && !waiting ? "expired" : codeResult(answer)),
     waitSeconds:
