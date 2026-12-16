@@ -603,13 +603,21 @@ async function main() {
         // The SDK reports each 4xx answer to a malformed client request as a new
         // Error whose stack only names SDK internals, so those log
         // their message alone. If the SDK rewords them, the stacks come back.
-        onerror: (error) =>
-          console.error(
-            "MCP handler error:",
-            error instanceof Error && /^(Rejected |Unsupported Media Type)/.test(error.message)
-              ? error.message
-              : error
-          ),
+        // The message names the missing header but not who sent it, so the client is
+        // added from the request's User-Agent.
+        onerror: (error) => {
+          if (error instanceof Error && /^(Rejected |Unsupported Media Type)/.test(error.message)) {
+            const client = requestContext.getStore()?.clientInfo;
+            console.error(
+              "MCP handler error:",
+              error.message,
+              // Sent by the client, so bounded.
+              `client=${(client?.ide ?? "unknown").slice(0, 60)}/${(client?.version ?? "unknown").slice(0, 30)}`
+            );
+            return;
+          }
+          console.error("MCP handler error:", error);
+        },
       }
     );
     const mcpHandler = mcpInstrumentation
