@@ -38,7 +38,6 @@ import {
   CODE_TOOLS,
   QUERY_DOCS_TOOL,
   RESOLVE_LIBRARY_ID_TOOL,
-  SUBMIT_DOCS_FEEDBACK_TOOL,
   type ResolvedExperimentalTools,
 } from "./lib/tool-names.js";
 import {
@@ -46,9 +45,9 @@ import {
   loadInstructionsExperiment,
 } from "./lib/instructions-experiment.js";
 import { aliasArgs, GLOBAL_ALIASES, QUERY_DOCS_ALIASES } from "./lib/tool-args.js";
-import { resolveExperimentalTools, navigationInstructions } from "./lib/code-navigation.js";
+import { resolveExperimentalTools } from "./lib/code-navigation.js";
 import { registerExperimentalTools } from "./lib/experimental-tools.js";
-import { serverInstructions } from "./lib/server-instructions.js";
+import { sessionInstructions } from "./lib/server-instructions.js";
 import { queryDocsDescription, resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
 import { TASKS_EXTENSION } from "./lib/code-task.js";
 import { installProcessShutdown } from "./lib/process-shutdown.js";
@@ -301,8 +300,9 @@ function createMcpServer(
   signedIn: boolean,
   teamMember?: TeamMember
 ) {
-  const { enabled, navigation } = experimentalTools;
-  const session = instructionsExperiment.sessionConfig(requestContext.getStore()?.instructionsArm);
+  const { enabled } = experimentalTools;
+  const arm = requestContext.getStore()?.instructionsArm;
+  const session = instructionsExperiment.sessionConfig(arm);
   // The lists also differ by arm while the instructions A/B test runs.
   const callerHint =
     signedIn || enabled.size > 0 || session.privateLists ? PRIVATE_CACHE_HINT : STATIC_CACHE_HINT;
@@ -341,12 +341,7 @@ function createMcpServer(
       "resources/templates/list": STATIC_CACHE_HINT,
       "server/discover": callerHint,
     },
-    instructions: serverInstructions({
-      base: session.instructions,
-      codeTools: enabled.has(CODE_TOOLS),
-      feedbackRequest: enabled.has(SUBMIT_DOCS_FEEDBACK_TOOL),
-      navigation: navigationInstructions(navigation, experimentalTools.sourceModes),
-    }),
+    instructions: sessionInstructions(experimentalTools, session.instructions, !!arm),
   };
   const server = mcpInstrumentation
     ? mcpInstrumentation.createServer(serverInfo, serverOptions, mcpContext)
