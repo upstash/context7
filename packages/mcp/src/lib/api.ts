@@ -592,7 +592,7 @@ export async function fetchCodeTask(
           // Only a live GET can return the operation's own 404.
           if (method === "GET") {
             const answer = await codeErrorAnswer(response, context);
-            if (answer.outcome === "unavailable" || answer.outcome === "invalid") {
+            if (answer.outcome === "unavailable") {
               readPromptSignal(response, context);
               return { ...answer, createdAt, stored };
             }
