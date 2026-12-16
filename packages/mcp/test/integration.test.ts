@@ -1335,7 +1335,7 @@ describe("experimental tools", () => {
   });
 
   test("counts known tools actually advertised on each successful HTTP page", async () => {
-    async function counts() {
+    async function counts(route: "anonymous" | "oauth") {
       const lines = (await (await fetch(metricsUrl)).text()).split("\n");
       const count = (prefix: string, label = "") =>
         lines
@@ -1343,7 +1343,7 @@ describe("experimental tools", () => {
             (line) =>
               line.startsWith(prefix + "{") &&
               line.includes('network_transport="tcp"') &&
-              line.includes('context7_mcp_route="anonymous"') &&
+              line.includes(`context7_mcp_route="${route}"`) &&
               line.includes(label)
           )
           .reduce((sum, line) => sum + Number(line.split(" ").at(-1)), 0);
@@ -1357,14 +1357,20 @@ describe("experimental tools", () => {
         ),
       };
     }
-    for (const key of ["ctx7sk-exp-code-1", "ctx7sk-exp-nav-1"]) {
-      const before = await counts();
+    for (const [route, key] of [
+      ["anonymous", "ctx7sk-local-test"],
+      ["anonymous", "ctx7sk-exp-code-1"],
+      ["anonymous", "ctx7sk-exp-nav-1"],
+      ["anonymous", "ctx7sk-exp-all-1"],
+      ["oauth", "ctx7sk-exp-all-1"],
+    ] as const) {
+      const before = await counts(route);
       const names = await withClient(
-        httpUrl,
+        route === "oauth" ? `${httpUrl}/oauth` : httpUrl,
         async (client) => (await client.listTools()).tools.map((tool) => tool.name),
         key
       );
-      const after = await counts();
+      const after = await counts(route);
       expect(after.pages).toBe(before.pages + 1);
       for (const name of MCP_TOOL_NAMES) {
         expect(after.tools[name]).toBe(before.tools[name] + Number(names.includes(name)));
@@ -1798,6 +1804,24 @@ describe("experimental tools", () => {
 
       expect(result.isError).toBe(true);
       expect(requests.some((request) => request.path === "/v2/version-upgrade-guide")).toBe(false);
+    });
+
+    test("counts a pending guide once in the upstream HTTP 202 metric", async () => {
+      async function pendingGuides() {
+        const exported = await (await fetch(metricsUrl)).text();
+        return exported
+          .split("\n")
+          .filter(
+            (line) =>
+              line.startsWith("context7_mcp_upstream_requests_total{") &&
+              line.includes('context7_upstream_operation="fetch_upgrade_guide"') &&
+              line.includes('http_response_status_code="202"')
+          )
+          .reduce((total, line) => total + Number(line.split(" ").at(-1)), 0);
+      }
+      const before = await pendingGuides();
+      await callGuide({ fromVersion: PREPARING_FROM_VERSION });
+      expect(await pendingGuides()).toBe(before + 1);
     });
 
     test("tells the agent to call again while the guide is prepared", async () => {
