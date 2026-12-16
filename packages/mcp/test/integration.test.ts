@@ -153,7 +153,8 @@ const stubExperimentConfig = {
 function startStubApi(): Promise<string> {
   stubServer = http.createServer((req, res) => {
     const url = new URL(req.url!, "http://stub.local");
-    const apiPath = url.pathname.replace(/^\/api/, "");
+    const quotaSignIn = url.pathname.startsWith("/api/quota-sign-in/");
+    const apiPath = url.pathname.replace(/^\/api(?:\/quota-sign-in)?/, "");
     requests.push({ path: apiPath, query: url.searchParams, headers: req.headers });
     const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "";
     if (apiPath === "/v2/mcp/instructions-experiment" && req.method === "GET") {
@@ -251,10 +252,12 @@ function startStubApi(): Promise<string> {
         apiKeys[sha(`ctx7sk-exp-nav-${n}`)] = "user_nav";
       }
       res.setHeader("Content-Type", "application/json");
-      res.setHeader("ETag", '"1"');
+      const version = quotaSignIn ? "1-quota-sign-in" : "1";
+      res.setHeader("ETag", `"${version}"`);
       res.end(
         JSON.stringify({
-          version: "1",
+          version,
+          ...(quotaSignIn && { quotaSignIn: true }),
           users: {
             user_code: { all: false, tools: ["query-code", "not-a-tool"] },
             user_all: { all: true, tools: [] },
@@ -381,6 +384,24 @@ function startStubApi(): Promise<string> {
       res.statusCode = 401;
       res.setHeader("Content-Type", "application/json");
       res.end(JSON.stringify(INVALID_API_KEY_BODY));
+      return;
+    }
+    const query = url.searchParams.get("query");
+    if (
+      (query === "monthly-block" && !bearer) ||
+      query === "short-limit" ||
+      query === "paid-limit"
+    ) {
+      res.writeHead(429, {
+        "Content-Type": "application/json",
+        "Context7-Quota-Tier": query === "paid-limit" ? "free" : "anonymous",
+      });
+      res.end(
+        JSON.stringify({
+          error: query === "short-limit" ? "rate_limited" : "Quota Exceeded",
+          message: query,
+        })
+      );
       return;
     }
     if (apiPath === "/v2/libs/search") {
@@ -2448,6 +2469,219 @@ async function callQueryDocs(target: string, headers: Record<string, string>): P
 function authChecks(): RecordedRequest[] {
   return requests.filter((request) => request.path === "/v2/auth/check");
 }
+
+describe("hosted monthly quota sign-in", () => {
+  let server: Awaited<ReturnType<typeof startHttpChild>>;
+  beforeAll(async () => {
+    server = await startHttpChild({
+      port: 0,
+      environment: {
+        ...childEnv,
+        MCP_AUTH_ENFORCEMENT: "observe",
+        CONTEXT7_API_URL: `${childEnv.CONTEXT7_API_URL}/quota-sign-in`,
+      },
+    });
+  });
+  afterAll(() => {
+    server?.child.kill();
+  });
+
+  test("a snapshot without the switch keeps anonymous discovery and the API error unchanged", async () => {
+    const off = await startHttpChild({
+      port: 0,
+      environment: { ...childEnv, MCP_AUTH_ENFORCEMENT: "observe" },
+    });
+    const client = new Client({ name: "claude-code", version: "1" });
+    try {
+      await client.connect(new StreamableHTTPClientTransport(new URL(off.url)));
+      const { tools } = await client.listTools();
+      for (const tool of tools) expect(tool._meta?.securitySchemes).toBeUndefined();
+      const result = await client.callTool({
+        name: QUERY_DOCS_TOOL,
+        arguments: { libraryId: "/vercel/next.js", query: "monthly-block" },
+      });
+      expect(result).toMatchObject({ isError: true, content: [{ text: "monthly-block" }] });
+      expect(result._meta?.["mcp/www_authenticate"]).toBeUndefined();
+    } finally {
+      await client.close();
+      off.child.kill();
+    }
+  });
+
+  test.each(["legacy", "modern"])(
+    "%s ChatGPT can link its account on the blocked tool result",
+    async (era) => {
+      const client = new Client(
+        { name: "ChatGPT", version: "1" },
+        { versionNegotiation: { mode: era === "modern" ? { pin: "2026-07-28" } : "legacy" } }
+      );
+      let token: string | undefined;
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(server.url), {
+          authProvider: { token: async () => token },
+        })
+      );
+      try {
+        const { tools } = await client.listTools();
+        for (const name of [QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL]) {
+          expect(tools.find((t) => t.name === name)?._meta?.securitySchemes).toEqual([
+            { type: "noauth" },
+            { type: "oauth2", scopes: ["profile", "email"] },
+          ]);
+        }
+        const lookup = (query: string) =>
+          client.callTool({
+            name: QUERY_DOCS_TOOL,
+            arguments: { libraryId: "/vercel/next.js", query },
+            ...(era === "legacy" ? { _meta: { "openai/session": "example" } } : {}),
+          });
+        expect((await lookup("ordinary"))._meta?.["mcp/www_authenticate"]).toBeUndefined();
+        const block = await lookup("monthly-block");
+        expect(block.isError).toBe(true);
+        expect(block.content).toMatchObject([
+          { text: expect.stringContaining("Sign in to Context7") },
+        ]);
+        expect(block._meta?.["mcp/www_authenticate"]).toEqual([
+          'Bearer resource_metadata="https://mcp.context7.com/.well-known/oauth-protected-resource/mcp", error="insufficient_scope", error_description="Anonymous monthly limit reached. Sign in to Context7 to continue."',
+        ]);
+        token = "oat_valid-quota";
+        expect(await lookup("monthly-block")).toMatchObject({ content: [{ text: STUB_DOCS }] });
+        expect((await lookup("paid-limit"))._meta?.["mcp/www_authenticate"]).toBeUndefined();
+      } finally {
+        await client.close();
+      }
+    }
+  );
+
+  test("concurrent lookups keep each client's sign-in response separate", async () => {
+    const lookup = (ua: string, query: string, meta: Record<string, string> = {}) =>
+      fetch(server.url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "user-agent": ua,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: ua,
+          method: "tools/call",
+          params: {
+            name: QUERY_DOCS_TOOL,
+            arguments: { libraryId: "/vercel/next.js", query },
+            _meta: meta,
+          },
+        }),
+      });
+    const [claude, opencode, codex, ordinary] = await Promise.all([
+      lookup("node/1", "monthly-block", { "com.anthropic/session": "example" }),
+      lookup("opencode/latest/2.5.1/cli", "monthly-block"),
+      lookup("codex-mcp-client/1", "monthly-block"),
+      lookup("claude-code/2.1", "ordinary"),
+    ]);
+    expect(claude.status).toBe(401);
+    expect(opencode.status).toBe(401);
+    expect(await opencode.json()).toMatchObject({ id: "opencode/latest/2.5.1/cli" });
+    expect(codex.status).toBe(200);
+    const text = await codex.text();
+    expect(text).toContain("codex mcp login context7");
+    expect(text).toContain("mcp/www_authenticate");
+    expect(ordinary.status).toBe(200);
+    expect(await ordinary.text()).toContain(STUB_DOCS);
+  });
+
+  test("a batch keeps both results instead of inviting a replay of the whole batch", async () => {
+    const response = await fetch(server.url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify(
+        ["ordinary", "monthly-block"].map((query, id) => ({
+          jsonrpc: "2.0",
+          id,
+          method: "tools/call",
+          params: { name: QUERY_DOCS_TOOL, arguments: { libraryId: "/vercel/next.js", query } },
+        }))
+      ),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.has("www-authenticate")).toBe(false);
+    const text = await response.text();
+    expect(text).toContain(STUB_DOCS);
+    expect(text).toContain("monthly-block");
+  });
+
+  const nativeClients = [
+    ["legacy", "opencode", "opencode/latest/2.5.1/cli"],
+    ["legacy", "Claude-User", "Claude-User"],
+    ["legacy", "claude-code", "claude-code/2.1"],
+    ["modern", "opencode", "node/1"],
+    ["modern", "claude-code", "node/1"],
+  ];
+  test.each(nativeClients)(
+    "%s %s can sign in and retry the blocked lookup with OAuth",
+    async (era, name, ua) => {
+      const client = new Client(
+        { name, version: "1" },
+        { versionNegotiation: { mode: era === "modern" ? { pin: "2026-07-28" } : "legacy" } }
+      );
+      let token: string | undefined;
+      const challenges: string[] = [];
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(server.url), {
+          requestInit: {
+            headers: {
+              "user-agent": ua,
+            },
+          },
+          authProvider: {
+            token: async () => token,
+            async onUnauthorized({ response }) {
+              challenges.push(response.headers.get("www-authenticate") ?? "");
+              token = "oat_valid-quota";
+            },
+          },
+        })
+      );
+      try {
+        await client.listTools();
+        const docs = (query: string) =>
+          client.callTool({
+            name: QUERY_DOCS_TOOL,
+            arguments: { libraryId: "/vercel/next.js", query },
+          });
+        expect(await docs("ordinary")).toMatchObject({ content: [{ text: STUB_DOCS }] });
+        expect(await docs("short-limit")).toMatchObject({
+          isError: true,
+          content: [{ text: "short-limit" }],
+        });
+        expect(challenges).toEqual([]);
+        const result =
+          era === "modern"
+            ? await docs("monthly-block")
+            : await client.callTool({
+                name: RESOLVE_LIBRARY_ID_TOOL,
+                arguments: { libraryName: "next", query: "monthly-block" },
+              });
+        expect(challenges).toEqual([
+          'Bearer resource_metadata="https://mcp.context7.com/.well-known/oauth-protected-resource/mcp"',
+        ]);
+        expect(result.content).toMatchObject([
+          { text: expect.stringContaining(era === "modern" ? STUB_DOCS : "/vercel/next.js") },
+        ]);
+        expect(await docs("paid-limit")).toMatchObject({
+          isError: true,
+          content: [{ text: "paid-limit" }],
+        });
+        expect(challenges).toHaveLength(1);
+      } finally {
+        await client.close();
+      }
+    }
+  );
+});
 
 describe("hosted HTTP authentication", () => {
   beforeEach(() => {

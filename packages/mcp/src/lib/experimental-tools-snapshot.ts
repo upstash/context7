@@ -11,6 +11,7 @@ export const SNAPSHOT_PATH = "/internal/mcp/experimental-tools-snapshot";
 
 interface Snapshot {
   version: string;
+  quotaSignIn: boolean;
   users: Map<string, ExperimentalTool[]>;
   apiKeys: Map<string, string>;
 }
@@ -18,6 +19,7 @@ interface Snapshot {
 /** The endpoint's body (`ExperimentalToolsSnapshot` in context7app). */
 interface SnapshotBody {
   version?: unknown;
+  quotaSignIn?: unknown;
   users?: Record<string, unknown>;
   apiKeys?: Record<string, unknown>;
 }
@@ -33,7 +35,12 @@ function parseSnapshot(value: unknown): Snapshot {
   for (const [hash, userId] of Object.entries(body.apiKeys ?? {})) {
     if (typeof userId === "string") apiKeys.set(hash, userId);
   }
-  return { version: String(body.version ?? "0"), users, apiKeys };
+  return {
+    version: String(body.version ?? "0"),
+    quotaSignIn: body.quotaSignIn === true,
+    users,
+    apiKeys,
+  };
 }
 
 const poller = createSnapshotPoller({
@@ -45,6 +52,8 @@ const poller = createSnapshotPoller({
 
 /** Whether this process takes experimental tools from the snapshot. */
 export const isSnapshotEnabled = () => poller.enabled;
+/** Older apps and processes without a snapshot keep the existing quota message. */
+export const quotaSignInEnabled = () => poller.current?.quotaSignIn === true;
 export const refreshSnapshot = poller.refresh;
 export const startExperimentalToolsSnapshot = poller.start;
 export const stopExperimentalToolsSnapshot = poller.stop;

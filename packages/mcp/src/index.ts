@@ -51,7 +51,12 @@ import { serverInstructions } from "./lib/server-instructions.js";
 import { queryDocsDescription, resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
 import { TASKS_EXTENSION } from "./lib/code-task.js";
 import { installProcessShutdown } from "./lib/process-shutdown.js";
-import { isSnapshotEnabled, snapshotExperimentalTools } from "./lib/experimental-tools-snapshot.js";
+import { optionalAuth, quotaToolError, withQuotaChallenge } from "./lib/auth/quota-sign-in.js";
+import {
+  isSnapshotEnabled,
+  quotaSignInEnabled,
+  snapshotExperimentalTools,
+} from "./lib/experimental-tools-snapshot.js";
 import {
   forceFlushTelemetry,
   initializeTelemetry,
@@ -301,10 +306,16 @@ function createMcpServer(
   teamMember?: TeamMember
 ) {
   const { enabled, navigation } = experimentalTools;
-  const session = instructionsExperiment.sessionConfig(requestContext.getStore()?.instructionsArm);
+  const context = requestContext.getStore();
+  const session = instructionsExperiment.sessionConfig(context?.instructionsArm);
+  const toolMeta = context?.quotaSignIn
+    ? { ...session.toolMeta, ...optionalAuth }
+    : session.toolMeta;
   // The lists also differ by arm while the instructions A/B test runs.
   const callerHint =
-    signedIn || enabled.size > 0 || session.privateLists ? PRIVATE_CACHE_HINT : STATIC_CACHE_HINT;
+    signedIn || enabled.size > 0 || session.privateLists || context?.quotaSignIn
+      ? PRIVATE_CACHE_HINT
+      : STATIC_CACHE_HINT;
   const serverInfo = {
     name: "Context7",
     title: SERVER_TITLE,
@@ -363,7 +374,7 @@ function createMcpServer(
     RESOLVE_LIBRARY_ID_TOOL,
     {
       title: "Resolve Context7 Library ID",
-      ...(session.toolMeta && { _meta: session.toolMeta }),
+      ...(toolMeta && { _meta: toolMeta }),
       description: resolveLibraryIdDescription(
         session.toolSummaries.resolveLibraryId,
         enabled.has(CODE_TOOLS)
@@ -398,6 +409,7 @@ function createMcpServer(
         const text = searchResponse.error ?? formatSearchResults(searchResponse);
         maybeElicitAuthSignIn(server, ctx);
         recordToolCallTelemetry(ctx, searchResponse.error ? "error" : "not_found");
+        if (ctx.quotaSignIn?.blocked) return quotaToolError(text, ctx, toolCtx.mcpReq._meta);
         return {
           content: [
             {
@@ -431,7 +443,7 @@ function createMcpServer(
     QUERY_DOCS_TOOL,
     {
       title: "Query Documentation",
-      ...(session.toolMeta && { _meta: session.toolMeta }),
+      ...(toolMeta && { _meta: toolMeta }),
       description: queryDocsDescription(session.toolSummaries.queryDocs),
       inputSchema: z.preprocess(
         aliasArgs({ ...GLOBAL_ALIASES, ...QUERY_DOCS_ALIASES }),
@@ -481,6 +493,7 @@ function createMcpServer(
       const response = await fetchLibraryContext({ query, libraryId, language, version }, ctx);
       maybeElicitAuthSignIn(server, ctx);
       recordToolCallTelemetry(ctx, response.outcome);
+      if (ctx.quotaSignIn?.blocked) return quotaToolError(response.data, ctx, toolCtx.mcpReq._meta);
       return {
         content: [
           {
@@ -617,9 +630,12 @@ async function main() {
       : rawMcpHandler;
     // Without onerror, request-conversion / handler.fetch throws are answered
     // with a bare 500 inside the adapter and never reach our express handler.
-    const nodeHandler = toNodeHandler(mcpHandler, {
-      onerror: (error) => console.error("MCP node adapter error:", error),
-    });
+    const nodeHandler = toNodeHandler(
+      { fetch: withQuotaChallenge(mcpHandler.fetch, () => requestContext.getStore()) },
+      {
+        onerror: (error) => console.error("MCP node adapter error:", error),
+      }
+    );
     const authMode = parseMcpAuthMode();
     // Read again per token; parsed here so a typo fails startup, not requests.
     parseOAuthAudienceEnforcement();
@@ -682,6 +698,14 @@ async function main() {
           apiKey,
           clientInfo: extractClientInfoFromUserAgent(req.headers["user-agent"]),
           mcpAuthMode: enforcementMode,
+          quotaSignIn:
+            !apiKey &&
+            !plugin &&
+            enforcementMode === "observe" &&
+            quotaSignInEnabled() &&
+            !Array.isArray(req.body)
+              ? { blocked: false }
+              : undefined,
           mcpEndpoint: endpoint,
           plugin,
           transport: "http",

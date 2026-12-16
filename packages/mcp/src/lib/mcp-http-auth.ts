@@ -208,13 +208,19 @@ export function setBearerChallenge(
   endpoint: McpEndpoint,
   errorDescription?: string
 ): void {
+  res.set("WWW-Authenticate", bearerChallenge(endpoint, errorDescription));
+}
+
+export function bearerChallenge(endpoint: McpEndpoint, errorDescription?: string): string {
   const parameters = [`resource_metadata="${protectedResourceMetadataUrl(endpoint)}"`];
   if (errorDescription) {
     const description = errorDescription.replace(/["\\]/g, "");
     parameters.unshift(`error="invalid_token"`, `error_description="${description}"`);
   }
-  res.set("WWW-Authenticate", `Bearer ${parameters.join(", ")}`);
+  return `Bearer ${parameters.join(", ")}`;
 }
+
+export const oauthScopes = ["profile", "email"];
 
 export function protectedResourceMetadata(resource: string) {
   return {
@@ -223,7 +229,7 @@ export function protectedResourceMetadata(resource: string) {
     // regular authorization-code flows; Context7 handles only the
     // enterprise-managed id-jag exchange.
     authorization_servers: Array.from(new Set([OAUTH_AUTH_SERVER_URL, EMA_ISSUER])),
-    scopes_supported: ["profile", "email"],
+    scopes_supported: oauthScopes,
     bearer_methods_supported: ["header"],
   };
 }
