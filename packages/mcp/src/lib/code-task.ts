@@ -7,10 +7,11 @@ import {
   type ServerContext,
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { fetchCodeTask, indexingMessage, type CodeTaskAnswer } from "./api.js";
-import { recordToolCallOutcome } from "./telemetry-runtime.js";
+import { codeResult, fetchCodeTask, indexingMessage, type CodeTaskAnswer } from "./api.js";
+import { recordCodeRequest, recordToolCallOutcome } from "./telemetry-runtime.js";
 import {
   CODE_TOOL_NAMES,
+  NAVIGATION_OPERATION_BY_TOOL,
   GREP_CODE_TOOL,
   FIND_SYMBOL_TOOL,
   type CodeTool,
@@ -161,16 +162,29 @@ export async function getCodeTask(
   nowMs = Date.now()
 ): Promise<CodeTaskView> {
   const { taskId } = id;
+  const startedAt = performance.now();
   const answer: CodeTaskAnswer = await fetchCodeTask(id.apiTaskId, ctx, id.tool, "GET", id.mode);
-  if (answer.ended === "unknown") throw unknownTask();
   const createdAt = answer.createdAt ?? nowMs;
-  if (answer.ended === "cancelled") return view(taskId, "cancelled", createdAt, nowMs);
 
   // The API stores only an answer that ends the task (a failed index's 503 included), so a stored
   // answer is final even when it is a 5xx that a live request would wait through.
   const pending = !!answer.indexing || (!!answer.transient && !answer.stored);
   const waiting = nowMs - createdAt < CODE_TASK_WAIT_MS;
-  if (pending && waiting) return view(taskId, "working", createdAt, nowMs, answer.indexing);
+  const working = pending && waiting;
+  const terminalPoll = !working && !answer.ended && !answer.stored;
+  recordCodeRequest(startedAt, {
+    tool: id.tool,
+    operation: id.mode ?? NAVIGATION_OPERATION_BY_TOOL[id.tool] ?? "legacy",
+    phase: answer.stored ? "stored" : "poll",
+    result: answer.ended ?? (pending && !waiting ? "expired" : codeResult(answer)),
+    waitSeconds:
+      terminalPoll && answer.createdAt !== undefined && nowMs >= createdAt
+        ? (nowMs - createdAt) / 1000
+        : undefined,
+  });
+  if (answer.ended === "unknown") throw unknownTask();
+  if (answer.ended === "cancelled") return view(taskId, "cancelled", createdAt, nowMs);
+  if (working) return view(taskId, "working", createdAt, nowMs, answer.indexing);
   const response: ContextResponse = pending
     ? {
         // The task has already waited CODE_TASK_WAIT_MS, so it asks for no more calls.

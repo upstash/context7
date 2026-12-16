@@ -471,7 +471,7 @@ function startStubApi(): Promise<string> {
         return;
       }
       res.setHeader("Content-Type", "text/plain");
-      res.end(STUB_CODE);
+      res.end(query === "force-empty-code" ? "0 matching lines" : STUB_CODE);
     } else if (apiPath === "/v2/code/diff") {
       const base = url.searchParams.get("base");
       if (base === "v-indexing") {
@@ -1404,6 +1404,48 @@ describe("experimental tools", () => {
     expect(result.content).toMatchObject([{ type: "text", text: STUB_CODE }]);
     const codeCall = requests.find((request) => request.path === "/v2/code");
     expect(codeCall?.headers.authorization).toBe("Bearer ctx7sk-exp-code-4");
+  });
+
+  test("exports code modes and separates empty searches from index waits and errors", async () => {
+    await withClient(
+      httpUrl,
+      async (client) => {
+        const repo = "example/retry-kit";
+        for (const pattern of ["force-empty-code", CODE_INDEXING_QUERY, CODE_GATEWAY_QUERY]) {
+          await client.callTool({ name: "grep-code", arguments: { repo, pattern } });
+        }
+        await client.callTool({
+          name: "find-symbol",
+          arguments: { repo, symbol: "send", operation: "references" },
+        });
+        await client.callTool({
+          name: "diff-code",
+          arguments: { repo, base: "v1", view: "stat" },
+        });
+      },
+      "ctx7sk-exp-all-1"
+    );
+    const counts = (await (await fetch(metricsUrl)).text())
+      .split("\n")
+      .filter((line) => line.startsWith("context7_mcp_code_request_duration_count{"));
+    for (const [tool, operation, result] of [
+      ["grep-code", "grep", "empty"],
+      ["grep-code", "grep", "indexing"],
+      ["grep-code", "grep", "error"],
+      ["find-symbol", "references", "success"],
+      ["diff-code", "stat", "success"],
+    ]) {
+      expect(
+        counts.filter(
+          (line) =>
+            line.includes(`gen_ai_tool_name="${tool}"`) &&
+            line.includes(`context7_code_operation="${operation}"`) &&
+            line.includes('context7_code_phase="call"') &&
+            line.includes(`context7_code_result="${result}"`)
+        )
+      ).toEqual([expect.stringMatching(/ 1$/)]);
+    }
+    expect(counts.join("\n")).not.toMatch(/force-empty-code|example\/retry-kit|ctx7sk-/);
   });
 
   test("marks server/discover private for a signed-in caller", async () => {

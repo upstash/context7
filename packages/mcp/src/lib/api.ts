@@ -24,8 +24,8 @@ import { Agent, ProxyAgent, setGlobalDispatcher } from "undici";
 import { CONTEXT7_API_BASE_URL } from "./constants.js";
 import { readFileSync } from "fs";
 import tls from "tls";
-import { observeUpstreamRequest } from "./telemetry-runtime.js";
-import type { UpstreamOperation } from "./telemetry-contracts.js";
+import { observeUpstreamRequest, recordCodeRequest } from "./telemetry-runtime.js";
+import type { CodeRequestObservation, UpstreamOperation } from "./telemetry-contracts.js";
 import {
   INVALID_OAUTH_TOKEN_ERROR_CODE,
   isOpaqueOAuthToken,
@@ -351,6 +351,15 @@ function navigationAnswer(code?: string | null) {
   return code && Object.hasOwn(NAVIGATION_ANSWERS, code) ? NAVIGATION_ANSWERS[code] : undefined;
 }
 
+// Preserve the MCP outcome while distinguishing index waits from genuine empty searches.
+type CodeAnswer = ContextResponse & { indexStatus?: "index_pending" | "index_failed" };
+
+export function codeResult(answer: CodeAnswer): CodeRequestObservation["result"] {
+  if (answer.indexStatus) return answer.indexStatus;
+  if (answer.indexing) return "indexing";
+  return answer.outcome === "not_found" ? "empty" : answer.outcome;
+}
+
 /**
  * The answer for a failed /v2/code call. The next step comes from the HTTP status and the error
  * code in the JSON body, not from the message text.
@@ -359,7 +368,7 @@ async function codeErrorAnswer(
   response: Response,
   context: ClientContext,
   indexFailedHint?: string
-): Promise<ContextResponse> {
+): Promise<CodeAnswer> {
   const body = await readJson<ApiError>(response);
   const code = typeof body?.error === "string" ? body.error : undefined;
   const navigation = navigationAnswer(code);
@@ -372,7 +381,7 @@ async function codeErrorAnswer(
   // `index_pending` ends the wait for an index that is not coming soon (the API counts it as
   // pending, not as a failure). Any other 5xx, such as a busy code store or a gateway error, can
   // pass, so a task waits on through it.
-  if (code === "index_pending") return { data: message, outcome: "not_found" };
+  if (code === "index_pending") return { data: message, outcome: "not_found", indexStatus: code };
   // A per-caller rate limit (429 `rate_limited`) also passes: a task polls again later.
   const passes = response.status >= 500 || (response.status === 429 && code === "rate_limited");
   const transient = passes ? { transient: true as const } : {};
@@ -385,8 +394,13 @@ async function codeErrorAnswer(
     };
   // For a git tag, index_failed means that the tag may not exist; the message lists the docs
   // versions, and the caller's hint says how to call again with one.
-  if (code === "index_failed" && indexFailedHint)
-    return { data: `${message} ${indexFailedHint}`, outcome: "error" };
+  if (code === "index_failed")
+    return {
+      data: indexFailedHint ? `${message} ${indexFailedHint}` : message,
+      outcome: "error",
+      indexStatus: code,
+      ...(!indexFailedHint && transient),
+    };
   if (code === "code_search_unavailable")
     return { data: `${message} Answer from query-docs.`, outcome: "error", ...transient };
   return { data: message, outcome: "error", ...transient };
@@ -449,6 +463,7 @@ export async function fetchLibraryCode(
   // A task's replay does not repeat its request: its message names the docs versions anyway.
   const hasVersion = !!request.version || request.libraryId.split("/").filter(Boolean).length > 2;
   return fetchCodeApi("/v2/code", params, context, "fetch_code", tool, {
+    mode: request.operation ?? "legacy",
     indexFailedHint: hasVersion
       ? `Call ${tool} again with one of the docs versions in this message, or without version.`
       : undefined,
@@ -480,6 +495,7 @@ export function fetchLibraryDiff(
   if (request.head_limit !== undefined) params.set("head_limit", String(request.head_limit));
   if (request.offset) params.set("offset", String(request.offset));
   return fetchCodeApi("/v2/code/diff", params, context, "fetch_code_diff", DIFF_CODE_TOOL, {
+    mode: request.view ?? "api",
     indexFailedHint: `Call ${DIFF_CODE_TOOL} again with base and version set to tags of the repository, such as the docs versions in this message.`,
   });
 }
@@ -490,22 +506,31 @@ async function fetchCodeApi(
   params: URLSearchParams,
   context: ClientContext,
   operation: UpstreamOperation,
-  tool: McpTool,
-  options: { indexFailedHint?: string }
+  tool: CodeRequestObservation["tool"],
+  options: { mode: CodeRequestObservation["operation"]; indexFailedHint?: string }
 ): Promise<ContextResponse> {
+  const startedAt = performance.now();
+  let answer: CodeAnswer;
   try {
     const url = new URL(`${CONTEXT7_API_BASE_URL}${path}?${params}`);
     const headers = generateHeaders(context);
     const abortSignal = AbortSignal.timeout(API_TIMEOUT_MS);
-    return await observeUpstreamRequest(
+    answer = await observeUpstreamRequest(
       operation,
       () => fetch(url, { headers, signal: abortSignal }),
       (response) => codeAnswer(response, context, tool, options.indexFailedHint),
       { abortSignal }
     );
   } catch (error) {
-    return codeRequestFailed(error);
+    answer = codeRequestFailed(error);
   }
+  recordCodeRequest(startedAt, {
+    tool,
+    operation: options.mode,
+    phase: "call",
+    result: codeResult(answer),
+  });
+  return answer;
 }
 
 /** A request to the code API that got no answer: a timeout or a network error. */
@@ -521,7 +546,7 @@ async function codeAnswer(
   context: ClientContext,
   tool: McpTool,
   indexFailedHint?: string
-): Promise<ContextResponse> {
+): Promise<CodeAnswer> {
   readPromptSignal(response, context);
   if (response.status === 202) {
     const body = (await response.json().catch(() => ({}))) as {
@@ -533,7 +558,7 @@ async function codeAnswer(
     const retryAfter = typeof body.retryAfter === "number" ? body.retryAfter : undefined;
     return {
       data: indexingAnswer(body.message, tool, retryAfter, retryMinutes(body)),
-      // No "indexing" outcome exists: telemetry counts it with the empty results.
+      // Keep the existing MCP outcome. The code request metric separates index waits.
       outcome: "not_found",
       indexing: {
         retryAfter,
@@ -555,7 +580,7 @@ async function codeAnswer(
 }
 
 /** What the API answered for a task (GET or DELETE /v2/code/tasks/{id}). */
-export type CodeTaskAnswer = ContextResponse & {
+export type CodeTaskAnswer = CodeAnswer & {
   /** When the task was created, Unix milliseconds (`X-Context7-Task-Created`). */
   createdAt?: number;
   /** The answer was read from the task, not from a new run of its request. */

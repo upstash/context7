@@ -3,6 +3,7 @@ import { markCurrentMcpOperationError, markCurrentMcpToolOutcome } from "./mcp-o
 import type {
   AuthenticationOutcome,
   AuthenticationEventObservation,
+  CodeRequestObservation,
   AuthenticationObservation,
   AuthenticationObservationOptions,
   UpstreamObservationOptions,
@@ -41,6 +42,18 @@ export type {
 function createInstruments() {
   const meter = metrics.getMeter(METER_NAME);
   return {
+    codeRequestDuration: meter.createHistogram("context7.mcp.code.request.duration", {
+      description: "Duration of code API calls and task polls, including response processing",
+      unit: "s",
+      advice: { explicitBucketBoundaries: DURATION_BUCKETS_SECONDS },
+    }),
+    codeTaskWait: meter.createHistogram("context7.mcp.code.task.wait", {
+      description: "Time from task creation to a live poll that observes completion or expiry",
+      unit: "s",
+      advice: {
+        explicitBucketBoundaries: [1, 5, 10, 30, 60, 90, 120, 180, 300, 600, 900, 1200, 1800],
+      },
+    }),
     upstreamRequests: meter.createCounter("context7.mcp.upstream.requests", {
       description: "Number of requests made to Context7 dependencies",
       unit: "{request}",
@@ -138,6 +151,21 @@ export function classifyUpstreamError(
   if (cancelled || abortSignal?.aborted) return "cancelled";
   if (networkError) return "network_error";
   return fallback;
+}
+
+export function recordCodeRequest(startedAt: number, observation: CodeRequestObservation): void {
+  const { codeRequestDuration, codeTaskWait } = getInstruments();
+  const attributes = {
+    "gen_ai.tool.name": observation.tool,
+    "context7.code.operation": observation.operation,
+    "context7.code.result": observation.result,
+  };
+  codeRequestDuration.record(elapsedSeconds(startedAt), {
+    ...attributes,
+    "context7.code.phase": observation.phase,
+  });
+  if (observation.waitSeconds !== undefined)
+    codeTaskWait.record(observation.waitSeconds, attributes);
 }
 
 export function recordToolCallOutcome(

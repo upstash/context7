@@ -1604,6 +1604,14 @@ Prometheus receives these metric families:
   series include the `context7_mcp_tool_outcome` label)
 - `mcp_server_session_duration` for real stateful stdio sessions (stateless HTTP request transports
   are intentionally excluded)
+- `context7_mcp_code_request_duration` measures code API calls in seconds. Filter on
+  `context7_code_phase="call"` for initial requests. Live polls use `poll` and saved answers use
+  `stored`. Group by `gen_ai_tool_name`, `context7_code_operation` (operation or diff view), and
+  `context7_code_result`. The result distinguishes `empty` from `indexing`, `index_pending`,
+  `index_failed` and `expired`. Polls use `legacy` when the task does not identify its operation.
+- `context7_mcp_code_task_wait` measures seconds from task creation to the start of a live poll
+  that sees completion or expiry. It includes client polling delays. It excludes stored replays,
+  cancellations and polls without a creation time.
 - `context7_mcp_operations_active`
 - `context7_mcp_subscriptions_active` and `context7_mcp_subscription_duration`
 - `context7_mcp_upstream_requests_total` and `context7_mcp_upstream_request_duration`
