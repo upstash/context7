@@ -2497,6 +2497,9 @@ describe("hosted monthly quota sign-in", () => {
     ["gemini-cli", "node/1", "/mcp auth context7", "retry"],
     ["other-editor", "node/1", "https://context7.com/dashboard", "retry"],
     ["", "Claude-Code/2.1", "/mcp", "Authenticate"],
+    ["", "claude-code/2.1.185", "/mcp", "Authenticate"],
+    ["", "claude-code/2.1.186", "claude mcp login context7", "Authenticate"],
+    ["", "claude-code/2.1.348", "claude mcp login context7", "Authenticate"],
     ["", "codex-mcp-client/1", "codex mcp login context7", "retry"],
   ])(
     "%s (%s) receives actionable guidance only on the monthly block",
@@ -2528,9 +2531,16 @@ describe("hosted monthly quota sign-in", () => {
           const text = (result.content as { text: string }[])[0].text;
           expect(text).toContain(action);
           if (action === "Authenticate") {
-            expect(text).toContain("In the Claude Code terminal, type `/mcp`");
-            expect(text).toContain("in the same project, not the T3 chat");
-            expect(text).toContain("return to the original chat and reply “retry”");
+            if (command === "/mcp") {
+              expect(text).not.toContain("claude mcp login");
+              expect(text).toContain("open Claude Code in the project terminal first, not in chat");
+            } else {
+              expect(text).toContain("Claude Code CLI only: type `/mcp`");
+              expect(text).toContain(
+                "T3 Code: run `claude mcp login context7` in the project terminal."
+              );
+            }
+            expect(text).toContain("Approve in your browser, then reply “retry”.");
           }
           expect(text).toContain("Sign in free for 1,000 API calls/month.");
           expect(text).toContain("No paid subscription required.");
@@ -2552,7 +2562,7 @@ describe("hosted monthly quota sign-in", () => {
           }
           const aliasHint = "Use your configured server name";
           if (
-            command === "/mcp" ||
+            action === "Authenticate" ||
             command === "codex mcp login context7" ||
             command.startsWith("opencode")
           ) {

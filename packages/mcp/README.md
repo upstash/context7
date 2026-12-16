@@ -80,6 +80,7 @@ Check out our [project addition guide](https://context7.com/docs/adding-librarie
 If you reach the monthly anonymous limit on `https://mcp.context7.com/mcp`, follow your client's sign-in prompt. If no prompt appears, use the command for your client:
 
 - **Claude Code:** Type `/mcp`, select **context7**, then **Authenticate**.
+- **T3 Code with Claude Code:** Run `claude mcp login context7` in the project terminal, approve in your browser, then reply `retry` in the same thread. If your CLI lacks `mcp login`, open Claude Code in that terminal and use its `/mcp` menu.
 - **Codex Desktop:** Choose **Reconnect** if shown.
 - **Codex CLI:** Type `/mcp login context7` in the current chat.
 - **T3 Code with Codex:** Run `codex mcp login context7` in a terminal on the machine running Codex, not in chat. If Codex runs remotely, use `codex mcp login context7 --no-browser` and follow the terminal prompts. After approval, retry in a new thread if the original thread is still blocked.

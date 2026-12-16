@@ -253,16 +253,28 @@ function quotaSignIn(meta: unknown, ctx: ClientContext, userAgent: string | null
   // Claude Code in the protocol envelope. Only the terminal supports /mcp.
   if (userAgent && /^Claude-User(?:[\s/]|$)/i.test(userAgent)) return { useHttpChallenge: true };
 
-  const name = envelopeClientInfo(meta)?.ide;
-  const client = (typeof name === "string" && name.trim() ? name : ctx.clientInfo?.ide)?.trim();
+  const info = envelopeClientInfo(meta);
+  const { ide, version } =
+    typeof info?.ide === "string" && info.ide.trim() ? info : (ctx.clientInfo ?? {});
+  const client = ide?.trim();
   // Gemini appends the configured server name. Only suggest a single command argument.
   const geminiServer = client?.match(/^gemini-cli-mcp-client-([a-z0-9][a-z0-9._-]{0,127})$/i)?.[1];
   if (geminiServer) return cliSignIn(`Type \`/mcp auth ${geminiServer}\` in Gemini CLI.`, true);
   switch (client?.toLowerCase().replace(/[\s-]+/g, "-")) {
     case "claudecode":
     case "claude-code":
+      // Claude Code added `mcp login` in 2.1.186. Older clients need the interactive menu.
+      if (
+        typeof version !== "string" ||
+        !/^\d+\.\d+\.\d+$/.test(version) ||
+        version.localeCompare("2.1.186", "en", { numeric: true }) < 0
+      ) {
+        return {
+          message: `${limit} In the Claude Code terminal, type \`/mcp\` → context7 → Authenticate. In T3 Code, open Claude Code in the project terminal first, not in chat. ${serverHint} Approve in your browser, then reply “retry”.`,
+        };
+      }
       return {
-        message: `${limit} In the Claude Code terminal, type \`/mcp\`, select context7, then choose Authenticate. ${serverHint} If using T3 Code, open Claude Code in a terminal in the same project, not the T3 chat. Approve in your browser, then return to the original chat and reply “retry”.`,
+        message: `${limit} Give one short next step for the current app, not the full error. T3 Code: run \`claude mcp login context7\` in the project terminal. Claude Code CLI only: type \`/mcp\` → context7 → Authenticate. ${serverHint} Approve in your browser, then reply “retry”.`,
       };
     case "codex-cli":
     case "codex":
