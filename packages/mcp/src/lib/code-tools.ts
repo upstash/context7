@@ -188,19 +188,79 @@ export function rewriteCodeHints(text: string): string {
     .join("");
 }
 
-const GREP_ALIASES: AliasMap = {
+const SOURCE_ALIASES = {
   ...LIBRARY_ALIASES,
+  version: [...LIBRARY_ALIASES.version, "commit"],
+};
+
+const READ_ALIASES = {
+  ...SOURCE_ALIASES,
+  file_path: ["path", "filePath", "file", "filename"],
+};
+
+const GREP_ALIASES = {
+  ...SOURCE_ALIASES,
+  path: ["file_path", "filePath"],
   // Not "question" or "query": a plain-language question is not a pattern (see queryAsPattern).
   pattern: ["regex", "symbol"],
   "-i": ["ignore_case", "ignoreCase", "case_insensitive"],
-  "-F": ["fixed_strings", "fixedStrings", "literal"],
+  "-F": ["fixed_strings", "fixedStrings", "literal", "F"],
   "-C": ["context", "context_lines"],
   "-A": ["after_context"],
   "-B": ["before_context"],
-  "-w": ["word_regexp"],
+  "-w": ["word_regexp", "whole_word"],
   output_mode: ["outputMode"],
   head_limit: HEAD_LIMIT_ALIASES,
 };
+
+// Match the service's two supported range spellings, including a lone start.
+const LINE_RANGE = /^([^#]*?)(?:#L(\d+)(?:-L?(\d+))?|:(\d+)(?:-(\d+))?)$/;
+
+// Validate before aliasArgs picks the first spelling and the schema strips unknown keys.
+function sourceArgs(raw: unknown, ctx: z.core.$RefinementCtx, pathKey: "path" | "file_path") {
+  const aliases: AliasMap = pathKey === "path" ? GREP_ALIASES : READ_ALIASES;
+  const fields = pathKey === "path" ? ["version", pathKey, "-F", "-w", "-i"] : ["version", pathKey];
+  if (!raw || typeof raw !== "object") return raw;
+  const args = raw as Record<string, unknown>;
+  for (const field of fields) {
+    const keys = [field, ...aliases[field]].filter((key) => Object.hasOwn(args, key));
+    const first = keys[0];
+    for (const key of keys) {
+      const value = args[key];
+      if (typeof value === "string" && !value.trim()) {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: "Remove the empty " + key + " or supply a value.",
+        });
+      } else if (value !== args[first]) {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: `Conflicting ${first} and ${key}. Pass only ${field}.`,
+        });
+      }
+    }
+  }
+  const mapped = aliasArgs(aliases)(raw) as Record<string, unknown>;
+  const path = mapped[pathKey];
+  if (typeof path === "string") {
+    const range = LINE_RANGE.exec(path.trim());
+    if (path.includes("#") && !range)
+      ctx.addIssue({
+        code: "custom",
+        path: [pathKey],
+        message: "Use a file and a line range such as src/a.ts#L10-L20.",
+      });
+    if (range && !range[1].split("/").some((part) => part.trim() && part.trim() !== "."))
+      ctx.addIssue({
+        code: "custom",
+        path: [pathKey],
+        message: "Supply a file before the line range.",
+      });
+  }
+  return mapped;
+}
 
 const grepSchema = z.object({
   ...libraryFields,
@@ -466,7 +526,7 @@ export function grepRequest(input: z.infer<typeof behaviorSchema>): CodeRequest 
   if (input.type && !typeGlobs)
     return `Unknown type "${input.type}". Use one of: ${Object.keys(TYPE_GLOBS).join(", ")}, or a glob.`;
   // The API ORs include globs, so a type would widen an include glob, not narrow it.
-  if (typeGlobs && input.glob && !input.glob.startsWith("!"))
+  if (typeGlobs && input.glob?.split("\n").some((g) => g && !g.startsWith("!")))
     return `Pass glob or type, not both: put the file type into the glob, e.g. "src/**/*.ts".`;
   const glob = [...(input.glob ? [input.glob] : []), ...(typeGlobs ?? [])];
   const scope = {
@@ -520,15 +580,39 @@ export function globRequest(input: z.infer<typeof globSchema>): CodeRequest {
   };
 }
 
-export function readRequest(input: z.infer<typeof readSchema>): CodeRequest {
-  // A range pasted into file_path (src/a.ts#L10-L40) is kept as it is.
-  let path = input.file_path;
-  if (!/#L\d/.test(path) && (input.offset !== undefined || input.limit !== undefined)) {
-    const start = input.offset ?? 1;
-    const count = Math.min(input.limit ?? MAX_READ_LINES, MAX_READ_LINES);
-    path = `${path}#L${start}-L${start + count - 1}`;
+function readRequest(
+  input: z.infer<typeof readSchema>
+): { request: CodeRequest; notice: string } | string {
+  let path = input.file_path.trim();
+  const range = LINE_RANGE.exec(path);
+  const start = range ? Number(range[2] ?? range[4]) : (input.offset ?? 1);
+  const end = range?.[3] ?? range?.[5];
+  if (range) {
+    if (
+      !Number.isSafeInteger(start) ||
+      start < 1 ||
+      (end && (!Number.isSafeInteger(Number(end)) || Number(end) < start))
+    )
+      return "Use a positive ascending line range in file_path.";
+    // Clients commonly send the default offset 1 along with a pasted range.
+    if (input.offset !== undefined && input.offset !== 1 && input.offset !== start)
+      return "Conflicting file_path and offset. Pass one starting line.";
+    if (end && input.limit !== undefined && input.limit !== Number(end) - start + 1)
+      return "Conflicting file_path and limit. Pass a range or a line count.";
   }
-  return { ...repoTarget(input.repo, input.version), operation: "read", path };
+  if (!end && (input.limit !== undefined || (!range && input.offset !== undefined))) {
+    const count = Math.min(input.limit ?? MAX_READ_LINES, MAX_READ_LINES);
+    path = `${range?.[1] ?? path}#L${start}-L${start + count - 1}`;
+  }
+  const notices = [];
+  if (range && input.offset === 1 && start !== 1)
+    notices.push(`Using the pasted start line ${start} instead of offset 1.`);
+  if ((end ? Number(end) - start + 1 : (input.limit ?? 0)) > MAX_READ_LINES)
+    notices.push(`Read limit: ${MAX_READ_LINES} lines per request.`);
+  return {
+    request: { ...repoTarget(input.repo, input.version), operation: "read", path },
+    notice: notices.join(" "),
+  };
 }
 
 // With scope, the API treats path as a binding hint only for a file or line range.
@@ -601,7 +685,12 @@ export function registerCodeTools(
 ): void {
   const behavior = sourceModes.includes("behavior");
   const implementations = sourceModes.includes("implementations");
-  const run = async (tool: CodeTool, request: CodeRequest | string, toolCtx: ServerContext) => {
+  const run = async (
+    tool: CodeTool,
+    request: CodeRequest | string,
+    toolCtx: ServerContext,
+    notice = ""
+  ) => {
     const ctx = getClientContext(toolCtx);
     if (typeof request === "string") {
       recordToolCallTelemetry(ctx, "invalid");
@@ -619,10 +708,13 @@ export function registerCodeTools(
     if (tasks && response.indexing) {
       const mode = sourceModes.find((op) => op === request.operation);
       const task = createCodeTask(mode ?? tool, response.indexing);
+      if (task && notice) task.statusMessage = `${notice} ${task.statusMessage}`;
       // The SDK sends a tools/call result with a `resultType` as it is; its types do not model one.
       if (task) return { resultType: "task", ...task } as unknown as CallToolResult;
     }
-    return codeToolResult(response);
+    const result = codeToolResult(response);
+    if (notice && !result.isError) result.content.push({ type: "text", text: notice });
+    return result;
   };
 
   // The Tasks extension's methods, only where tasks can be stored (see index.ts).
@@ -657,13 +749,19 @@ ${
             "-C": [0, 10],
             head_limit: [1, 500],
             offset: [0, 10_000],
-          })(queryAsPattern(aliasArgs(GREP_ALIASES)(args), ctx, behavior)),
+          })(queryAsPattern(sourceArgs(args, ctx, "path"), ctx, behavior)),
         behavior ? behaviorSchema : grepSchema
       ),
       annotations: ANNOTATIONS,
     },
-    (input: z.infer<typeof behaviorSchema>, toolCtx) =>
-      run(GREP_CODE_TOOL, grepRequest(input), toolCtx)
+    (input: z.infer<typeof behaviorSchema>, toolCtx) => {
+      const capped = (["-A", "-B", "-C"] as const).filter((key) => input[key] === 10);
+      const notice =
+        capped.length && (!input.output_mode || input.output_mode === "content")
+          ? `Context limit: ${capped.join(", ")} at 10 lines. Use read-code for a larger range.`
+          : "";
+      return run(GREP_CODE_TOOL, grepRequest(input), toolCtx, notice);
+    }
   );
 
   server.registerTool(
@@ -703,18 +801,20 @@ ${
 - To read a range, pass offset (the first line, 1-based) and limit (the number of lines, at most ${MAX_READ_LINES})
 - ${THIRD_PARTY}`,
       inputSchema: z.preprocess(
-        (args) =>
+        (args, ctx) =>
           clampNumbers({ offset: [1, 10_000_000], limit: [1, 10_000] })(
-            aliasArgs({
-              ...LIBRARY_ALIASES,
-              file_path: ["path", "filePath", "file", "filename"],
-            })(args)
+            sourceArgs(args, ctx, "file_path")
           ),
         readSchema
       ),
       annotations: ANNOTATIONS,
     },
-    (input: z.infer<typeof readSchema>, toolCtx) => run(READ_CODE_TOOL, readRequest(input), toolCtx)
+    (input: z.infer<typeof readSchema>, toolCtx) => {
+      const read = readRequest(input);
+      return typeof read === "string"
+        ? run(READ_CODE_TOOL, read, toolCtx)
+        : run(READ_CODE_TOOL, read.request, toolCtx, read.notice);
+    }
   );
 
   registerNavigationTools(server, run, navigation);

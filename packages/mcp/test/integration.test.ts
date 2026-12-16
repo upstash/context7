@@ -3405,6 +3405,72 @@ describe("code tools", () => {
     }
   });
 
+  test("preserves code scope and stops conflicting requests before lookup", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    const target = { repo: "koajs/koa", commit: "77cbf2e47ea7", file_path: "lib/context.js" };
+    const grep = { ...target, pattern: "util.format", F: true, whole_word: true };
+    try {
+      const hit = await sent(client, "grep-code", { ...grep, context: 30 });
+      expect(Object.fromEntries(hit.query!)).toMatchObject({
+        version: target.commit,
+        path: target.file_path,
+        fixed_strings: "true",
+        word_regexp: "true",
+        context: "10",
+      });
+      expect(JSON.stringify(hit.result.content)).toContain("10 lines");
+      const read = await sent(client, "read-code", {
+        ...target,
+        file_path: "lib/context.js:119",
+        limit: 600,
+      });
+      expect(read.query?.get("version")).toBe(target.commit);
+      expect(read.query?.get("path")).toBe("lib/context.js#L119-L318");
+      expect(JSON.stringify(read.result.content)).toContain("200 lines");
+      const pasted = await sent(client, "read-code", {
+        ...target,
+        file_path: "lib/context.js#L10-L309",
+        limit: 300,
+      });
+      expect(pasted.query?.get("path")).toBe("lib/context.js#L10-L309");
+      expect(JSON.stringify(pasted.result.content)).toContain("200 lines");
+
+      for (const extra of [
+        { tag: "v2" },
+        { path: "other.js" },
+        { file_path: " " },
+        { file_path: "#L10" },
+        { file_path: "./#L119" },
+        { file_path: "/:119" },
+        { "-F": false },
+        { type: "ts", glob: "!test/**\n*.js" },
+      ]) {
+        const invalid = await sent(client, "grep-code", { ...grep, ...extra });
+        expect(invalid.result.isError).toBe(true);
+        expect(invalid.query).toBeUndefined();
+      }
+      for (const extra of [
+        { offset: 20 },
+        { limit: 5 },
+        { path: "other.js" },
+        { version: "v1" },
+        { file_path: "lib/context.js:12-9" },
+        { file_path: "lib/context.js#L10-L" },
+        { file_path: "lib/context.js:10-209", limit: 300 },
+      ]) {
+        const invalid = await sent(client, "read-code", {
+          ...target,
+          file_path: "lib/context.js#L10-L20",
+          ...extra,
+        });
+        expect(invalid.result.isError).toBe(true);
+        expect(invalid.query).toBeUndefined();
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
   test("accept the names agents send by habit and clamp numbers", async () => {
     const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
     try {
