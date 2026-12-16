@@ -65,6 +65,7 @@ export async function resolveExperimentalTools(
 }
 
 const guidance: Record<NavigationOperation, string> = {
+  calls: "find-calls for both incoming and outgoing calls in one request",
   callers: "find-callers for direct incoming calls",
   callees: "find-callees for direct outgoing calls",
   trace: "trace-call-path for a chain between two known endpoints",

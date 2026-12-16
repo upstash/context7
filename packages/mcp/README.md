@@ -1436,6 +1436,7 @@ Context7 MCP provides the following tools that LLMs can use:
   - `find-symbol`: `operation` `definition`, `references` (resolved with SCIP where indexed), `implementations` (SCIP implementations and overrides when available with Code navigation) or `outline`, with `symbol`, and `path` for a file
 
 - [Code navigation](https://context7.com/docs/howto/experimental-tools#code-navigation) (experimental) includes source search and uses the same `repo` and optional `version`. Enable **Code navigation** in the dashboard or use the standard all-experimental flags above. The server lists only supported tools. Call relationships require an indexed public TypeScript or JavaScript repository and can be incomplete.
+  - When enabled, `find-calls` returns both directions for a single target. `head_limit` applies to each direction. Use the returned ID with the corresponding single-direction tool for later pages.
   - `find-callers` and `find-callees` show incoming and outgoing calls for a `target` name or ID. An optional declaration `path` disambiguates names.
   - `trace-call-path` finds static paths between `from` and `to`, bounded by `max_depth` and `max_paths`.
   - `analyze-impact` follows callers of a `target` up to `max_depth` hops, with optional test candidates.

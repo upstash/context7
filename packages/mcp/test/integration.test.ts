@@ -319,6 +319,7 @@ function startStubApi(): Promise<string> {
         res.end(
           JSON.stringify({
             operations: [
+              "calls",
               "callers",
               "callees",
               "trace",
@@ -1013,7 +1014,7 @@ describe("experimental tools", () => {
         codeTools: true,
         feedbackRequest: true,
         navigation: navigationInstructions(
-          ["callers", "callees", "trace", "discover", "impact", "map"],
+          ["calls", "callers", "callees", "trace", "discover", "impact", "map"],
           ["behavior", "implementations"]
         ),
       })
@@ -2847,6 +2848,21 @@ describe("code tools", () => {
       expect(
         tools.find((t) => t.name === "get-repo-map")?.inputSchema.properties?.path
       ).toMatchObject({ type: "string" });
+      const both = await sent(client, "find-calls", {
+        ...args,
+        target: "send",
+        path: "src/io.ts",
+        head_limit: 4,
+      });
+      expect(Object.fromEntries(both.query!)).toMatchObject({
+        operation: "calls",
+        pattern: "send",
+        path: "src/io.ts",
+        head_limit: "4",
+      });
+      expect(
+        (await sent(client, "find-calls", { ...args, target: "send", offset: 1 })).query
+      ).toBeUndefined();
       const legacy = await sent(client, "find-symbol", {
         ...args,
         name: "send",

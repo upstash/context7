@@ -18,6 +18,7 @@ export const CODE_TOOL_NAMES = [
 /** Supported operations in the experimental code navigation group. */
 export const CODE_NAVIGATION = "code-navigation" as const;
 export const NAVIGATION_TOOLS = {
+  calls: "find-calls",
   callers: "find-callers",
   callees: "find-callees",
   trace: "trace-call-path",
