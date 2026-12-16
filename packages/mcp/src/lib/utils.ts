@@ -16,7 +16,7 @@ function getSourceReputationLabel(
 }
 
 /**
- * Libraries built from a Git repository have source that query-code can search.
+ * Libraries built from a Git repository have source that the code tools can search.
  * This is a client-side guess from the ID and the branch: the server decides
  * with sourceRepo() in its /api/v2/code route and answers 422 "no_source".
  * Keep the rule the same as hasSourceCode in packages/cli/src/utils/api.ts.
@@ -27,7 +27,7 @@ export function hasSourceCode(result: Pick<SearchResult, "id" | "branch">): bool
 
 /** Options for formatSearchResult and formatSearchResults. */
 export interface FormatOptions {
-  /** Mark the results whose source code query-code can search. */
+  /** Mark the results whose source code the code tools can search. */
   sourceCode?: boolean;
 }
 
@@ -60,17 +60,14 @@ export function formatSearchResult(result: SearchResult, options: FormatOptions 
     formattedResult.push(`- Benchmark Score: ${result.benchmarkScore}`);
   }
 
-  // Only add versions if it's a valid value
-  if (result.versions !== undefined && result.versions.length > 0) {
-    formattedResult.push(`- Versions: ${result.versions.join(", ")}`);
-  }
-
   if (result.source) {
     formattedResult.push(`- Source: ${result.source}`);
   }
 
   if (options.sourceCode && hasSourceCode(result)) {
-    formattedResult.push(`- Source code: searchable with query-code`);
+    formattedResult.push(
+      `- Source code: searchable with grep-code, glob-code, read-code and find-symbol`
+    );
   }
 
   // Join all parts with newlines
@@ -127,6 +124,33 @@ export function envelopeClientInfo(
 }
 
 /**
+ * `_meta` keys under which clients name the conversation a tool call belongs to: Claude,
+ * ChatGPT, Cursor (OpenTelemetry's name), VS Code and Codex. Key list from PostHog's MIT
+ * `@posthog/mcp` (client-conversation.ts). Claude Code and opencode send none.
+ */
+const CONVERSATION_ID_META_KEYS = [
+  "com.anthropic/session",
+  "openai/session",
+  "gen_ai.conversation.id",
+  "vscode.conversationId",
+  "sessionId",
+] as const;
+
+/**
+ * The client's conversation ID from a tool call's `_meta`, for grouping the calls of one agent
+ * session in analytics; the hosted server is stateless and has no session of its own. Only a
+ * header-safe value (printable ASCII, at most 128 characters) is returned.
+ */
+export function clientConversationId(meta: unknown): string | undefined {
+  if (!meta || typeof meta !== "object") return undefined;
+  for (const key of CONVERSATION_ID_META_KEYS) {
+    const value = (meta as Record<string, unknown>)[key];
+    if (typeof value === "string" && /^[\x21-\x7e]{1,128}$/.test(value)) return value;
+  }
+  return undefined;
+}
+
+/**
  * Extract client info from User-Agent header.
  * Parses formats like "Cursor/2.2.44 (darwin arm64)" or "claude-code/2.0.71"
  */
@@ -139,4 +163,18 @@ export function extractClientInfoFromUserAgent(
     return { ide: match[1], version: match[2] };
   }
   return undefined;
+}
+
+/**
+ * A User-Agent product name as a label for logs and metrics: its leading letters, digits, ".",
+ * "_" and "-" (at most 40), lowercased. The client chooses the text, so anything else ends it.
+ */
+export function clientNameLabel(name: string | undefined): string {
+  return /^[\w.-]{1,40}/.exec(name ?? "")?.[0].toLowerCase() ?? "unknown";
+}
+
+/** A request's client as "name/version" for a log line, from the same safe characters. */
+export function userAgentLabel(client: { ide?: string; version?: string } | undefined): string {
+  const version = /^[\w.+-]{1,30}/.exec(client?.version ?? "")?.[0] ?? "unknown";
+  return `${clientNameLabel(client?.ide)}/${version}`;
 }

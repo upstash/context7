@@ -3,6 +3,120 @@ title: "Changelog"
 description: "Release notes for the Context7 On-Premise image."
 ---
 
+<Update label="2026-11-25" description="v2.0.5">
+
+### Changed
+
+- When you choose Google Vertex AI, the AI provider settings now say that Context7 signs in with the Google Cloud identity of its deployment, such as GKE Workload Identity or a service account key, and link the [setup guide](/enterprise/integrations/google-vertex-ai#set-up-the-identity).
+
+</Update>
+
+<Update label="2026-11-25" description="v2.0.4">
+
+### Upgrade notes
+
+- Context7 now sends its outbound traffic through `HTTPS_PROXY` and `HTTP_PROXY` when the container has them. Before 2.0.4, it ignored these variables. If you set them for another reason, add the hosts that Context7 must reach directly to `NO_PROXY`.
+- One request never uses the proxy: the fetch of an MCP client's metadata document (CIMD) during OAuth sign-in. If the container cannot connect to the internet directly, set **Client ID metadata documents** to **Off** under Workspace Settings › Authentication and turn on **Dynamic client registration**.
+- The **Gemini** provider is now named **Google**, with the option **Google AI Studio**. Existing Gemini configurations keep working with no change.
+- The first sync of each Azure DevOps library after the upgrade renders its test cases and shared steps again, once, to add their steps. To index test plans and suites, give the personal access token the **Test Management (Read)** scope, or give the service principal **Basic** access.
+
+### Added
+
+- Added [Google Vertex AI](/enterprise/integrations/google-vertex-ai) as the second option of the Google provider. It runs Gemini and Claude models and Gemini embeddings in your Google Cloud project, with Application Default Credentials: GKE Workload Identity, the service account of a VM, or a service account key file. Set the project and location in Workspace Settings › AI models.
+- Added [egress proxy](/enterprise/deployment/docker#egress-proxy) support. Context7 sends AI provider calls, Amazon Bedrock, S3 backups, Git hosts and website crawls through the proxy, and skips the hosts in `NO_PROXY`. Loopback addresses and the cloud metadata and credential endpoints always connect directly, so Workload Identity and IAM roles keep working.
+- Added the `serviceAccountName` value to the Helm chart, to run the pods as a Kubernetes service account for Workload Identity.
+- Added [Azure Test Plans](/enterprise/integrations/azure-devops#test-plans) to Azure DevOps libraries. Test case pages list their steps with the expected results, with shared steps in place and the parameter values. Work items list the test cases that test them, and test plan and suite pages show the suite tree with the test cases of each suite.
+- Added documentation image search. When you turn on image indexing, website parses describe the images on each page with the image model you choose, and `GET /api/v2/images` searches them. It is off by default.
+
+### Changed
+
+- Amazon Bedrock sources show the Amazon Bedrock logo.
+
+</Update>
+
+<Update label="2026-11-24" description="v2.0.3">
+
+### Upgrade notes
+
+- The MCP server now runs inside the Context7 process. Existing MCP clients keep working with personal API keys. OAuth sign-in stays off until you turn it on.
+- To use OAuth sign-in, set `CONTEXT7_PUBLIC_URL` to the `https` origin that clients reach, and restart the container. Behind a reverse proxy, also set `CONTEXT7_TRUSTED_PROXY_HOPS`.
+- In the OAuth modes, `/mcp` refuses a dashboard session token sent as a bearer token. With **Personal API keys**, it accepts the token as in 2.0.2.
+- CodeDocs generation and source code indexing now need a signed-in member or a personal API key, even when anonymous parse or refresh is on.
+
+### Added
+
+- Added [OAuth sign-in](/enterprise/security/mcp-oauth) for MCP clients such as Claude Code, Cursor and VS Code. The client opens a browser, and the user signs in with SSO or a password and approves the client. Turn it on in Workspace Settings › Authentication.
+- Added **Authorized apps**, where users see and revoke the MCP clients they approved. Administrators see and revoke the apps of every user.
+- Added the `search`, `get-document` and `give_feedback` tools to the MCP server. Administrators can edit the tool descriptions.
+- Added the [Azure DevOps](/enterprise/integrations/azure-devops) connector. It indexes Azure Boards work items from Azure DevOps Services, with a personal access token or a Microsoft Entra service principal, and from Azure DevOps Server 2020 or later, with a personal access token.
+- A library is one project with filters for work item types, states, area paths and the last change date. Search the project, type, state and area path lists when you add a library.
+
+### Changed
+
+- Nightly Azure DevOps syncs read only the work items that changed, so they stay fast for projects with many work items.
+- For Azure DevOps libraries, queries put all snippets of the three best work items first. The answer keeps its usual length.
+- Git libraries on Azure DevOps now link to pages that open in Azure Repos and in project wikis.
+- The SSO settings show the Microsoft Entra ID tab only when Entra is already configured. New installations use OIDC or SAML 2.0. Existing Entra sign-ins keep working.
+- Azure DevOps sources show the Azure DevOps logo.
+
+</Update>
+
+<Update label="2026-11-16" description="v2.0.2">
+
+### Upgrade notes
+
+- Reranking is now on by default when a cheap model can rank results: a decision model, a chosen rerank model, or the small default model of OpenAI, Anthropic or Gemini. Each query then makes one more language model call. Bedrock and custom endpoints stay opt-in. To turn it off, clear **Rerank results** in Workspace Settings › AI models.
+- Git repositories that mix languages skipped some pages before 2.0.2. After you upgrade, refresh each such library once. An unchanged repository is not refreshed automatically.
+
+### Added
+
+- Git repositories now index pages in every language. One library can mix languages, for example German and English documentation. If a repository keeps translated copies of its docs, such as `docs/en` and `docs/de`, exclude the folders you do not need in the repository settings.
+
+### Security
+
+- Updated dependencies to fix reported vulnerabilities.
+
+</Update>
+
+<Update label="2026-11-12" description="v2.0.1">
+
+### Upgrade notes
+
+- `/api/v2` no longer trusts every request from the same host. Only the bundled MCP server is trusted without a key. A reverse proxy or another process on the same host now goes through normal MCP authentication.
+- Anonymous parse and refresh requests are now off by default.
+- If a Google Drive or Notion library mixes languages, sync it once after you upgrade with **Re-index all files** (Google Drive) or **Re-index all pages** (Notion) selected. Before 2.0.1, a long document could lose a section in another language.
+
+### Added
+
+- Added optional authority labels for query results. Administrators assign classes such as standard, guideline or example to libraries and paths, and can exclude paths from results. Turn them on in Workspace Settings › Authority labels.
+- Added authority rules to the GitOps manifest. A `repos.yaml` entry can set a library's default class, path rules and exclusions.
+- Added the parse limits to Workspace Settings › Parsing. The environment variables still set the defaults. The file, Notion page and Google Drive file limits can be set to no limit.
+- Added a `reset-password` command to the image that recovers access for a local administrator: `docker exec <container> node dist/enterprise/reset-password.mjs --username admin`.
+
+### Changed
+
+- New installations turn on MCP authentication by default. Upgraded installations keep their setting.
+- New Google Drive, Notion and Confluence libraries are restricted to administrators by default. Administrators see a banner on a connector library that everyone can query.
+- Members and API keys can parse and refresh libraries. Re-parsing an existing library needs read access to it.
+- When MCP authentication is on, the read endpoints need a session or an API key. Personal API keys now work on the restricted `/api/projects` routes.
+- Improved results for Confluence, Notion and Google Drive libraries. Queries return more text passages and fewer code snippets, and reranking prefers pages that state a fact, decision, procedure or owner. Library search matches each word and ranks exact names first.
+- Google Drive sync keeps image alt text, chart titles and videos from Docs and Slides, and reads slide text in visual order.
+- Confluence, Google Drive and Notion libraries now index pages in every language.
+- One part of a page now gets four times the LLM timeout, for its classification and up to three extractions, and a part whose classification times out is tried again.
+- The support bundle checks the configured AI providers.
+
+### Fixed
+
+- Fixed OpenAPI uploads with `force=false` that replaced an existing library.
+- Fixed namespace access rules that did not cover imported libraries with uppercase letters in their IDs.
+
+### Security
+
+- Backups refuse a restore that uses the wrong encryption key.
+- The GitHub App manifest callback requires an administrator and a signed state, setup installations are verified, and unsigned webhooks are refused.
+
+</Update>
+
 <Update label="v2.0.0" description="v2.0.0">
 
 ### Upgrade notes

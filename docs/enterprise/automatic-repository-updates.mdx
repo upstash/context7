@@ -8,6 +8,8 @@ Automatic repository updates keep indexed Git repositories in sync with their tr
 
 This works with GitHub, GitHub Enterprise Server, GitLab, self-hosted GitLab, Gerrit, Gitea, Bitbucket, and other Git servers connected over HTTPS or SSH.
 
+This page is for on-premise installations. On context7.com, see [Automatic Refresh](/howto/automatic-refresh).
+
 <Info>
 **Schedules work with every Git provider.** GitHub App is currently the only integration that can trigger an immediate update from a push event. GitLab, Gerrit, Gitea, Bitbucket, and other providers use schedules, or an optional CI call to the repository refresh endpoint.
 </Info>
@@ -18,27 +20,27 @@ Automatic updates apply to Git repository sources. Website, Confluence, OpenAPI,
 
 ## Configure updates
 
-Open **Settings → Indexing → Automatic Updates**.
+Open **Workspace Settings › Automatic updates**.
 
 <Frame>
-  ![Automatic repository update triggers and activity counters](/images/enterprise/automatic-repository-updates/overview.png)
+  <img src="/images/enterprise/automatic-repository-updates/overview.png" alt="Automatic repository update triggers and activity counters" />
 </Frame>
 
 You can configure up to 10 schedules. Each schedule has a name, a cron expression, and an enabled state. Cron expressions run in the server timezone.
 
 <Steps>
   <Step title="Add a schedule">
-    Select **Add schedule**, choose a preset or enter a custom cron expression, then select **Add**.
+    Select **Add schedule**, choose a preset or enter a custom cron expression, then select **Add schedule** in the dialog.
 
     <Frame>
-      ![Schedule editor with name, frequency, and cron expression fields](/images/enterprise/automatic-repository-updates/schedule-editor.png)
+      <img src="/images/enterprise/automatic-repository-updates/schedule-editor.png" alt="Schedule editor with name, frequency, and cron expression fields" />
     </Frame>
   </Step>
   <Step title="Optional: enable GitHub App push events">
     Turn on **GitHub push** to refresh matching repositories as soon as a push arrives. GitHub App is currently the only provider integration with this event-driven trigger. It requires an active webhook and the **Push** event subscription. See [GitHub Integration](/enterprise/integrations/github#webhooks).
   </Step>
   <Step title="Save the configuration">
-    Select **Save & Apply**. Enabling at least one schedule also starts a repository check when Context7 starts.
+    Select **Save changes**. Enabling at least one schedule also starts a repository check when Context7 starts.
   </Step>
 </Steps>
 
@@ -80,7 +82,7 @@ In a multi-replica deployment, a shared lock prevents duplicate scheduled and ma
 | Checked | Repositories whose tracked branch was checked |
 | Queued | Repositories added to the refresh queue |
 | Unchanged | Repositories already indexed at the remote commit |
-| Deferred | Refreshes waiting for retry backoff or paused after repeated failures |
+| Deferred | Refreshes waiting for retry backoff or paused after repeated failures. Shown under **Unchanged** when there are any |
 | Failed | Checks that could not read the remote branch |
 
 The trigger table also shows the last result for each schedule and for GitHub push events.

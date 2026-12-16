@@ -1,5 +1,136 @@
 # @upstash/context7-mcp
 
+## 4.9.12
+
+### Patch Changes
+
+- 8982579: Report stale navigation targets, expired pages and unavailable operations with guidance for the next request.
+- 3593c09: Report code requests by operation and result in Prometheus. Separate empty searches, index waits, live polls and stored task results.
+- 3c1078e: Use the experimental `find-calls` tool to get direct callers and callees in one request when the server enables it.
+- e20a7cf: Log the User-Agent product name and version with each rejected HTTP request
+- 11c5d6b: Find implementations and overrides reported by SCIP with the experimental `find-symbol` operation `implementations` and `ctx7 code --op implementations`.
+- 11c5d6b: Find ranked source excerpts for a question with `behavior: true` on experimental `grep-code` or `ctx7 code --op behavior`.
+
+## 4.9.11
+
+### Patch Changes
+
+- 770b7bc: Remove `antigravity/alwaysLoad` from tool `_meta`. When Antigravity's prompt budget is tight it evicts alwaysLoad tools from both `Eager:` and `Lazy:` instead of falling back, so `resolve-library-id` and `query-docs` become uncallable. `anthropic/alwaysLoad` is unchanged.
+
+## 4.9.10
+
+### Patch Changes
+
+- eced010: While a repository's source is being indexed, the code tools keep the server's note on how long indexing has run, and say when to call again and for how long, instead of asking for exactly one more call.
+- 6c38baf: Add call navigation, impact analysis, behavior search and module maps to the experimental tools. Enable Code navigation in the dashboard or use the existing experimental flag. Documentation defaults stay unchanged.
+- 9ff8295: Add the experimental `diff-code` MCP tool and the `ctx7 diff` command: compare a library's source code between two git tags (changed exported symbols, changed files or the unified diff).
+
+## 4.9.9
+
+### Patch Changes
+
+- ab2af75: Send the client's conversation ID (from a tool call's `_meta`) to the Context7 API, so calls from one agent conversation can be grouped in usage analytics.
+
+## 4.9.8
+
+### Patch Changes
+
+- f190b6a: Set `antigravity/alwaysLoad` on the tools that already set `anthropic/alwaysLoad`, so Antigravity loads them up front instead of showing the model only their names.
+
+## 4.9.7
+
+### Patch Changes
+
+- 605fce7: Make the directive first line and the "when to call" tool descriptions the default for every server, including stdio and self-hosted installs, so Codex and other agents call Context7 more often before they write library code.
+- 54d76b9: The hosted server can take the instructions A/B treatment text from the experiment config at startup, so a new prompt can be tested without a release. Stdio and self-hosted servers are not affected.
+
+## 4.9.6
+
+### Patch Changes
+
+- 25091db: The instructions A/B test's treatment arm now starts with a first line that says when to call Context7 and when to skip it, which Codex shows for deferred tools.
+
+## 4.9.5
+
+### Patch Changes
+
+- 67e9334: The hosted HTTP server counts a team skill as loaded (`load`) when an agent reads its `SKILL.md`, which is how hosts load a listed skill. Reads of the skill's other files are still file reads (`read`), and `skills/get` calls are still counted as `get`.
+- 12a2f20: The treatment arm of the hosted instructions A/B test also gets new first sentences in the `resolve-library-id` and `query-docs` descriptions. They say when to call the tool and when to skip it, so clients that hide the server instructions (Copilot CLI, Cursor, Antigravity) still see when to call. The control arm, stdio and self-hosted servers keep the current descriptions.
+
+## 4.9.4
+
+### Patch Changes
+
+- 67cc4fd: The hosted server sends instructions A/B test exposures as one batch a minute, with each caller and client once a day, instead of one request per initialize.
+- 7f55f9d: The code tools take a GitHub repository in a new `repo` parameter, as `owner/repo` or its URL, and read any public GitHub repository. `libraryId` still works as an alias.
+- 6053b95: Stdio and self-hosted servers now serve the current server instructions, and `resolve-library-id`, `query-docs` and `submit-docs-feedback` set `_meta["anthropic/alwaysLoad"]`, so Claude Code loads them up front. This was the treatment of the hosted instructions A/B test, where it doubled the share of Claude Code users who query docs. The previous instructions are removed. On the hosted server, the control arm of a future test gets this production text, and a test changes only the treatment arm.
+
+## 4.9.3
+
+### Patch Changes
+
+- 30a0391: A code tool task ends as soon as the Context7 API reports its final answer. Before, a task whose index failed kept the agent waiting for up to 30 minutes.
+- 750cd0e: The server instructions now tell the agent to call Context7 before it writes any answer with code, configuration, commands, or API details from a library, runtime, tool, or service. They list the cases that agents often answer from memory and name no specific libraries. They also say when not to call (routine commands and edits, docs already fetched), what to do when Context7 has no match or returns an error, and that user and project instructions come first. `resolve-library-id` and `query-docs` now set `_meta["anthropic/alwaysLoad"]`, so Claude Code loads them up front instead of deferring them behind tool search.
+- 16e5f28: The hosted server can run an A/B test of the server instructions. With `CONTEXT7_INSTRUCTIONS_EXPERIMENT=remote`, it reads the test's config (experiment ID and control share, kept in context7app's Redis) once at startup from `/api/v2/mcp/instructions-experiment`, so a change needs only a restart. The control share of callers gets the previous instructions without `alwaysLoad`; the rest get the current ones. Without the config, or when the app cannot be reached, everyone gets the previous instructions. An HMAC of the caller's own credential (the API key hash, or the user ID of an OAuth token or JWT) with `MCP_CLIENT_IP_ASSERTION_KEY` keeps each person in one arm across sessions and token refreshes. Anonymous callers get no arm. While the test runs, `tools/list` and `server/discover` are not shared across callers, API calls carry the arm as an encrypted `X-Context7-Instructions-Assertion`, and each instructions request is reported to context7app as an exposure. Stdio and self-hosted servers without the variable are not part of it. Until the rollout ends, they and every caller the test cannot place keep the previous instructions without `alwaysLoad`, so only the treatment arm of the hosted test gets the new instructions.
+
+## 4.9.2
+
+### Patch Changes
+
+- 1783909: While a library's source is being indexed, the code tools answer with an MCP task for clients that declare the Tasks extension (`io.modelcontextprotocol/tasks`). The client waits for the index and the agent gets the real result. The Context7 API keeps the task, so the server needs no new setup. Other clients get the same answer as before.
+- 91bd0aa: The hosted HTTP server reports team skill calls (skills/list, skills/get and file reads) to the Context7 app once a minute and at shutdown, with pseudonymous caller IDs, for the Skills over MCP admin page.
+
+## 4.9.1
+
+### Patch Changes
+
+- 41f84a1: The hosted HTTP server sends the version of the snapshots it holds in `X-Context7-Snapshot-Version`, so polls without a change skip the download again.
+
+## 4.9.0
+
+### Minor Changes
+
+- 4c98769: The hosted HTTP server serves the Agent Skills a teamspace installed in the Context7 dashboard over the MCP skills extension, next to the `context7-mcp` skill.
+
+## 4.8.0
+
+### Minor Changes
+
+- 3e98f32: Serve the context7-mcp skill through the MCP skills extension (SEP-2640).
+- 32dccfd: Agents pass the version a project uses as its own value, not as a suffix of the library ID. `query-docs` (MCP and pi) takes a `version` input and `ctx7 docs` a `--tag` option, sent to `/v2/context` as `version`; Context7 serves that version or the closest one it has. `resolve-library-id` no longer lists versions.
+
+## 4.7.3
+
+### Patch Changes
+
+- 159156f: Replace the experimental `query-code` tool with `grep-code`, `glob-code`, `read-code` and `find-symbol`. `query-code` is removed; a dashboard choice that turned it on now turns on the new tools. They take the parameters of the Grep, Glob and Read tools that coding agents have, so agents search the library instead of the local project.
+
+## 4.7.2
+
+### Patch Changes
+
+- f5f2e4e: Serve the dashboard's experimental tools choice without a lookup per request. The hosted HTTP server (with `MCP_CLIENT_IP_ASSERTION_KEY`) keeps every user's choice in memory, refreshed from the Context7 app's snapshot endpoint every 15 seconds. Other servers ask the Context7 API at most once per credential every five minutes (two minutes after a failure), with at most 32 lookups in flight.
+
+## 4.7.1
+
+### Patch Changes
+
+- d80a84c: While a library's source is being indexed, `ctx7 code` and `query-code` now say to call again for up to 3 minutes instead of at most twice: a first index usually takes 1 to 3 minutes. When the server message already gives this rule, the clients no longer repeat it.
+- d53d88d: The research preview is now called experimental tools. Each signed-in user picks the experimental tools to list at Settings > MCP Tools in the Context7 dashboard, where "All experimental tools" also includes tools added later. The old flags (`--research-preview`, `CONTEXT7_RESEARCH_PREVIEW=1`, `?research_preview=1`) and the new `--experimental`, `CONTEXT7_EXPERIMENTAL=1` and `?experimental=1` still turn on every experimental tool.
+- 6e469e3: Update `@modelcontextprotocol/node` to 2.1.2 and `@modelcontextprotocol/server` to 2.4.0, which bring in security fixes for `@hono/node-server`, `hono` and their dependencies.
+- 0718ba8: `query-code` no longer greps a docs-style `query` of several words, which matched nothing: it answers with a correction that `pattern` is a regex matched within one line. A one-word `query`, or a phrase with `fixed_strings`, still works as the pattern. `pattern` now takes up to 1000 characters, like the server.
+- c5e26f6: Describe query-code references as name matches, resolved only for libraries with a SCIP index
+
+## 4.7.0
+
+### Minor Changes
+
+- d451493: Add a `page` argument to the `get-upgrade-guide` research preview tool: a long guide now comes in pages, each in full detail. Page 1 starts with everything needed to migrate (summary, before you start, codemods, breaking changes, deprecations), which continues on the next pages when it is longer than one page; behavior, config and API changes follow. A guide is served only once it is complete, so its pages always fit together; until then the tool says it is being prepared and when to call again, or that it could not be prepared.
+
+### Patch Changes
+
+- f2daacb: `get-upgrade-guide` no longer tells the agent never to retry a guide that could not be prepared: the agent uses `query-docs` now and calls again only after the time the answer gives. Telemetry records an unavailable guide as `unavailable` and a page past the last as `invalid`, instead of `not_found`; neither is shown to the agent as an error.
+
 ## 4.6.0
 
 ### Minor Changes

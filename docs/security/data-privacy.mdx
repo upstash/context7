@@ -22,6 +22,11 @@ When you use Context7 through an MCP client, the AI assistant (not the user dire
 - `libraryName` or `libraryId` — the library to look up
 - API key (if provided, for authentication)
 - MCP client name and version (e.g., IDE info, for analytics)
+- MCP session ID
+- Your AI client's conversation ID, when the client includes one in its tool call (for grouping requests into sessions in analytics). It is an identifier only; the conversation itself is never sent
+- Plugin name, when you connect through a Context7 plugin (for example, the Claude Code plugin)
+- Context7 MCP server version
+- An experimental tools flag, when at least one experimental tool is on
 - Transport type (`stdio` or `http`)
 - Client IP address, sent as a short-lived authenticated AES-256-GCM assertion by hosted HTTP deployments (for rate limiting)
 
@@ -41,13 +46,14 @@ Context7 sends MCP-formulated queries to LLMs, which rerank the documentation an
 
 **Benchmarking and Quality Improvement**
 
-Context7 stores MCP-formulated queries anonymously and uses them to measure and improve retrieval accuracy. Context7 does not store queries from Enterprise teamspaces for benchmarking.
+Context7 stores MCP-formulated queries anonymously and uses them to measure and improve retrieval accuracy. Context7 does not store queries from Enterprise teamspaces for benchmarking. A `GET /api/v2/context` caller can also leave a request out of it by sending the header `X-Context7-Benchmark: skip`; the request still returns its normal results.
 
 ### Enterprise Controls
 
 - On-premise Enterprise plans can use their own LLM provider for code extraction and private library ranking
 - On-premise Enterprise plans can disable public documentation usage, limiting context retrieval to privately indexed documentation only
 - Queries from Enterprise teamspaces are never stored for benchmarking. No setting is needed
+- On-premise deployments forward public documentation lookups to Context7 Cloud when needed. The API key linked to an on-premise license (including trial licenses) identifies these requests: Cloud leaves their query text out of application logs, and skips benchmarking and request measurement for them
 
 Contact our sales team at [context7.com/contact](https://context7.com/contact) for Enterprise and on-premise plan details.
 
@@ -75,11 +81,11 @@ Toggle which types of documentation sources are accessible to your teamspace:
 - **Websites** — documentation crawled from websites
 - **llms.txt** — documentation from llms.txt files
 - **Confluence** — Atlassian Confluence workspace pages and documentation
-- **Uploaded Files** — uploaded OpenAPI specifications and PDFs
+- **Uploaded Files** — uploaded OpenAPI specifications, PDFs, DOCX files, and folders
 - **Private Sources** — private sources connected to this teamspace
 
 <Frame>
-![Source Type Access card showing toggles for each documentation source type](/images/dashboard/source-type-access.png)
+<img src="/images/dashboard/source-type-access.png" alt="Source Type Access card showing toggles for each documentation source type" />
 </Frame>
 
 ### Library Filters
@@ -90,7 +96,7 @@ Restrict which libraries are accessible to your teamspace. You can choose betwee
 - **Select Manually** — pick specific libraries or organizations
 
 <Frame>
-![Library Filters card showing quality filters and blocked libraries](/images/dashboard/public-repository-filters.png)
+<img src="/images/dashboard/public-repository-filters.png" alt="Library Filters card showing quality filters and blocked libraries" />
 </Frame>
 
 ## Data Handling

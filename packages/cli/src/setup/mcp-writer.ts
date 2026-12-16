@@ -1,7 +1,7 @@
-import { access, readFile, writeFile, mkdir } from "fs/promises";
-import { dirname } from "path";
+import { readFile } from "fs/promises";
 import { applyEdits, modify, parse, printParseErrorCode, type ParseError } from "jsonc-parser";
 import { STDIO_PACKAGE } from "./agents.js";
+import { writeChecked, type CheckedPath } from "../utils/checked-path.js";
 
 export { patchTomlStdioApiKey } from "./toml-editor.js";
 
@@ -80,22 +80,11 @@ export function removeServerEntry(
   return { config: next, removed: true };
 }
 
-export async function resolveMcpPath(candidates: string[]): Promise<string> {
-  for (const candidate of candidates) {
-    try {
-      await access(candidate);
-      return candidate;
-    } catch {}
-  }
-  return candidates[0];
-}
-
 export async function writeJsonConfig(
-  filePath: string,
+  filePath: CheckedPath<"write">,
   config: Record<string, unknown>
 ): Promise<void> {
-  await mkdir(dirname(filePath), { recursive: true });
-  await writeFile(filePath, JSON.stringify(config, null, 2) + "\n", "utf-8");
+  await writeChecked(filePath, JSON.stringify(config, null, 2) + "\n");
 }
 
 /**
@@ -112,7 +101,7 @@ export async function writeJsonConfig(
  * parseable as JSONC), so the caller falls back to rewriting it whole.
  */
 export async function patchJsonConfig(
-  filePath: string,
+  filePath: CheckedPath<"write">,
   path: string[],
   value: unknown
 ): Promise<boolean> {
@@ -145,7 +134,7 @@ export async function patchJsonConfig(
   if (verifyErrors.length > 0) return false;
 
   if (updated !== raw) {
-    await writeFile(filePath, updated, "utf-8");
+    await writeChecked(filePath, updated);
   }
   return true;
 }
@@ -248,7 +237,7 @@ export function buildTomlServerBlock(serverName: string, entry: Record<string, u
 }
 
 export async function appendTomlServer(
-  filePath: string,
+  filePath: CheckedPath<"write">,
   serverName: string,
   entry: Record<string, unknown>
 ): Promise<{ alreadyExists: boolean }> {
@@ -286,20 +275,18 @@ export async function appendTomlServer(
     const before = rawBefore.length > 0 ? rawBefore + "\n\n" : "";
     const after = rawAfter.length > 0 ? "\n" + rawAfter : "";
     const content = before + block + after;
-    await mkdir(dirname(filePath), { recursive: true });
-    await writeFile(filePath, content, "utf-8");
+    await writeChecked(filePath, content);
   } else {
     const separator =
       existing.length > 0 && !existing.endsWith("\n") ? "\n\n" : existing.length > 0 ? "\n" : "";
-    await mkdir(dirname(filePath), { recursive: true });
-    await writeFile(filePath, existing + separator + block, "utf-8");
+    await writeChecked(filePath, existing + separator + block);
   }
 
   return { alreadyExists };
 }
 
 export async function removeTomlServer(
-  filePath: string,
+  filePath: CheckedPath<"write">,
   serverName: string
 ): Promise<{ removed: boolean }> {
   let existing = "";
@@ -334,7 +321,6 @@ export async function removeTomlServer(
   const rawAfter = existing.slice(startIdx + sectionHeader.length + endOffset).replace(/^\n+/, "");
   const content = [rawBefore, rawAfter].filter(Boolean).join("\n\n");
 
-  await mkdir(dirname(filePath), { recursive: true });
-  await writeFile(filePath, content.length > 0 ? `${content}\n` : "", "utf-8");
+  await writeChecked(filePath, content.length > 0 ? `${content}\n` : "");
   return { removed: true };
 }

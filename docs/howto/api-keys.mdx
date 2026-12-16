@@ -19,7 +19,7 @@ Your keys are in the API Keys card of the [Context7 dashboard](https://context7.
 
 <Steps>
   <Step title="Open the create dialog">
-    Click **Create API Key** in the API Keys card.
+    Click **Create API Key...** in the API Keys card.
   </Step>
   <Step title="Name the key">
     Enter a name (optional but recommended). Descriptive names like "Cursor", "Claude", "VS Code", or "Devin Desktop" help you identify the key later.
@@ -42,6 +42,22 @@ Your keys are in the API Keys card of the [Context7 dashboard](https://context7.
 
 <Warning>Store your API key securely. You won't be able to see it again after creation.</Warning>
 
+### Teamspace API key access
+
+A teamspace decides who may hold API keys. Owners and admins choose the policy in the **API Key Access** card of the **Settings** tab, below the API Keys card. The card appears for teamspaces only, not for your personal teamspace.
+
+| Option                     | Who can create and use keys                       |
+| -------------------------- | ------------------------------------------------- |
+| **All members**            | Every member. This is the default.                |
+| **Owners and admins only** | Owners and admins, for example keys used in CI. Members with the Developer role connect with OAuth. |
+| **OAuth only**             | Nobody. Every member connects with OAuth.         |
+
+When the policy refuses a member's key, requests with that key get `403` with the error `api_key_admins_only` or `api_keys_disabled`, not `invalid_api_key`, and the message points to OAuth. The refusal happens when a key is used, so existing keys are not deleted: switching back to **All members** restores them.
+
+<Note>
+  A teamspace's policy does not apply to your personal teamspace, and an on-premise license key is never refused by it.
+</Note>
+
 ### Write access
 
 The [Context7 Admin MCP](/howto/admin-mcp) and the [management API](/api-reference/teamspaces/list-teamspaces) (`/api/v2/teamspaces/*`) accept every API key, but a key is read-only there unless **Write access** was ticked when the key was created. The **Access** column of the API Keys card shows **Read only** or **Write access** for each key. A key reaches only its own teamspace.
@@ -63,11 +79,12 @@ A read-only key gets `403` with the error `write_access_required` when it tries 
 ### Revoking Keys
 
 <Steps>
-  <Step title="Delete the key">
-    Click the delete button next to the key you no longer need.
+  <Step title="Revoke the key">
+    Click the **Revoke** (trash) icon next to the key you no longer need.
   </Step>
-  <Step title="Confirm deletion">
-    Confirm in the modal. The key deactivates immediately — all requests using it will fail.
+  <Step title="Confirm revocation">
+    Click **Revoke API Key** in the modal to confirm. The key stops working within a minute — after
+    that, all requests using it fail.
   </Step>
 </Steps>
 
@@ -75,3 +92,5 @@ A read-only key gets `403` with the error `write_access_required` when it tries 
   Revoking a key is permanent and cannot be undone. Update any applications using the key before
   revoking.
 </Note>
+
+Keys are created, listed and revoked only in the dashboard. The REST API and the [Admin MCP](/howto/admin-mcp) accept a key and use it within its teamspace, but they do not list keys or revoke them.

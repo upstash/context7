@@ -3,8 +3,14 @@ import * as os from "os";
 import pc from "picocolors";
 import { confirm } from "@inquirer/prompts";
 import { CLI_CLIENT_ID } from "../constants.js";
-import { getBaseUrl } from "./api.js";
+import {
+  getBaseUrl,
+  isApiKeyPolicyRefusal,
+  isHostedDeployment,
+  type ApiKeyPolicyRefusal,
+} from "./api.js";
 import { acquireFileLock, type ReleaseLock } from "./file-lock.js";
+import { isProxyInUse } from "./proxy.js";
 import {
   CREDENTIALS_FILE_NAME,
   getConfigDir,
@@ -113,7 +119,7 @@ async function refreshAccessToken(refreshToken: string): Promise<TokenData> {
     })
   );
   if (response.ok) {
-    return (await response.json()) as TokenData;
+    return readOAuthJson<TokenData>(response, `${getBaseUrl()}/api/oauth/token`);
   }
 
   const body = await response.text().catch(() => "");
@@ -272,6 +278,8 @@ async function refreshAndStore(
 export async function getValidAccessToken(
   options: GetValidAccessTokenOptions = {}
 ): Promise<string | undefined> {
+  // `ctx7 login` signs in to hosted Context7 only, so its tokens never go to a custom deployment.
+  if (!isHostedDeployment()) return undefined;
   const tokens = loadTokens();
   if (!tokens) return undefined;
 
@@ -312,6 +320,8 @@ export async function getValidAccessToken(
 interface TokenErrorResponse {
   error?: string;
   error_description?: string;
+  /** On a device login `access_denied`: why, when the member did not cancel. */
+  reason?: string;
 }
 
 export interface DeviceAuthorizationResponse {
@@ -348,8 +358,10 @@ const DNS_HINT = "DNS lookup failed. Check your network or VPN connection.";
 const BLOCKED_HINT =
   "The connection was refused or reset, which usually means a firewall or proxy is blocking it.";
 const TIMEOUT_HINT = "The connection timed out. A proxy or firewall may be dropping the request.";
+const PROXY_HINT =
+  "A proxy is set in HTTPS_PROXY or HTTP_PROXY. Check its URL and credentials, or add this host to NO_PROXY if it should connect directly.";
 const DEFAULT_HINT =
-  "If you are behind a corporate proxy, note that Node does not use HTTPS_PROXY automatically.";
+  "If you are behind a corporate proxy, set HTTPS_PROXY to its URL, and NO_PROXY for hosts that bypass it.";
 
 const CONNECTION_HINTS: Record<string, string> = {
   UNABLE_TO_VERIFY_LEAF_SIGNATURE: TLS_HINT,
@@ -381,10 +393,13 @@ function getErrorCause(error: unknown): { code?: string; message?: string } {
 function describeConnectionError(error: unknown, url: string): string {
   const { code, message } = getErrorCause(error);
   const detail = message || (error instanceof Error ? error.message : String(error));
-  const hint = (code && CONNECTION_HINTS[code]) || DEFAULT_HINT;
+  const hint = (code && CONNECTION_HINTS[code]) || (isProxyInUse() ? PROXY_HINT : DEFAULT_HINT);
 
   return `Could not reach ${url}: ${detail}${code ? ` (${code})` : ""}\n${hint}`;
 }
+
+/** OAuth calls (token refresh, device flow) give up after this long. */
+export const OAUTH_REQUEST_TIMEOUT_MS = 30_000;
 
 async function postForm(url: string, params: URLSearchParams): Promise<Response> {
   try {
@@ -392,9 +407,32 @@ async function postForm(url: string, params: URLSearchParams): Promise<Response>
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: params.toString(),
+      signal: AbortSignal.timeout(OAUTH_REQUEST_TIMEOUT_MS),
     });
   } catch (error) {
+    if (isTimeout(error)) throw oauthTimeoutError(url);
     throw new Error(describeConnectionError(error, url));
+  }
+}
+
+const isTimeout = (error: unknown): boolean =>
+  error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+
+const oauthTimeoutError = (url: string): Error =>
+  new Error(
+    `${url} did not answer within ${OAUTH_REQUEST_TIMEOUT_MS / 1000} seconds. Check your connection and run the command again.`
+  );
+
+/**
+ * Reads an OAuth answer's JSON body. The request's timeout also covers the body, so a body
+ * that stalls after the headers ends with the same message as a stalled connection.
+ */
+async function readOAuthJson<T>(response: Response, url: string): Promise<T> {
+  try {
+    return (await response.json()) as T;
+  } catch (error) {
+    if (isTimeout(error)) throw oauthTimeoutError(url);
+    throw error;
   }
 }
 
@@ -403,7 +441,7 @@ async function oauthRequest<T>(url: string, params: URLSearchParams, fallback: s
   if (!response.ok) {
     throw new Error(await describeErrorResponse(response, fallback));
   }
-  return (await response.json()) as T;
+  return readOAuthJson<T>(response, url);
 }
 
 /** RFC 8628 §3.2 default poll interval when the server omits `interval`. */
@@ -435,6 +473,8 @@ export interface PollDeviceTokenResult {
   status: "approved" | "pending" | "slow_down" | "denied" | "expired" | "transient";
   tokens?: TokenData;
   errorMessage?: string;
+  /** A denial because the teamspace refuses this member an API key; OAuth still works. */
+  refusal?: ApiKeyPolicyRefusal;
 }
 
 export async function pollDeviceToken(
@@ -461,7 +501,7 @@ export async function pollDeviceToken(
   }
 
   if (response.ok) {
-    const tokens = (await response.json()) as TokenData;
+    const tokens = await readOAuthJson<TokenData>(response, `${baseUrl}/api/oauth/device/token`);
     return { status: "approved", tokens };
   }
 
@@ -481,7 +521,12 @@ export async function pollDeviceToken(
     case "slow_down":
       return { status: "slow_down" };
     case "access_denied":
-      return { status: "denied" };
+      // The server may say why (for example, the teamspace refuses this member an API key).
+      return {
+        status: "denied",
+        errorMessage: err.error_description,
+        ...(isApiKeyPolicyRefusal(err.reason) ? { refusal: err.reason } : {}),
+      };
     case "expired_token":
       return { status: "expired" };
     default:

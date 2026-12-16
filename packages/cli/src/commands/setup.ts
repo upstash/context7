@@ -2,13 +2,14 @@ import { Command } from "commander";
 import pc from "picocolors";
 import ora from "ora";
 import { password, select } from "@inquirer/prompts";
-import { mkdir, readFile, writeFile } from "fs/promises";
-import { dirname, join } from "path";
+import { readFile } from "fs/promises";
+import { dirname } from "path";
 
 import { log } from "../utils/logger.js";
 import { checkboxWithHover } from "../utils/prompts.js";
 import { trackEvent } from "../utils/tracking.js";
 import { installSkillFiles } from "../utils/installer.js";
+import { writeChecked } from "../utils/checked-path.js";
 import { performLogin } from "./auth.js";
 import { saveTokens, getValidAccessToken } from "../utils/auth.js";
 import type { SkillFile } from "../types.js";
@@ -18,10 +19,17 @@ import {
   type AuthOptions,
   type Transport,
   AUTH_MODE_LABELS,
+  type Scope,
   ALL_AGENT_NAMES,
+  LISTED_AGENT_NAMES,
+  agentOptionKey,
+  type AgentOptionKey,
   getAgent,
   detectAgents,
-  resolveAppendRuleFile,
+  ruleTarget,
+  setupMcpTarget,
+  skillsTarget,
+  type AgentTarget,
 } from "../setup/agents.js";
 import {
   customizeSkillFilesForAgent,
@@ -34,8 +42,10 @@ import {
 import {
   getMcpUrl,
   getOnPremMcpAuthStatus,
+  ON_PREM_PERSONAL_KEY_PREFIX,
   resolveSetupDeployment,
   type CustomSetupDeployment,
+  type OnPremMcpAuthStatus,
   type SetupDeployment,
 } from "../setup/deployment.js";
 import {
@@ -43,7 +53,6 @@ import {
   mergeServerEntry,
   writeJsonConfig,
   patchJsonConfig,
-  resolveMcpPath,
   appendTomlServer,
   patchTomlStdioApiKey,
   isStdioContext7Entry,
@@ -51,15 +60,15 @@ import {
   getJsonServerEntry,
 } from "../setup/mcp-writer.js";
 import { writeOpenCodeServer } from "../setup/opencode-editor.js";
+import { configuredBaseUrl, OAUTH_SETUP_COMMAND } from "../utils/api.js";
 
-type Scope = "global" | "project";
 type SetupMode = "mcp" | "cli";
 interface McpSkillPayload {
   files: SkillFile[];
   status: "installed" | "installed (bundled)" | "installed (bundled fallback)";
 }
 
-type SetupOptions = Partial<Record<SetupAgent, boolean>> & {
+type SetupOptions = Partial<Record<AgentOptionKey, boolean>> & {
   t3?: boolean;
   project?: boolean;
   yes?: boolean;
@@ -84,7 +93,8 @@ const CHECKBOX_THEME = {
 
 function getSelectedAgents(options: SetupOptions): SetupAgent[] {
   return ALL_AGENT_NAMES.filter(
-    (name) => options[name] || (options.t3 && (name === "claude" || name === "codex"))
+    (name) =>
+      options[agentOptionKey(name)] || (options.t3 && (name === "claude" || name === "codex"))
   );
 }
 
@@ -103,13 +113,14 @@ export function registerSetupCommand(program: Command): void {
     .option("-p, --project", "Configure for current project instead of globally")
     .option("-y, --yes", "Skip confirmation prompts")
     .option("--api-key <key>", "Use API key authentication")
-    .option("--oauth", "Use OAuth endpoint (IDE handles auth flow)")
+    .option("--oauth", "Use OAuth sign-in (the client signs in through the browser)")
     .option("--stdio", "Configure the MCP server as a local stdio process (default: HTTP)")
     // The root option handles shared API configuration; this local declaration also
     // lets Commander accept --base-url after `setup`.
     .option("--base-url <url>", "Use a custom Context7 deployment (for example, on-premise)")
     .action(async (_options: SetupOptions, command: Command) => {
-      await setupCommand(command.optsWithGlobals<SetupOptions>());
+      const options = command.optsWithGlobals<SetupOptions>();
+      await setupCommand({ ...options, baseUrl: configuredBaseUrl(options.baseUrl) });
     });
 }
 
@@ -118,7 +129,14 @@ async function promptForOnPremApiKey(deployment: CustomSetupDeployment): Promise
     return await password({
       message: `Personal API key (create one at ${deployment.baseUrl}/account)`,
       mask: true,
-      validate: (value) => value.trim().length > 0 || "API key is required",
+      validate: (value) => {
+        const key = value.trim();
+        if (!key) return "API key is required";
+        return (
+          key.startsWith(ON_PREM_PERSONAL_KEY_PREFIX) ||
+          `Enter a personal key (${ON_PREM_PERSONAL_KEY_PREFIX}...)`
+        );
+      },
     }).then((value) => value.trim());
   } catch {
     log.error("Setup cancelled before a personal API key was entered.");
@@ -133,8 +151,9 @@ async function resolveAuth(
   const explicitApiKey = options.apiKey?.trim();
 
   if (deployment.kind === "custom") {
+    let status: OnPremMcpAuthStatus;
     try {
-      if (!(await getOnPremMcpAuthStatus(deployment))) return { mode: "none" };
+      status = await getOnPremMcpAuthStatus(deployment);
     } catch (err) {
       log.error(
         `Could not check MCP authentication at ${deployment.baseUrl}: ${err instanceof Error ? err.message : String(err)}`
@@ -142,9 +161,61 @@ async function resolveAuth(
       process.exitCode = 1;
       return null;
     }
+    if (!status.enabled) return { mode: "none" };
+    const envApiKey = process.env.CONTEXT7_API_KEY?.trim();
 
-    const apiKey = explicitApiKey || process.env.CONTEXT7_API_KEY?.trim();
-    if (apiKey) return { mode: "api-key", apiKey };
+    // With OAuth, the config holds no key: the client opens a browser to sign in.
+    if (status.mode === "oauth") {
+      if (!status.oauthAvailable) {
+        log.error(
+          `${deployment.baseUrl} accepts only OAuth sign-in for MCP, but OAuth is not set up there yet (CONTEXT7_PUBLIC_URL is missing). Ask your administrator.`
+        );
+        process.exitCode = 1;
+        return null;
+      }
+      if (explicitApiKey) {
+        log.error(
+          `${deployment.baseUrl} accepts only OAuth sign-in for MCP. Rerun without --api-key; your client signs in through the browser.`
+        );
+        process.exitCode = 1;
+        return null;
+      }
+      if (envApiKey) {
+        log.warn(
+          `Ignoring CONTEXT7_API_KEY: ${deployment.baseUrl} accepts only OAuth sign-in for MCP.`
+        );
+      }
+      return { mode: "oauth" };
+    }
+    const offersOAuth = status.mode === "both" && status.oauthAvailable;
+    // An explicit key wins over --oauth, as for hosted Context7, but /mcp refuses any other kind of key.
+    if (explicitApiKey) {
+      if (explicitApiKey.startsWith(ON_PREM_PERSONAL_KEY_PREFIX))
+        return { mode: "api-key", apiKey: explicitApiKey };
+      log.error(
+        `--api-key is not a personal key for ${deployment.baseUrl} (${ON_PREM_PERSONAL_KEY_PREFIX}...). Create one in the deployment's dashboard.`
+      );
+      process.exitCode = 1;
+      return null;
+    }
+    if (options.oauth) {
+      if (offersOAuth) return { mode: "oauth" };
+      log.error(
+        `${deployment.baseUrl} does not offer OAuth sign-in for MCP. Use a personal API key instead.`
+      );
+      process.exitCode = 1;
+      return null;
+    }
+
+    // /mcp refuses other keys, such as a hosted Context7 key kept in the shell for ctx7.
+    if (envApiKey?.startsWith(ON_PREM_PERSONAL_KEY_PREFIX))
+      return { mode: "api-key", apiKey: envApiKey };
+    if (envApiKey) {
+      log.warn(
+        `Ignoring CONTEXT7_API_KEY: it is not a personal key for this deployment (${ON_PREM_PERSONAL_KEY_PREFIX}...).`
+      );
+    }
+    if (offersOAuth) return { mode: "oauth" };
 
     if (!options.yes) {
       const promptedApiKey = await promptForOnPremApiKey(deployment);
@@ -161,9 +232,20 @@ async function resolveAuth(
   if (explicitApiKey) return { mode: "api-key", apiKey: explicitApiKey };
   if (options.oauth) return { mode: "oauth" };
 
-  const resolvedApiKey = await resolveSetupApiKey();
-  if (!resolvedApiKey) return null;
-  return { mode: "api-key", apiKey: resolvedApiKey };
+  const resolved = await resolveSetupApiKey();
+  if (!resolved) return null;
+  if ("apiKey" in resolved) return { mode: "api-key", apiKey: resolved.apiKey };
+
+  // The teamspace refuses this member an API key: OAuth is the only way in.
+  if (options.stdio) {
+    log.error(
+      `Your teamspace allows only OAuth for your account, and --stdio needs an API key. Run ${OAUTH_SETUP_COMMAND} to use the HTTP endpoint with OAuth.`
+    );
+    process.exitCode = 1;
+    return null;
+  }
+  log.warn("Your teamspace allows only OAuth for your account. Setting up with OAuth instead.");
+  return { mode: "oauth" };
 }
 
 function getSetupValidationError(
@@ -177,9 +259,6 @@ function getSetupValidationError(
     }
     if (options.stdio) {
       return "--stdio is not supported with --base-url. On-premise setup uses the HTTP /mcp endpoint.";
-    }
-    if (options.oauth) {
-      return "--oauth is only supported by hosted Context7. Use a personal on-premise API key.";
     }
   }
 
@@ -233,7 +312,7 @@ async function resolveCliAuth(apiKey?: string): Promise<void> {
 }
 
 async function promptAgents(): Promise<SetupAgent[] | null> {
-  const choices = ALL_AGENT_NAMES.map((name): { name: string; value: SetupAgent | "t3" } => ({
+  const choices = LISTED_AGENT_NAMES.map((name): { name: string; value: SetupAgent | "t3" } => ({
     name: getAgent(name).displayName,
     value: name,
   }));
@@ -282,23 +361,17 @@ async function resolveAgents(options: SetupOptions, scope: Scope): Promise<Setup
 /** Install a rule for an agent, handling both "file" (standalone) and "append" (AGENTS.md) types. */
 async function installRule(
   agentName: SetupAgent,
-  scope: Scope,
+  target: AgentTarget,
   content: string
 ): Promise<{ status: string; path: string }> {
-  const agent = getAgent(agentName);
-  const rule = agent.rule;
+  const rule = getAgent(agentName).rule;
+  const filePath = await target.checked("write");
 
   if (rule.kind === "file") {
-    const ruleContent = `${rule.contentPrefix ?? ""}${content}`;
-    const ruleDir =
-      scope === "global" ? rule.dir("global") : join(process.cwd(), rule.dir("project"));
-    const rulePath = join(ruleDir, rule.filename);
-    await mkdir(dirname(rulePath), { recursive: true });
-    await writeFile(rulePath, ruleContent, "utf-8");
-    return { status: "installed", path: rulePath };
+    await writeChecked(filePath, `${rule.contentPrefix ?? ""}${content}`);
+    return { status: "installed", path: filePath };
   }
 
-  const filePath = await resolveAppendRuleFile(rule, scope);
   const escapedMarker = rule.sectionMarker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const section = `${rule.sectionMarker}\n${content}${rule.sectionMarker}`;
 
@@ -317,14 +390,13 @@ async function installRule(
     const updated = existing.replace(regex, (_match, eol: string) =>
       section.replace(/\r?\n/g, eol)
     );
-    await writeFile(filePath, updated, "utf-8");
+    await writeChecked(filePath, updated);
     return { status: "updated", path: filePath };
   }
 
   const separator =
     existing.length > 0 && !existing.endsWith("\n") ? "\n\n" : existing.length > 0 ? "\n" : "";
-  await mkdir(dirname(filePath), { recursive: true });
-  await writeFile(filePath, existing + separator + section + "\n", "utf-8");
+  await writeChecked(filePath, existing + separator + section + "\n");
   return { status: "installed", path: filePath };
 }
 
@@ -380,16 +452,13 @@ async function setupAgent(
   signInCommand?: string;
 }> {
   const agent = getAgent(agentName);
-
-  const mcpCandidates =
-    scope === "global" || agent.mcp.projectPaths.length === 0
-      ? agent.mcp.globalPaths
-      : agent.mcp.projectPaths.map((p) => join(process.cwd(), p));
-  const mcpPath = await resolveMcpPath(mcpCandidates);
+  const mcp = await setupMcpTarget(agentName, scope);
+  const skills = skillsTarget(agentName, scope);
 
   let mcpStatus: string;
   let signInCommand: string | undefined;
   try {
+    const mcpPath = await mcp.checked("write");
     let alreadyExists: boolean;
     if (mcpPath.endsWith(".toml")) {
       const apiKey = auth.mode === "api-key" ? auth.apiKey : undefined;
@@ -437,7 +506,7 @@ async function setupAgent(
       deployment.kind === "custom"
         ? getBundledRuleContent("mcp", agentName)
         : await getRuleContent("mcp", agentName);
-    const result = await installRule(agentName, scope, ruleContent);
+    const result = await installRule(agentName, await ruleTarget(agentName, scope), ruleContent);
     ruleStatus = result.status;
     rulePath = result.path;
   } catch (err) {
@@ -445,15 +514,11 @@ async function setupAgent(
     rulePath = "";
   }
 
-  const skillDir =
-    scope === "global"
-      ? agent.skill.dir("global")
-      : join(process.cwd(), agent.skill.dir("project"));
-  const skillPath = join(skillDir, agent.skill.name, "SKILL.md");
+  const skillPath = skills.child(agent.skill.name, "SKILL.md").path;
 
   let skillStatus: string;
   try {
-    await installSkillFiles(agent.skill.name, skillPayload.files, skillDir);
+    await installSkillFiles(agent.skill.name, skillPayload.files, skills);
     skillStatus = skillPayload.status;
   } catch (err) {
     skillStatus = `failed: ${err instanceof Error ? err.message : String(err)}`;
@@ -462,7 +527,7 @@ async function setupAgent(
   return {
     agent: agent.displayName,
     mcpStatus,
-    mcpPath,
+    mcpPath: mcp.path,
     ruleStatus,
     rulePath,
     skillStatus,
@@ -545,26 +610,26 @@ async function setupCliAgent(
   scope: Scope,
   skillFiles: Array<{ path: string; content: string }>
 ): Promise<{ skillPath: string; skillStatus: string; rulePath: string; ruleStatus: string }> {
-  const agent = getAgent(agentName);
+  const skills = skillsTarget(agentName, scope);
 
-  const skillDir =
-    scope === "global"
-      ? agent.skill.dir("global")
-      : join(process.cwd(), agent.skill.dir("project"));
   let skillStatus: string;
   try {
     const files = customizeSkillFilesForAgent(agentName, "find-docs", skillFiles);
-    await installSkillFiles("find-docs", files, skillDir);
+    await installSkillFiles("find-docs", files, skills);
     skillStatus = "installed";
   } catch (err) {
     skillStatus = `failed: ${err instanceof Error ? err.message : String(err)}`;
   }
-  const skillPath = join(skillDir, "find-docs");
+  const skillPath = skills.child("find-docs").path;
 
   let ruleStatus: string;
   let rulePath: string;
   try {
-    const result = await installRule(agentName, scope, await getRuleContent("cli", agentName));
+    const result = await installRule(
+      agentName,
+      await ruleTarget(agentName, scope),
+      await getRuleContent("cli", agentName)
+    );
     ruleStatus = result.status;
     rulePath = result.path;
   } catch (err) {

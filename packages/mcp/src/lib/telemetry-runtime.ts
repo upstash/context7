@@ -8,6 +8,7 @@ import type {
 } from "@modelcontextprotocol/server";
 import type {
   AuthenticationEventObservation,
+  CodeRequestObservation,
   AuthenticationObservation,
   AuthenticationObservationOptions,
   UpstreamObservationOptions,
@@ -15,6 +16,7 @@ import type {
 } from "./telemetry-contracts.js";
 import { embeddedPrometheusIsEnabled, telemetryIsDisabled } from "./telemetry-config.js";
 import type { ToolCallOutcome } from "./tool-names.js";
+import type { InstructionsVariant } from "./types.js";
 
 interface TelemetryStartupOptions {
   allowEmbeddedPrometheus: boolean;
@@ -125,8 +127,19 @@ export async function observeUpstreamRequest<T>(
   );
 }
 
-export function recordToolCallOutcome(outcome: ToolCallOutcome): void {
-  implementation?.recordToolCallOutcome(outcome);
+export function recordInstructionRequest(variant: InstructionsVariant, clientName?: string): void {
+  implementation?.recordInstructionRequest(variant, clientName);
+}
+
+export function recordCodeRequest(startedAt: number, observation: CodeRequestObservation): void {
+  implementation?.recordCodeRequest(startedAt, observation);
+}
+
+export function recordToolCallOutcome(
+  outcome: ToolCallOutcome,
+  instructionsVariant?: InstructionsVariant
+): void {
+  implementation?.recordToolCallOutcome(outcome, instructionsVariant);
 }
 
 export async function forceFlushTelemetry(): Promise<void> {

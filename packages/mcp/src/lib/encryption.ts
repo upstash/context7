@@ -1,7 +1,10 @@
-import { createCipheriv, randomBytes } from "crypto";
+import { createCipheriv, createHmac, randomBytes } from "crypto";
 import { isIP } from "node:net";
 import { SERVER_VERSION } from "./constants.js";
-import type { ClientContext } from "./types.js";
+import { CODE_TOOLS } from "./tool-names.js";
+import type { ClientContext, InstructionsArm } from "./types.js";
+
+export const INSTRUCTIONS_ARM_HEADER = "X-Context7-Instructions-Assertion";
 
 const ASSERTION_ALGORITHM = "aes-256-gcm";
 const ASSERTION_VERSION = "v1";
@@ -17,6 +20,37 @@ function assertionKey() {
   return key && validateEncryptionKey(key) ? Buffer.from(key, "hex") : null;
 }
 
+/** Whether this process holds the key the app shares with the hosted MCP server. */
+export function hasMcpAssertionKey(): boolean {
+  return assertionKey() !== null;
+}
+
+/**
+ * Seal `plaintext` as a short-lived assertion the app opens with `openMcpAssertion(tag, …)`.
+ * Format: <tag>:<unix timestamp seconds>:<12-byte nonce hex>:<ciphertext + tag hex>. The tag
+ * and timestamp are authenticated data, so one kind of assertion cannot pass as another.
+ */
+export function sealMcpAssertion(
+  tag: string,
+  plaintext: string,
+  nowMs = Date.now(),
+  nonce = randomBytes(12)
+): string | null {
+  const key = assertionKey();
+  if (!key || nonce.length !== 12) return null;
+  try {
+    const timestamp = Math.floor(nowMs / 1000).toString();
+    const aad = `${tag}:${timestamp}`;
+    const cipher = createCipheriv(ASSERTION_ALGORITHM, key, nonce);
+    cipher.setAAD(Buffer.from(aad, "utf8"));
+    const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+    const ciphertextAndTag = Buffer.concat([ciphertext, cipher.getAuthTag()]);
+    return `${aad}:${nonce.toString("hex")}:${ciphertextAndTag.toString("hex")}`;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Create a short-lived, authenticated client-IP assertion.
  * Format: v1:<unix timestamp seconds>:<12-byte nonce hex>:<ciphertext + tag hex>
@@ -26,8 +60,7 @@ export function createClientIpAssertion(
   nowMs = Date.now(),
   nonce = randomBytes(12)
 ): string | null {
-  const key = assertionKey();
-  if (!key) {
+  if (!assertionKey()) {
     if (!reportedInvalidAssertionKey) {
       reportedInvalidAssertionKey = true;
       console.error(
@@ -36,19 +69,47 @@ export function createClientIpAssertion(
     }
     return null;
   }
-  if (nonce.length !== 12 || isIP(clientIp) === 0) return null;
+  if (isIP(clientIp) === 0) return null;
+  return sealMcpAssertion(ASSERTION_VERSION, clientIp, nowMs, nonce);
+}
 
-  try {
-    const timestamp = Math.floor(nowMs / 1000).toString();
-    const aad = `${ASSERTION_VERSION}:${timestamp}`;
-    const cipher = createCipheriv(ASSERTION_ALGORITHM, key, nonce);
-    cipher.setAAD(Buffer.from(aad, "utf8"));
-    const ciphertext = Buffer.concat([cipher.update(clientIp, "utf8"), cipher.final()]);
-    const ciphertextAndTag = Buffer.concat([ciphertext, cipher.getAuthTag()]);
-    return `${aad}:${nonce.toString("hex")}:${ciphertextAndTag.toString("hex")}`;
-  } catch {
-    return null;
-  }
+/** HMAC-SHA256 of a message with the assertion key, or null without a valid key. */
+export function assertionKeyHmac(message: string): Buffer | null {
+  const key = assertionKey();
+  return key ? createHmac("sha256", key).update(message).digest() : null;
+}
+
+/**
+ * The caller's A/B arm as an assertion (tag `a1`), so the app records only arms the MCP
+ * server assigned and never trusts a header a caller set.
+ */
+export function createInstructionsArmAssertion(
+  arm: InstructionsArm,
+  nowMs = Date.now()
+): string | null {
+  return sealMcpAssertion("a1", JSON.stringify(arm), nowMs);
+}
+
+/**
+ * What each arm of the instructions A/B test gets, as an assertion (tag `p1`), so the admin
+ * page can show the prompts the MCP server really serves.
+ */
+export function createInstructionsDefinitionAssertion(
+  definition: object,
+  nowMs = Date.now()
+): string | null {
+  return sealMcpAssertion("p1", JSON.stringify(definition), nowMs);
+}
+
+/**
+ * A batch of instructions A/B exposures as an assertion (tag `e1`), so the app counts only
+ * units the MCP server assigned.
+ */
+export function createInstructionsExposureBatchAssertion(
+  batch: object,
+  nowMs = Date.now()
+): string | null {
+  return sealMcpAssertion("e1", JSON.stringify(batch), nowMs);
 }
 
 /**
@@ -68,6 +129,9 @@ export function generateHeaders(context: ClientContext): Record<string, string> 
   if (context.sessionId) {
     headers["mcp-session-id"] = context.sessionId;
   }
+  if (context.conversationId) {
+    headers["X-Context7-Conversation-Id"] = context.conversationId;
+  }
   if (context.apiKey) {
     headers["Authorization"] = `Bearer ${context.apiKey}`;
   }
@@ -83,8 +147,16 @@ export function generateHeaders(context: ClientContext): Record<string, string> 
   if (context.transport) {
     headers["X-Context7-Transport"] = context.transport;
   }
-  if (context.researchPreview) {
-    headers["X-Context7-Research-Preview"] = "1";
+  if (context.experimentalTools?.enabled.size) {
+    headers["X-Context7-Experimental"] = "1";
+  }
+  // Tells the app the agent has the code tools, so a query-docs answer can point at them.
+  if (context.experimentalTools?.enabled.has(CODE_TOOLS)) {
+    headers["X-Context7-Code-Tools"] = "1";
+  }
+  if (context.instructionsArm) {
+    const assertion = createInstructionsArmAssertion(context.instructionsArm);
+    if (assertion) headers[INSTRUCTIONS_ARM_HEADER] = assertion;
   }
 
   return headers;

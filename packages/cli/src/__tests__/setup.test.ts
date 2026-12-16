@@ -19,6 +19,7 @@ vi.stubGlobal(
   })
 );
 
+import { writable } from "./writable.js";
 import { getRuleContent } from "../setup/templates.js";
 import {
   getMcpUrl,
@@ -35,15 +36,17 @@ import {
   buildTomlServerBlock,
   appendTomlServer,
   removeTomlServer,
-  resolveMcpPath,
   isStdioContext7Entry,
   patchStdioApiKey,
 } from "../setup/mcp-writer.js";
 import {
   getAgent,
   detectAgents,
+  mcpTarget,
   ALL_AGENT_NAMES,
   resolveVscodeUserDir,
+  LISTED_AGENT_NAMES,
+  agentOptionKey,
   resolveDevinConfigDir,
   type AuthOptions,
   type Transport,
@@ -247,7 +250,7 @@ describe("readJsonConfig / writeJsonConfig", () => {
     const path = join(tempDir, "sub", "dir", "config.json");
     const data = { mcpServers: { context7: { url: "https://mcp.context7.com/mcp" } } };
 
-    await writeJsonConfig(path, data);
+    await writeJsonConfig(writable(path), data);
     const result = await readJsonConfig(path);
     expect(result).toEqual(data);
 
@@ -312,17 +315,27 @@ describe("JSONC support", () => {
     expect(result.key).toBe("value");
   });
 
-  test("resolveMcpPath returns first existing candidate", async () => {
-    const jsoncPath = join(tempDir, "opencode.jsonc");
-    await writeFile(jsoncPath, "{}", "utf-8");
-    const resolved = await resolveMcpPath([join(tempDir, "opencode.json"), jsoncPath]);
-    expect(resolved).toBe(jsoncPath);
+  test("mcpTarget picks the first MCP config that exists", async () => {
+    const originalCwd = process.cwd();
+    process.chdir(tempDir);
+    try {
+      await writeFile(join(tempDir, "opencode.jsonc"), "{}", "utf-8");
+      const mcp = await mcpTarget("opencode", "project");
+      expect(mcp?.path).toBe(join(process.cwd(), "opencode.jsonc"));
+    } finally {
+      process.chdir(originalCwd);
+    }
   });
 
-  test("resolveMcpPath falls back to first candidate when none exist", async () => {
-    const jsonPath = join(tempDir, "opencode.json");
-    const resolved = await resolveMcpPath([jsonPath]);
-    expect(resolved).toBe(jsonPath);
+  test("mcpTarget falls back to the first MCP config when none exist", async () => {
+    const originalCwd = process.cwd();
+    process.chdir(tempDir);
+    try {
+      const mcp = await mcpTarget("opencode", "project");
+      expect(mcp?.path).toBe(join(process.cwd(), "opencode.json"));
+    } finally {
+      process.chdir(originalCwd);
+    }
   });
 });
 
@@ -362,7 +375,7 @@ describe("TOML config", () => {
 
   test("appendTomlServer appends to empty file", async () => {
     const path = join(tempDir, "config.toml");
-    const { alreadyExists } = await appendTomlServer(path, "context7", {
+    const { alreadyExists } = await appendTomlServer(writable(path), "context7", {
       url: "https://mcp.context7.com/mcp",
     });
     expect(alreadyExists).toBe(false);
@@ -374,7 +387,7 @@ describe("TOML config", () => {
   test("appendTomlServer preserves existing config", async () => {
     const path = join(tempDir, "config.toml");
     await writeFile(path, 'model = "gpt-5"\n\n[mcp_servers.other]\nurl = "https://other.com"\n');
-    await appendTomlServer(path, "context7", { url: "https://mcp.context7.com/mcp" });
+    await appendTomlServer(writable(path), "context7", { url: "https://mcp.context7.com/mcp" });
     const content = await readFile(path, "utf-8");
     expect(content).toContain('model = "gpt-5"');
     expect(content).toContain("[mcp_servers.other]");
@@ -383,8 +396,8 @@ describe("TOML config", () => {
 
   test("appendTomlServer overwrites existing server with new url", async () => {
     const path = join(tempDir, "config.toml");
-    await appendTomlServer(path, "context7", { url: "https://old.com" });
-    const { alreadyExists } = await appendTomlServer(path, "context7", {
+    await appendTomlServer(writable(path), "context7", { url: "https://old.com" });
+    const { alreadyExists } = await appendTomlServer(writable(path), "context7", {
       url: "https://mcp.context7.com/mcp",
     });
     expect(alreadyExists).toBe(true);
@@ -400,7 +413,7 @@ describe("TOML config", () => {
       path,
       '[mcp_servers.context7]\nurl = "https://old.com"\n\n[mcp_servers.other]\nurl = "https://other.com"\n'
     );
-    await appendTomlServer(path, "context7", { url: "https://mcp.context7.com/mcp" });
+    await appendTomlServer(writable(path), "context7", { url: "https://mcp.context7.com/mcp" });
     const content = await readFile(path, "utf-8");
     expect(content).toContain('url = "https://mcp.context7.com/mcp"');
     expect(content).not.toContain("https://old.com");
@@ -414,7 +427,7 @@ describe("TOML config", () => {
       path,
       'model = "gpt-5"\n\n[mcp_servers.context7]\nurl = "https://old.com"\n\n[some_other_section]\nkey = "value"\n'
     );
-    await appendTomlServer(path, "context7", {
+    await appendTomlServer(writable(path), "context7", {
       url: "https://mcp.context7.com/mcp",
       headers: { "x-api-key": "sk-new" },
     });
@@ -434,7 +447,7 @@ describe("TOML config", () => {
       path,
       '[mcp_servers.other]\nurl = "https://other.com"\n\n[mcp_servers.context7]\nurl = "https://old.com"\n'
     );
-    await appendTomlServer(path, "context7", { url: "https://new.com" });
+    await appendTomlServer(writable(path), "context7", { url: "https://new.com" });
     const content = await readFile(path, "utf-8");
     expect(content).toContain("[mcp_servers.other]");
     expect(content).toContain('url = "https://new.com"');
@@ -450,7 +463,7 @@ describe("TOML config", () => {
     );
 
     for (let i = 1; i <= 3; i++) {
-      await appendTomlServer(path, "context7", { url: `https://v${i}.com` });
+      await appendTomlServer(writable(path), "context7", { url: `https://v${i}.com` });
     }
 
     const content = await readFile(path, "utf-8");
@@ -468,7 +481,7 @@ describe("TOML config", () => {
       "utf-8"
     );
 
-    const { removed } = await removeTomlServer(path, "context7");
+    const { removed } = await removeTomlServer(writable(path), "context7");
     expect(removed).toBe(true);
 
     const content = await readFile(path, "utf-8");
@@ -486,7 +499,7 @@ describe("TOML config", () => {
       "utf-8"
     );
 
-    const { removed } = await removeTomlServer(path, "context7");
+    const { removed } = await removeTomlServer(writable(path), "context7");
     const content = await readFile(path, "utf-8");
 
     expect(removed).toBe(true);
@@ -503,7 +516,7 @@ describe("TOML config", () => {
     const path = join(tempDir, "config.toml");
     await writeFile(path, '[mcp_servers.other]\nurl = "https://other.com"\n', "utf-8");
 
-    const { removed } = await removeTomlServer(path, "context7");
+    const { removed } = await removeTomlServer(writable(path), "context7");
     expect(removed).toBe(false);
   });
 });
@@ -594,7 +607,7 @@ describe("agent config integration", () => {
         "context7",
         buildEntry(agent, apiKeyAuth, "http")
       );
-      await writeJsonConfig(path, config);
+      await writeJsonConfig(writable(path), config);
 
       const result = await readJsonConfig(path);
       const servers = result.mcpServers as Record<string, unknown>;
@@ -664,6 +677,62 @@ describe("agent config integration", () => {
       if (agent.rule.kind === "file") {
         expect(agent.rule.contentPrefix).toBe('---\napplyTo: "**"\n---\n\n');
       }
+    });
+  });
+
+  describe("vscode-insiders", () => {
+    const agent = getAgent("vscode-insiders");
+
+    test.each([
+      ["darwin", "/home/test", {}, "/home/test/Library/Application Support/Code - Insiders/User"],
+      ["win32", "/home/test", {}, "/home/test/AppData/Roaming/Code - Insiders/User"],
+      ["linux", "/home/test", { XDG_CONFIG_HOME: "/xdg" }, "/xdg/Code - Insiders/User"],
+    ] as const)("resolves the %s Insiders user directory", (platform, home, env, expected) => {
+      expect(resolveVscodeUserDir(platform, home, env, "Code - Insiders")).toBe(expected);
+    });
+
+    test("writes global config into the Insiders user directory", () => {
+      const userDir = resolveVscodeUserDir(undefined, undefined, undefined, "Code - Insiders");
+      expect(agent.mcp.globalPaths).toEqual([join(userDir, "mcp.json")]);
+      expect(agent.detect.globalPaths).toEqual([userDir]);
+      if (agent.rule.kind === "file") {
+        expect(agent.rule.dir("global")).toBe(join(userDir, "prompts"));
+      }
+    });
+
+    test("shares the workspace config with VS Code", () => {
+      expect(agent.mcp.projectPaths).toEqual(getAgent("vscode").mcp.projectPaths);
+    });
+
+    test("is hidden from the picker and auto-detection but keeps its flag", () => {
+      expect(agent.hidden).toBe(true);
+      expect(ALL_AGENT_NAMES).toContain("vscode-insiders");
+      expect(LISTED_AGENT_NAMES).not.toContain("vscode-insiders");
+      expect(LISTED_AGENT_NAMES).toContain("vscode");
+    });
+
+    test("is not auto-detected from a shared .vscode folder", async () => {
+      const previousCwd = process.cwd();
+      await mkdir(join(tempDir, ".vscode"), { recursive: true });
+      try {
+        process.chdir(tempDir);
+        const detected = await detectAgents("project");
+        expect(detected).toContain("vscode");
+        expect(detected).not.toContain("vscode-insiders");
+      } finally {
+        process.chdir(previousCwd);
+      }
+    });
+
+    test("buildEntry matches VS Code", () => {
+      expect(buildEntry(agent, apiKeyAuth, "http")).toEqual(
+        buildEntry(getAgent("vscode"), apiKeyAuth, "http")
+      );
+    });
+
+    test("maps to the commander option key", () => {
+      expect(agentOptionKey("vscode-insiders")).toBe("vscodeInsiders");
+      expect(agentOptionKey("vscode")).toBe("vscode");
     });
   });
 
@@ -777,7 +846,7 @@ describe("agent config integration", () => {
     test("appends to TOML config", async () => {
       const path = join(tempDir, "config.toml");
       const { alreadyExists } = await appendTomlServer(
-        path,
+        writable(path),
         "context7",
         buildEntry(agent, apiKeyAuth, "http")
       );
@@ -813,7 +882,7 @@ describe("agent config integration", () => {
 
     test("merges into settings.json with mcpServers key", async () => {
       const path = join(tempDir, "settings.json");
-      await writeJsonConfig(path, { theme: "dark" });
+      await writeJsonConfig(writable(path), { theme: "dark" });
 
       const existing = await readJsonConfig(path);
       const { config } = mergeServerEntry(
@@ -822,7 +891,7 @@ describe("agent config integration", () => {
         "context7",
         buildEntry(agent, apiKeyAuth, "http")
       );
-      await writeJsonConfig(path, config);
+      await writeJsonConfig(writable(path), config);
 
       const result = await readJsonConfig(path);
       expect(result.theme).toBe("dark");

@@ -35,6 +35,7 @@ import {
   type Span,
 } from "@opentelemetry/api";
 import { MCP_TOOL_NAMES, type ToolCallOutcome } from "./tool-names.js";
+import type { InstructionsVariant } from "./types.js";
 import { runInMcpOperationScope } from "./mcp-operation-scope.js";
 import { mcpRouteFromUrl } from "./mcp-route.js";
 import {
@@ -70,6 +71,7 @@ const KNOWN_MCP_METHODS = new Set([
   "ping",
   "prompts/get",
   "prompts/list",
+  "resources/directory/read",
   "resources/list",
   "resources/read",
   "resources/subscribe",
@@ -78,11 +80,14 @@ const KNOWN_MCP_METHODS = new Set([
   "roots/list",
   "sampling/createMessage",
   "server/discover",
+  "skills/get",
+  "skills/list",
   "subscriptions/listen",
   "tasks/cancel",
   "tasks/get",
   "tasks/list",
   "tasks/result",
+  "tasks/update",
   "tools/call",
   "tools/list",
 ]);
@@ -109,6 +114,7 @@ interface McpOperation {
   statusDescription?: string;
   startedAt: number;
   toolOutcome?: ToolCallOutcome;
+  instructionsVariant?: InstructionsVariant;
 }
 
 interface ServerResponseClassification {
@@ -127,6 +133,14 @@ function getInstruments() {
         "MCP request or notification duration from receipt until the result or acknowledgement is sent",
       unit: "s",
       advice: { explicitBucketBoundaries: MCP_DURATION_BUCKETS_SECONDS },
+    }),
+    catalogPages: meter.createCounter("context7.mcp.catalog.pages", {
+      description: "Number of tools/list result pages sent successfully",
+      unit: "{page}",
+    }),
+    catalogTools: meter.createCounter("context7.mcp.catalog.tools", {
+      description: "Number of successfully sent tools/list pages containing each known tool",
+      unit: "{page}",
     }),
     sessionDuration: meter.createHistogram("mcp.server.session.duration", {
       description: "Duration of a stateful MCP server session",
@@ -276,13 +290,17 @@ function finishOperation(operation: McpOperation): void {
   operation.state = "finished";
 
   const attributes: Attributes =
-    operation.errorType || operation.toolOutcome
+    operation.errorType || operation.toolOutcome || operation.instructionsVariant
       ? { ...operation.attributes }
       : operation.attributes;
   if (operation.errorType) attributes["error.type"] = operation.errorType;
   if (operation.toolOutcome) {
     attributes["context7.mcp.tool.outcome"] = operation.toolOutcome;
     operation.span.setAttribute("context7.mcp.tool.outcome", operation.toolOutcome);
+  }
+  if (operation.instructionsVariant) {
+    attributes["context7.mcp.instructions.variant"] = operation.instructionsVariant;
+    operation.span.setAttribute("context7.mcp.instructions.variant", operation.instructionsVariant);
   }
 
   const { activeOperations, operationDuration } = mcpInstruments();
@@ -300,6 +318,28 @@ function finishOperation(operation: McpOperation): void {
 
 function operationIsFinished(operation: McpOperation): boolean {
   return operation.state === "finished";
+}
+
+function recordCatalogPage(operation: McpOperation, message: JSONRPCMessage): void {
+  // A cancellation or a reused request ID can finish the operation during send.
+  if (
+    operation.attributes["mcp.method.name"] !== "tools/list" ||
+    operationIsFinished(operation) ||
+    !isJSONRPCResultResponse(message) ||
+    !Array.isArray(message.result.tools)
+  )
+    return;
+
+  const { catalogPages, catalogTools } = mcpInstruments();
+  const attributes = {
+    "network.transport": operation.attributes["network.transport"],
+    "context7.mcp.route": operation.attributes["context7.mcp.route"],
+  };
+  catalogPages.add(1, attributes);
+  const names = new Set(message.result.tools.map((tool) => asRecord(tool)?.name));
+  for (const name of KNOWN_TOOLS) {
+    if (names.has(name)) catalogTools.add(1, { ...attributes, "gen_ai.tool.name": name });
+  }
 }
 
 function runOperation<T>(operation: McpOperation, handler: () => T): T {
@@ -515,6 +555,7 @@ class InstrumentedTransport implements Transport {
       applyServerResponse(message, operation);
       operation.state = "sending";
       await this.transport.send(message, options);
+      recordCatalogPage(operation, message);
     } catch (error) {
       if (operation && !operationIsFinished(operation)) {
         operation.errorType = "transport_error";

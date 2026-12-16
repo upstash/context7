@@ -28,6 +28,7 @@ const mockSpinner = {
   stop: vi.fn().mockReturnThis(),
   succeed: vi.fn().mockReturnThis(),
   fail: vi.fn().mockReturnThis(),
+  warn: vi.fn().mockReturnThis(),
   text: "",
 };
 vi.mock("ora", () => ({ default: () => mockSpinner }));
@@ -36,9 +37,12 @@ const mockOpen = vi.fn().mockResolvedValue(undefined);
 vi.mock("open", () => ({ default: (...args: unknown[]) => mockOpen(...args) }));
 
 vi.mock("../constants.js", () => ({ CLI_CLIENT_ID: "test-client-id" }));
-vi.mock("../utils/api.js", () => ({ getBaseUrl: () => "https://test.context7.com" }));
+vi.mock("../utils/api.js", () => ({
+  getBaseUrl: () => "https://test.context7.com",
+  CLI_API_KEY_REFUSED_MESSAGE: "refused: use OAuth",
+}));
 
-import { registerAuthCommands, performLogin } from "../commands/auth.js";
+import { registerAuthCommands, performDeviceLogin, performLogin } from "../commands/auth.js";
 import { trackEvent } from "../utils/tracking.js";
 
 let logOutput: string[];
@@ -155,6 +159,19 @@ describe("whoami command", () => {
     expect(logOutput.some((l) => l.includes("test@example.com"))).toBe(true);
   });
 
+  test("passes a timeout signal to the identity request", async () => {
+    mockGetValidAccessToken.mockResolvedValue("valid-token");
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ success: true, name: "T", email: null, teamspace: null }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await runCommand("whoami");
+
+    expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+  });
+
   test("reports API-key authentication without calling the dashboard", async () => {
     mockGetValidAccessToken.mockResolvedValue("ctx7sk-valid-key");
     const fetchMock = vi.fn();
@@ -253,6 +270,15 @@ describe("performLogin", () => {
     mockStartDeviceAuthorization.mockResolvedValue(authorization);
     mockPollDeviceToken.mockResolvedValue({ status: "denied" });
 
+    expect(await performLogin(false)).toBeNull();
+    expect(mockSaveTokens).not.toHaveBeenCalled();
+  });
+
+  test("reports an API key policy refusal, so setup can switch to OAuth", async () => {
+    mockStartDeviceAuthorization.mockResolvedValue(authorization);
+    mockPollDeviceToken.mockResolvedValue({ status: "denied", refusal: "api_keys_disabled" });
+
+    expect(await performDeviceLogin(false)).toEqual({ refusal: "api_keys_disabled" });
     expect(await performLogin(false)).toBeNull();
     expect(mockSaveTokens).not.toHaveBeenCalled();
   });

@@ -6,7 +6,7 @@
 
 [![Website](https://img.shields.io/badge/Website-context7.com-blue)](https://context7.com) [![NPM Version](https://img.shields.io/npm/v/%40upstash%2Fcontext7-mcp?color=red)](https://www.npmjs.com/package/@upstash/context7-mcp) [![MIT licensed](https://img.shields.io/npm/l/%40upstash%2Fcontext7-mcp)](./LICENSE)
 
-[![繁體中文](https://img.shields.io/badge/docs-繁體中文-yellow)](./i18n/README.zh-TW.md) [![简体中文](https://img.shields.io/badge/docs-简体中文-yellow)](./i18n/README.zh-CN.md) [![日本語](https://img.shields.io/badge/docs-日本語-b7003a)](./i18n/README.ja.md) [![한국어 문서](https://img.shields.io/badge/docs-한국어-green)](./i18n/README.ko.md) [![Documentación en Español](https://img.shields.io/badge/docs-Español-orange)](./i18n/README.es.md) [![Documentation en Français](https://img.shields.io/badge/docs-Français-blue)](./i18n/README.fr.md) [![Documentação em Português (Brasil)](<https://img.shields.io/badge/docs-Português%20(Brasil)-purple>)](./i18n/README.pt-BR.md) [![Documentazione in italiano](https://img.shields.io/badge/docs-Italian-red)](./i18n/README.it.md) [![Dokumentasi Bahasa Indonesia](https://img.shields.io/badge/docs-Bahasa%20Indonesia-pink)](./i18n/README.id-ID.md) [![Dokumentation auf Deutsch](https://img.shields.io/badge/docs-Deutsch-darkgreen)](./i18n/README.de.md) [![Документация на русском языке](https://img.shields.io/badge/docs-Русский-darkblue)](./i18n/README.ru.md) [![Українська документація](https://img.shields.io/badge/docs-Українська-lightblue)](./i18n/README.uk.md) [![Türkçe Doküman](https://img.shields.io/badge/docs-Türkçe-blue)](./i18n/README.tr.md) [![Arabic Documentation](https://img.shields.io/badge/docs-Arabic-white)](./i18n/README.ar.md) [![Tiếng Việt](https://img.shields.io/badge/docs-Tiếng%20Việt-red)](./i18n/README.vi.md)
+[![繁體中文](https://img.shields.io/badge/docs-繁體中文-yellow)](https://github.com/upstash/context7/blob/master/i18n/README.zh-TW.md) [![简体中文](https://img.shields.io/badge/docs-简体中文-yellow)](https://github.com/upstash/context7/blob/master/i18n/README.zh-CN.md) [![日本語](https://img.shields.io/badge/docs-日本語-b7003a)](https://github.com/upstash/context7/blob/master/i18n/README.ja.md) [![한국어 문서](https://img.shields.io/badge/docs-한국어-green)](https://github.com/upstash/context7/blob/master/i18n/README.ko.md) [![Documentación en Español](https://img.shields.io/badge/docs-Español-orange)](https://github.com/upstash/context7/blob/master/i18n/README.es.md) [![Documentation en Français](https://img.shields.io/badge/docs-Français-blue)](https://github.com/upstash/context7/blob/master/i18n/README.fr.md) [![Documentação em Português (Brasil)](<https://img.shields.io/badge/docs-Português%20(Brasil)-purple>)](https://github.com/upstash/context7/blob/master/i18n/README.pt-BR.md) [![Documentazione in italiano](https://img.shields.io/badge/docs-Italian-red)](https://github.com/upstash/context7/blob/master/i18n/README.it.md) [![Dokumentasi Bahasa Indonesia](https://img.shields.io/badge/docs-Bahasa%20Indonesia-pink)](https://github.com/upstash/context7/blob/master/i18n/README.id-ID.md) [![Dokumentation auf Deutsch](https://img.shields.io/badge/docs-Deutsch-darkgreen)](https://github.com/upstash/context7/blob/master/i18n/README.de.md) [![Документация на русском языке](https://img.shields.io/badge/docs-Русский-darkblue)](https://github.com/upstash/context7/blob/master/i18n/README.ru.md) [![Українська документація](https://img.shields.io/badge/docs-Українська-lightblue)](https://github.com/upstash/context7/blob/master/i18n/README.uk.md) [![Türkçe Doküman](https://img.shields.io/badge/docs-Türkçe-blue)](https://github.com/upstash/context7/blob/master/i18n/README.tr.md) [![Arabic Documentation](https://img.shields.io/badge/docs-Arabic-white)](https://github.com/upstash/context7/blob/master/i18n/README.ar.md) [![Tiếng Việt](https://img.shields.io/badge/docs-Tiếng%20Việt-red)](https://github.com/upstash/context7/blob/master/i18n/README.vi.md)
 
 ## ❌ Without Context7
 
@@ -1429,13 +1429,21 @@ Context7 MCP provides the following tools that LLMs can use:
   - `query` (required): The concept to look up, scoped to a single topic
   - `language` (optional): The programming language you write in, used to rank code examples in that language first
 
-- `query-code` (research preview): Searches and reads a library's source code at the version its docs describe, like ripgrep and go-to-definition on a checkout of that version. Listed only with research preview on: `--research-preview` or `CONTEXT7_RESEARCH_PREVIEW=1` (stdio), or `?research_preview=1` on the MCP URL (HTTP).
-  - `libraryId` (required): Context7 library ID (e.g., `/vercel/next.js`)
-  - `version` (optional): a git tag of the library (e.g., `v3.24.2`); default is the commit the latest docs describe
-  - `operation` (optional): `grep` (default), `definition`, `references` (resolved with SCIP where indexed), `outline`, `read` or `list`
-  - `pattern`: a regex for `grep` (ripgrep syntax), or a symbol for `definition`, `references` and `read`
-  - `fixed_strings`, `ignore_case`, `glob`, `context`, `output_mode` (`content`, `files_with_matches`, `count`), `head_limit`, `offset`: as in ripgrep
-  - `path` (optional): a folder or file of the library to search in; for `read`, a file with a range such as `src/client.ts#L40-L80`
+- `grep-code`, `glob-code`, `read-code` and `find-symbol` (experimental): Search and read the source code of a Context7 library at the version its docs describe, or of any public GitHub repository. They take the parameters of the Grep, Glob and Read tools that coding agents have, with `repo` (`owner/repo`, a GitHub URL or a library ID) and an optional `version` (a git tag) added. Listed only when the code tools are on: turn them on at [Dashboard > Settings > MCP Tools](https://context7.com/dashboard?tab=settings) for a signed-in client, or turn on every experimental tool with `--experimental` or `CONTEXT7_EXPERIMENTAL=1` (stdio), or `?experimental=1` on the MCP URL (HTTP).
+  - `grep-code`: ripgrep over the source. With Code navigation enabled and `behavior` available, set `behavior: true` and pass a question in `pattern` to rank source excerpts and omit regex flags. `pattern` (required), `path`, `glob`, `type`, `output_mode` (`content`, `files_with_matches`, `count`), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `multiline`, `head_limit`, `offset`
+  - `glob-code`: files by name. `pattern` (a glob such as `**/*client*.ts`), `path`, `head_limit`, `offset`; with `path` and no `pattern`, the files and folders of that folder
+  - `read-code`: numbered lines of a file. `file_path` (required), `offset` (first line), `limit` (at most 200 lines)
+  - `find-symbol` looks up a `symbol` by name. Use `operation: "definition"` (default) or `"references"`. Set `at` to a use site such as `src/router.ts#L40`, or pass a returned `target` with the bare symbol name and version to select a binding for references. Filter references separately with `scope` (file or folder) or `glob`. For `operation: "outline"`, omit `symbol` and pass a file or folder in `path`, or omit `path` for the exported API. With Code navigation, use `"implementations"` for SCIP implementations and overrides when available.
+
+- [Code navigation](https://context7.com/docs/howto/experimental-tools#code-navigation) (experimental) includes source search and uses the same `repo` and optional `version`. Enable **Code navigation** in the dashboard or use the standard all-experimental flags above. The server lists only supported tools. Call relationships require an indexed public TypeScript or JavaScript repository and can be incomplete.
+  - When enabled, `find-calls` returns both directions for a single target. `head_limit` applies to each direction. Use the returned ID with the corresponding single-direction tool for later pages.
+  - `find-callers` and `find-callees` show incoming and outgoing calls for a `target` name or ID. An optional declaration `path` disambiguates names.
+  - `trace-call-path` finds static paths between `from` and `to`, bounded by `max_depth` and `max_paths`.
+  - `analyze-impact` follows callers of a `target` up to `max_depth` hops, with optional test candidates. Set `view: "sites"` for distinct invocation locations. Keep the same view, depth and test filter across pages. In this view, `include_tests: false` skips recognized test paths and calls reached through them. The filter can miss tests in other files.
+  - `search-code` ranks likely implementations for a behavior `query`. Set `path` to restrict the search. Use `include_targets: true` to link declarations and callers visible in lexical results. For short excerpts with line ranges, use `grep-code` with `behavior: true` when available.
+  - `get-repo-map` lists modules and exports for a repository or an optional `path`.
+
+- `diff-code` (experimental): Compares a repository's source between two git tags: the changed exported symbols (possibly breaking first), the changed files, or the unified diff. `repo` and `base` (the older tag) are required; `version` (the newer tag, default: the docs version), `view` (`api`, `name-status`, `stat`, `patch`), `symbol`, `grep`, `path`, `glob`, `scope` (`package` or `repo`), `only_breaking`, `head_limit` and `offset` are optional. Listed with every experimental tool (`--experimental`, `CONTEXT7_EXPERIMENTAL=1` or `?experimental=1`), or when the signed-in user turned on all experimental tools in the dashboard.
 
 `get-library-docs` was renamed to `query-docs`. Update client tool allowlists to use `query-docs`.
 
@@ -1486,6 +1494,7 @@ bun run dist/index.js
 - `--transport <stdio|http>` – Transport to use (`stdio` by default). Use `http` for remote HTTP server or `stdio` for local integration.
 - `--port <number>` – Port to listen on when using `http` transport (default `3000`).
 - `--api-key <key>` – API key for authentication (or set `CONTEXT7_API_KEY` env var). You can get your API key by creating an account at [context7.com/dashboard](https://context7.com/dashboard?tab=settings).
+- `--experimental` – List every experimental tool, stdio only (or set `CONTEXT7_EXPERIMENTAL=1`). Without it, a server with an API key lists the experimental tools you turned on at [Dashboard > Settings > MCP Tools](https://context7.com/dashboard?tab=settings), read when it starts. The old names `--research-preview` and `CONTEXT7_RESEARCH_PREVIEW=1` still work. See [Experimental Tools](https://context7.com/docs/howto/experimental-tools).
 
 Example with HTTP transport and port 8080:
 
@@ -1496,6 +1505,14 @@ bun run dist/index.js --transport http --port 8080
 HTTP transport requires a credential on every request by default. Clients send `Authorization: Bearer YOUR_API_KEY`. Set `MCP_AUTH_ENFORCEMENT=observe` to also accept requests without credentials on `/mcp`.
 
 Opaque OAuth access tokens (`oat_…`) are checked against the Context7 API before each request is served (one check per token per minute on each replica; the cache is in memory, and a rejected token stays rejected for ten minutes). An expired or revoked token gets an HTTP 401 with a `WWW-Authenticate` challenge so MCP clients refresh it. Set `MCP_OAUTH_TOKEN_VALIDATION=off` to skip that check and forward the token unchecked.
+
+For a signed-in caller, the server reads the experimental tools turned on in the Context7 dashboard.
+
+The hosted server holds `MCP_CLIENT_IP_ASSERTION_KEY`, the key it shares with the Context7 app. With it, each process keeps every user's choice in memory: it polls the app's internal snapshot endpoint every 15 seconds, which answers `304 Not Modified` unless something changed, and `tools/list` asks clients to cache the list for one minute, so a dashboard change shows within about a minute. API keys, Clerk OAuth JWTs and opaque OAuth tokens (through the user id the auth check returns) are answered from memory, with no call per request; other credentials get no experimental tools from the dashboard. Opaque tokens need an app that returns `X-Context7-User-Id` from `/api/v2/auth/check` and `MCP_OAUTH_TOKEN_VALIDATION` left on; without them those users get none either. While the app is unreachable the last copy stays in use.
+
+Without that key (the stdio server, a self-hosted HTTP server), the server asks the Context7 API and keeps the answer for five minutes per credential.
+
+While a library's source is being indexed, a code tool call (`grep-code`, `glob-code`, `read-code`, `find-symbol`) answers with an MCP task for a client that declares the Tasks extension (`io.modelcontextprotocol/tasks`), such as Claude Code. The client polls `tasks/get`, and the agent gets the real result when the index is done, for up to 30 minutes. Other clients get the same text answer as before. The Context7 API keeps the task: the call asks `/v2/code` for one, and each poll asks `/v2/code/tasks/{id}` with the poll's credential, so the server keeps no state and any replica answers any poll. A timeout, a gateway error or a busy code store does not end a task. It ends with the API's text when the API ends the wait (`index_pending`), and after 30 minutes without an index with the same text a client without tasks gets.
 
 OAuth JWT access tokens from the authorization server (`OAUTH_AUTH_SERVER_URL`) are verified locally: signature against its JWKS, issuer, a `typ` of `at+jwt`, and expiry with a minute of clock tolerance. Clerk ID tokens and session JWTs share that issuer but are not access tokens, so they are always rejected. The token's `aud` must name this server (`RESOURCE_URL` origin, `/mcp`, or `/mcp/oauth`; override with a comma-separated `MCP_OAUTH_ALLOWED_AUDIENCES`). The query string of an audience on an allowed host is ignored. `MCP_OAUTH_AUDIENCE_ENFORCEMENT` sets what a mismatch does: `observe` (default) admits a token with a missing or foreign audience; `foreign` answers HTTP 401 to a token issued for another server and still admits one with no `aud`; `required` answers 401 to both. Every mismatch is logged with the OAuth client ID, the audience and the outcome, once per token per hour on each replica.
 
@@ -1588,6 +1605,18 @@ Prometheus receives these metric families:
   series include the `context7_mcp_tool_outcome` label)
 - `mcp_server_session_duration` for real stateful stdio sessions (stateless HTTP request transports
   are intentionally excluded)
+- `context7_mcp_catalog_pages_total` counts successful `tools/list` responses, including empty pages.
+  `context7_mcp_catalog_tools_total` counts each known tool once per page by `gen_ai_tool_name`.
+  Compare counters by `context7_mcp_route` and `network_transport`. Repeated listings count again. Cached reads do not reach the server.
+  These counts measure pages sent. They cannot identify unique users or confirm that an agent saw a tool.
+- `context7_mcp_code_request_duration` measures code API calls in seconds. Filter on
+  `context7_code_phase="call"` for initial requests. Live polls use `poll` and saved answers use
+  `stored`. Group by `gen_ai_tool_name`, `context7_code_operation` (operation or diff view), and
+  `context7_code_result`. The result distinguishes `empty` from `indexing`, `index_pending`,
+  `index_failed` and `expired`. Polls use `legacy` when the task does not identify its operation.
+- `context7_mcp_code_task_wait` measures seconds from task creation to the start of a live poll
+  that sees completion or expiry. It includes client polling delays. It excludes stored replays,
+  cancellations and polls without a creation time.
 - `context7_mcp_operations_active`
 - `context7_mcp_subscriptions_active` and `context7_mcp_subscription_duration`
 - `context7_mcp_upstream_requests_total` and `context7_mcp_upstream_request_duration`
@@ -1599,9 +1628,10 @@ Prometheus receives these metric families:
 - `nodejs_eventloop_*`, `v8js_gc_duration`, `v8js_memory_heap_*`, and
   `v8js_resource_active` from the official OpenTelemetry Node runtime instrumentation
 
-Tool outcomes on the standard MCP operation metric distinguish `success`, `not_found`, and
-`error`. An acknowledged `subscriptions/listen` operation is timed through its acknowledgement;
-the separate subscription metrics track the active stream and its bounded terminal outcome.
+Tool outcomes on the standard MCP operation metric distinguish `success`, `not_found`,
+`invalid`, `unavailable`, and `error`; only `error` marks the operation as failed. An
+acknowledged `subscriptions/listen` operation is timed through its acknowledgement; the
+separate subscription metrics track the active stream and its bounded terminal outcome.
 Upstream outcomes distinguish
 HTTP, response-decoding, network, timeout, and cancellation failures and include both the bounded
 status-code class and the exact numeric HTTP status. Authentication reports accepted, missing,
