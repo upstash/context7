@@ -6,6 +6,7 @@ export const GLOB_CODE_TOOL = "glob-code" as const;
 export const READ_CODE_TOOL = "read-code" as const;
 export const FIND_SYMBOL_TOOL = "find-symbol" as const;
 export const GET_UPGRADE_GUIDE_TOOL = "get-upgrade-guide" as const;
+export const DIFF_CODE_TOOL = "diff-code" as const;
 
 /** The source code tools, listed together under the experimental tool `code-tools`. */
 export const CODE_TOOL_NAMES = [
@@ -14,7 +15,22 @@ export const CODE_TOOL_NAMES = [
   READ_CODE_TOOL,
   FIND_SYMBOL_TOOL,
 ] as const;
-export type CodeTool = (typeof CODE_TOOL_NAMES)[number];
+/** Supported operations in the experimental code navigation group. */
+export const CODE_NAVIGATION = "code-navigation" as const;
+export const NAVIGATION_TOOLS = {
+  callers: "find-callers",
+  callees: "find-callees",
+  trace: "trace-call-path",
+  discover: "search-code",
+  impact: "analyze-impact",
+  map: "get-repo-map",
+} as const;
+export type NavigationOperation = keyof typeof NAVIGATION_TOOLS;
+export const CODE_TASK_TOOLS = [...CODE_TOOL_NAMES, ...Object.values(NAVIGATION_TOOLS)] as const;
+export type CodeTool = (typeof CODE_TASK_TOOLS)[number];
+export const NAVIGATION_OPERATION_BY_TOOL = Object.fromEntries(
+  Object.entries(NAVIGATION_TOOLS).map(([operation, tool]) => [tool, operation])
+) as Partial<Record<CodeTool, NavigationOperation>>;
 
 /** The experimental tool that lists the source code tools. */
 export const CODE_TOOLS = "code-tools" as const;
@@ -30,17 +46,32 @@ const LEGACY_CODE_TOOLS = "query-code";
  */
 export const EXPERIMENTAL_TOOL_NAMES = [
   CODE_TOOLS,
+  CODE_NAVIGATION,
+  DIFF_CODE_TOOL,
   GET_UPGRADE_GUIDE_TOOL,
   SUBMIT_DOCS_FEEDBACK_TOOL,
 ] as const;
 
 export type ExperimentalTool = (typeof EXPERIMENTAL_TOOL_NAMES)[number];
 
-/** Known experimental tool names in catalog order, without duplicates. */
+/** The dashboard choice or flag after checking the API's supported operations. */
+export interface ResolvedExperimentalTools {
+  enabled: ReadonlySet<ExperimentalTool>;
+  navigation: readonly NavigationOperation[];
+}
+
+/**
+ * Known experimental tool names in catalog order, without duplicates. diff-code turns on the code
+ * tools too: its results point to read-code, and resolve-library-id marks the libraries it can
+ * compare with "Source code" only with the code tools on.
+ */
 export function experimentalToolsFrom(values: unknown): ExperimentalTool[] {
   if (!Array.isArray(values)) return [];
   return EXPERIMENTAL_TOOL_NAMES.filter(
-    (name) => values.includes(name) || (name === CODE_TOOLS && values.includes(LEGACY_CODE_TOOLS))
+    (name) =>
+      values.includes(name) ||
+      (name === CODE_TOOLS &&
+        (values.includes(LEGACY_CODE_TOOLS) || values.includes(DIFF_CODE_TOOL)))
   );
 }
 
@@ -50,7 +81,8 @@ export const MCP_TOOL_NAMES = [
   RESOLVE_LIBRARY_ID_TOOL,
   GET_UPGRADE_GUIDE_TOOL,
   SUBMIT_DOCS_FEEDBACK_TOOL,
-  ...CODE_TOOL_NAMES,
+  ...CODE_TASK_TOOLS,
+  DIFF_CODE_TOOL,
 ] as const;
 
 export type McpTool = (typeof MCP_TOOL_NAMES)[number];

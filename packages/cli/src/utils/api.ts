@@ -319,6 +319,60 @@ export async function getLibraryCode(
   );
 }
 
+export const DIFF_VIEWS = ["api", "name-status", "stat", "patch"] as const;
+export type DiffView = (typeof DIFF_VIEWS)[number];
+export const DIFF_SCOPES = ["package", "repo"] as const;
+export type DiffScope = (typeof DIFF_SCOPES)[number];
+/** The ranges /api/v2/code/diff accepts. */
+export const DIFF_LIMITS = {
+  headLimit: { min: 1, max: 500 },
+  offset: { min: 0, max: 100_000 },
+} as const;
+
+/** Options of `ctx7 diff`, as sent to /api/v2/code/diff. */
+export interface DiffOptions {
+  /** The newer version. Without it, the version the latest docs describe. */
+  version?: string;
+  view?: DiffView;
+  symbol?: string;
+  grep?: string;
+  path?: string;
+  glob?: string[];
+  /** "package" (the default): the library's package folder; "repo": the whole repository. */
+  scope?: DiffScope;
+  onlyBreaking?: boolean;
+  headLimit?: number;
+  offset?: number;
+  json?: boolean;
+}
+
+/** Compares a library's source between two versions through /api/v2/code/diff. */
+export async function getLibraryDiff(
+  libraryId: string,
+  base: string,
+  options: DiffOptions = {},
+  accessToken?: string
+): Promise<RetryableResult> {
+  const params = new URLSearchParams({ libraryId, base });
+  if (options.version) params.set("version", options.version);
+  if (options.view) params.set("view", options.view);
+  if (options.symbol) params.set("symbol", options.symbol);
+  if (options.grep) params.set("grep", options.grep);
+  if (options.path) params.set("path", options.path);
+  for (const glob of options.glob ?? []) params.append("glob", glob);
+  if (options.scope) params.set("scope", options.scope);
+  if (options.onlyBreaking) params.set("only_breaking", "true");
+  if (options.headLimit) params.set("head_limit", String(options.headLimit));
+  if (options.offset) params.set("offset", String(options.offset));
+  if (options.json) params.set("format", "json");
+  return fetchRetryableText(
+    `${baseUrl}/api/v2/code/diff?${params}`,
+    accessToken,
+    "The library source is being indexed.",
+    CODE_REQUEST_TIMEOUT_MS
+  );
+}
+
 export interface UpgradeGuideOptions {
   /** The version to upgrade to. Without it, the latest major. */
   toVersion?: string;

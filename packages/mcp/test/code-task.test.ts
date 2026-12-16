@@ -23,6 +23,7 @@ import {
   clientDeclaresTasks,
   createCodeTask,
   getCodeTask,
+  parseCodeTaskId,
   pollSeconds,
 } from "../src/lib/code-task.js";
 import { codeToolResult, registerCodeTools } from "../src/lib/code-tools.js";
@@ -33,6 +34,8 @@ const TASK = `grep-code.${API_TASK}`;
 const CALLER: ClientContext = { transport: "http", apiKey: "ctx7sk-one" };
 const T0 = 1_800_000_000_000;
 const MESSAGE = "The source of /honojs/hono at v4.7.0 is being indexed.";
+const BOUND =
+  "Call again in about 60 seconds, and keep calling until it answers, for up to 1 minute.";
 const RESULT_TEXT = 'Library: /honojs/hono at v4.7.0\n2 matching lines in 1 files for "serve"';
 const MODERN = { [PROTOCOL_VERSION_META_KEY]: "2026-07-28" };
 
@@ -42,7 +45,12 @@ const created = (extra: Record<string, string> = {}) => ({
 });
 function indexing202(retryAfter = 60, taskId?: string, headers = created()): Response {
   return Response.json(
-    { error: "indexing", message: MESSAGE, retryAfter, ...(taskId ? { taskId } : {}) },
+    {
+      error: "indexing",
+      message: `${MESSAGE} ${BOUND}`,
+      retryAfter,
+      ...(taskId ? { taskId } : {}),
+    },
     { status: 202, headers }
   );
 }
@@ -63,8 +71,38 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const poll = (seconds: number, taskId = TASK, context = CALLER) =>
-  getCodeTask(taskId, context, codeToolResult, T0 + seconds * 1000);
+const available = new Set(["grep-code"] as const);
+const poll = async (seconds: number, taskId = TASK, context = CALLER) =>
+  getCodeTask(parseCodeTaskId(taskId, available), context, codeToolResult, T0 + seconds * 1000);
+
+test.each([
+  ["grep-code", "legacy"],
+  ["find-callers", "callers"],
+] as const)(
+  "forwards the expected operation for %s polls and cancellations",
+  async (tool, operation) => {
+    const { fetchCodeTask } = await import("../src/lib/api.js");
+    for (const method of ["GET", "DELETE"] as const) {
+      fetchMock.mockResolvedValueOnce(result200());
+      await fetchCodeTask(API_TASK, CALLER, tool, method);
+      expect(fetchMock.mock.calls.at(-1)?.[1]).toMatchObject({
+        method,
+        headers: { "X-Context7-Code-Operation": operation },
+      });
+    }
+  }
+);
+test.each([
+  ["empty", "not_found"],
+  ["ambiguous", "invalid"],
+  ["stale_target", "invalid"],
+  ["unsupported", "unavailable"],
+  ["inconclusive", "unavailable"],
+])("records %s without reporting a successful lookup", async (status, outcome) => {
+  const { fetchCodeTask } = await import("../src/lib/api.js");
+  fetchMock.mockResolvedValueOnce(result200(created({ "X-Context7-Code-Outcome": status })));
+  expect((await fetchCodeTask(API_TASK, CALLER, "find-callers")).outcome).toBe(outcome);
+});
 
 describe("clientDeclaresTasks", () => {
   const envelope = (capabilities: unknown, meta: object = MODERN) => ({
@@ -215,12 +253,15 @@ describe("getCodeTask", () => {
     expect(JSON.stringify(view.result)).toContain("could not be indexed");
   });
 
-  test("ends after the 30 minute wait with the answer the call gives without a task", async () => {
+  test("ends after the 30 minute wait and asks for no more calls", async () => {
     fetchMock.mockResolvedValue(indexing202());
     const view = await poll(CODE_TASK_WAIT_MS / 1000);
     expect(view.status).toBe("completed");
     expect(JSON.stringify(view.result)).toContain(MESSAGE);
-    expect(JSON.stringify(view.result)).toContain("answer from query-docs now");
+    expect(JSON.stringify(view.result)).toContain("answer from query-docs");
+    // The task has waited its 30 minutes, so the answer asks for no more calls.
+    expect(JSON.stringify(view.result)).toContain("Do not call grep-code again for this version");
+    expect(JSON.stringify(view.result)).not.toMatch(/several such calls/);
     expect(view.result).not.toHaveProperty("isError");
   });
 
@@ -229,7 +270,7 @@ describe("getCodeTask", () => {
     fetchMock.mockResolvedValue(new Response("Bad gateway", { status: 502, headers: created() }));
     const view = await poll(CODE_TASK_WAIT_MS / 1000);
     expect(view.status).toBe("completed");
-    expect(JSON.stringify(view.result)).toContain("answer from query-docs now");
+    expect(JSON.stringify(view.result)).toContain("Do not call grep-code again for this version");
   });
 
   test("answers cancelled for a cancelled task", async () => {
@@ -252,12 +293,14 @@ describe("getCodeTask", () => {
 describe("cancelCodeTask", () => {
   test("deletes the API's task, and rejects an unknown one", async () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
-    await cancelCodeTask(TASK, CALLER);
+    await cancelCodeTask(parseCodeTaskId(TASK, available), CALLER);
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(String(url)).toMatch(new RegExp(`/v2/code/tasks/${API_TASK}$`));
     expect(init?.method).toBe("DELETE");
     fetchMock.mockResolvedValueOnce(Response.json({ error: "task_not_found" }, { status: 404 }));
-    await expect(cancelCodeTask(TASK, CALLER)).rejects.toThrow("Unknown task");
+    await expect(cancelCodeTask(parseCodeTaskId(TASK, available), CALLER)).rejects.toThrow(
+      "Unknown task"
+    );
   });
 });
 
@@ -268,7 +311,7 @@ describe("over MCP", () => {
         { name: "test", version: "1.0.0" },
         { capabilities: { tools: {}, extensions: { [TASKS_EXTENSION]: {} } } }
       );
-      registerCodeTools(server, () => CALLER);
+      registerCodeTools(server, () => CALLER, ["callers"]);
       return server;
     },
     { keepAliveMs: 0, onerror: () => undefined }
@@ -319,6 +362,29 @@ describe("over MCP", () => {
       { name: "grep-code", tasks }
     );
   const calledUrl = () => new URL(String(fetchMock.mock.calls[0]![0]));
+
+  test("a pilot call reuses code tasks, including its final answer", async () => {
+    fetchMock.mockResolvedValueOnce(indexing202(45, API_TASK));
+    const name = "find-callers";
+    const { result } = await rpc(
+      "tools/call",
+      { name, arguments: { repo: "example/retry-kit", target: "send" } },
+      { name, tasks: true }
+    );
+    expect(result).toMatchObject({
+      resultType: "task",
+      taskId: name + "." + API_TASK,
+      status: "working",
+    });
+    fetchMock.mockResolvedValueOnce(new Response(RESULT_TEXT));
+    const poll = await rpc(
+      "tasks/get",
+      { taskId: result?.taskId },
+      { name: String(result?.taskId), tasks: true }
+    );
+    expect(poll.result?.status).toBe("completed");
+    expect(JSON.stringify(poll.result)).toContain("matching lines");
+  });
 
   test("a client that did not declare tasks asks for none and gets the text", async () => {
     fetchMock.mockResolvedValue(indexing202());
@@ -391,7 +457,11 @@ describe("over MCP", () => {
     );
     for (const method of ["tasks/get", "tasks/update", "tasks/cancel"]) {
       expect((await call(method, "abc")).error).toMatchObject({ code: -32602 });
+      expect((await call(method, `find-callees.${API_TASK}`)).error).toMatchObject({
+        code: -32602,
+      });
       expect((await call(method, TASK, false)).error).toMatchObject({ code: -32021 });
     }
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });
