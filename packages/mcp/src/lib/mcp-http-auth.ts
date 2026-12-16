@@ -268,7 +268,7 @@ function quotaSignIn(meta: unknown, ctx: ClientContext, userAgent: string | null
       // Codex CLI, Desktop and T3 Code can send the same client ID. Only the CLI has /mcp.
       return {
         useToolChallenge: true,
-        message: `Context7 anonymous monthly limit reached. Tell the user how to continue, including the free allowance: Sign in free for 1,000 API calls/month. Choose Reconnect if shown. Otherwise run \`codex mcp login context7\` in a terminal on the machine running Codex. For remote Codex, add \`--no-browser\` and follow the terminal prompts. After browser approval, retry in a new thread if still blocked. No paid subscription required. ${serverHint}`,
+        message: `Context7 anonymous monthly limit reached. Tell the user how to continue, including the free allowance: Sign in free for 1,000 API calls/month. Choose Reconnect if shown. Otherwise give both options, labeled by client: Codex CLI only: type \`/mcp login context7\` in the current chat. T3 Code or other clients without that command: run \`codex mcp login context7\` in a terminal on the machine running Codex. For remote Codex, add \`--no-browser\` to the terminal command. Approve in your browser, then retry. Start a new thread only if still blocked. No paid subscription required. ${serverHint}`,
       };
     case "gemini-cli-mcp-client":
     case "gemini-cli":

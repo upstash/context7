@@ -100,6 +100,8 @@ describe("experimentalToolsFromChoice", () => {
   test("expands all and keeps only known tools", () => {
     expect(experimentalToolsFromChoice({ all: true, tools: [] })).toEqual([
       "code-tools",
+      "code-navigation",
+      "diff-code",
       "get-upgrade-guide",
       "submit-docs-feedback",
     ]);
@@ -109,6 +111,11 @@ describe("experimentalToolsFromChoice", () => {
     // The app stores the new id, code-tools, once its rename is live.
     expect(experimentalToolsFromChoice({ all: false, tools: ["code-tools"] })).toEqual([
       "code-tools",
+    ]);
+    // diff-code's results point to read-code, so it turns on the code tools too.
+    expect(experimentalToolsFromChoice({ all: false, tools: ["diff-code"] })).toEqual([
+      "code-tools",
+      "diff-code",
     ]);
     expect(experimentalToolsFromChoice(null)).toEqual([]);
     expect(experimentalToolsFromChoice("all")).toEqual([]);

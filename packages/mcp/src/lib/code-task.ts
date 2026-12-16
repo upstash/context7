@@ -7,9 +7,15 @@ import {
   type ServerContext,
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { fetchCodeTask, indexingAnswer, type CodeTaskAnswer } from "./api.js";
+import { fetchCodeTask, indexingMessage, type CodeTaskAnswer } from "./api.js";
 import { recordToolCallOutcome } from "./telemetry-runtime.js";
-import { CODE_TOOL_NAMES, type CodeTool } from "./tool-names.js";
+import {
+  CODE_TOOL_NAMES,
+  GREP_CODE_TOOL,
+  FIND_SYMBOL_TOOL,
+  type CodeTool,
+  type SourceMode,
+} from "./tool-names.js";
 import type { ClientContext, ContextResponse } from "./types.js";
 
 // MCP tasks for the code tools (the Tasks extension, SEP-2663). When a code tool call finds the
@@ -19,7 +25,8 @@ import type { ClientContext, ContextResponse } from "./types.js";
 // The Context7 API keeps the task: the tool call asks /v2/code for one (`task=1`), and tasks/get
 // polls /v2/code/tasks/{id} with the credential of the poll, which replays the request for the
 // caller that made it. This server keeps no state, so any replica answers any poll. The task ID
-// is `<tool>.<API task ID>`: the tool names the answers' advice.
+// is `<tool or source mode>.<API task ID>`. The API checks the operation on every poll.
+// A mode distinguishes a gated operation from a legacy request on the same tool.
 
 export const TASKS_EXTENSION = "io.modelcontextprotocol/tasks";
 const CLIENT_CAPABILITIES_KEY = "io.modelcontextprotocol/clientCapabilities";
@@ -75,18 +82,29 @@ export function pollSeconds(retryAfter: number | undefined): number {
   return Math.min(Math.max(Math.ceil(retryAfter ?? 0), MIN_POLL_SECONDS), MAX_POLL_SECONDS);
 }
 
+type TaskKind = CodeTool | SourceMode;
+
 /** The task ID for a tool and the API's task. */
-export function codeTaskId(tool: CodeTool, apiTaskId: string): string {
+export function codeTaskId(tool: TaskKind, apiTaskId: string): string {
   return `${tool}.${apiTaskId}`;
 }
 
-function parseCodeTaskId(taskId: string): { tool: CodeTool; apiTaskId: string } | null {
+type CodeTaskId = { taskId: string; tool: CodeTool; apiTaskId: string; mode?: SourceMode };
+
+/** Accept tasks only for code tools available in this session. */
+export function parseCodeTaskId(taskId: string, available: ReadonlySet<TaskKind>): CodeTaskId {
   const dot = taskId.indexOf(".");
-  const tool = taskId.slice(0, dot) as CodeTool;
+  const tool = taskId.slice(0, dot) as TaskKind;
   const apiTaskId = taskId.slice(dot + 1);
-  if (dot < 1 || !CODE_TOOL_NAMES.includes(tool) || !/^[A-Za-z0-9_-]+$/.test(apiTaskId))
-    return null;
-  return { tool, apiTaskId };
+  if (dot < 1 || !available.has(tool) || !/^[A-Za-z0-9_-]+$/.test(apiTaskId)) throw unknownTask();
+  if (tool === "behavior" || tool === "implementations")
+    return {
+      taskId,
+      tool: tool === "behavior" ? GREP_CODE_TOOL : FIND_SYMBOL_TOOL,
+      apiTaskId,
+      mode: tool,
+    };
+  return { taskId, tool, apiTaskId };
 }
 
 function view(
@@ -117,7 +135,7 @@ function view(
  * none (an API without tasks): the tool then answers as it does without tasks.
  */
 export function createCodeTask(
-  tool: CodeTool,
+  tool: TaskKind,
   indexing: NonNullable<ContextResponse["indexing"]>,
   nowMs = Date.now()
 ): CodeTaskView | null {
@@ -137,14 +155,13 @@ const unknownTask = () => new ProtocolError(ProtocolErrorCode.InvalidParams, "Un
  * "being indexed" outcome).
  */
 export async function getCodeTask(
-  taskId: string,
+  id: CodeTaskId,
   ctx: ClientContext,
   toResult: ToolResult,
   nowMs = Date.now()
 ): Promise<CodeTaskView> {
-  const id = parseCodeTaskId(taskId);
-  if (!id) throw unknownTask();
-  const answer: CodeTaskAnswer = await fetchCodeTask(id.apiTaskId, ctx, id.tool);
+  const { taskId } = id;
+  const answer: CodeTaskAnswer = await fetchCodeTask(id.apiTaskId, ctx, id.tool, "GET", id.mode);
   if (answer.ended === "unknown") throw unknownTask();
   const createdAt = answer.createdAt ?? nowMs;
   if (answer.ended === "cancelled") return view(taskId, "cancelled", createdAt, nowMs);
@@ -155,7 +172,11 @@ export async function getCodeTask(
   const waiting = nowMs - createdAt < CODE_TASK_WAIT_MS;
   if (pending && waiting) return view(taskId, "working", createdAt, nowMs, answer.indexing);
   const response: ContextResponse = pending
-    ? { data: indexingAnswer(answer.indexing?.message, id.tool), outcome: "not_found" }
+    ? {
+        // The task has already waited CODE_TASK_WAIT_MS, so it asks for no more calls.
+        data: `${indexingMessage(answer.indexing?.message)} This is not an error, but the index did not finish while this task waited. Do not call ${id.tool} again for this version: answer from query-docs.`,
+        outcome: "not_found",
+      }
     : answer;
   if (!answer.stored) recordToolCallOutcome(response.outcome);
   return view(taskId, "completed", createdAt, nowMs, { result: toResult(response) });
@@ -165,10 +186,8 @@ export async function getCodeTask(
  * tasks/cancel: the API stops answering the task (later polls answer `cancelled`). The index is
  * not stopped, because the next call for the version uses it.
  */
-export async function cancelCodeTask(taskId: string, ctx: ClientContext): Promise<void> {
-  const id = parseCodeTaskId(taskId);
-  if (!id) throw unknownTask();
-  const answer = await fetchCodeTask(id.apiTaskId, ctx, id.tool, "DELETE");
+export async function cancelCodeTask(id: CodeTaskId, ctx: ClientContext): Promise<void> {
+  const answer = await fetchCodeTask(id.apiTaskId, ctx, id.tool, "DELETE", id.mode);
   if (answer.ended === "unknown") throw unknownTask();
 }
 
@@ -181,23 +200,25 @@ const taskParams = z.object({ taskId: z.string().min(1).max(MAX_TASK_ID_LENGTH) 
 export function registerCodeTaskHandlers(
   server: McpServer,
   getClientContext: (toolCtx: ServerContext) => ClientContext,
-  toResult: ToolResult
+  toResult: ToolResult,
+  navigationTools: readonly TaskKind[] = []
 ): void {
-  const context = (toolCtx: ServerContext): ClientContext => {
+  const available = new Set<TaskKind>([...CODE_TOOL_NAMES, ...navigationTools]);
+  const task = (toolCtx: ServerContext, taskId: string) => {
     if (!clientDeclaresTasks(toolCtx.mcpReq.envelope))
       throw new MissingRequiredClientCapabilityError({
         requiredCapabilities: { extensions: { [TASKS_EXTENSION]: {} } },
       });
-    return getClientContext(toolCtx);
+    return parseCodeTaskId(taskId, available);
   };
   server.server.setRequestHandler("tasks/get", { params: taskParams }, ({ taskId }, toolCtx) =>
-    getCodeTask(taskId, context(toolCtx), toResult)
+    getCodeTask(task(toolCtx, taskId), getClientContext(toolCtx), toResult)
   );
   server.server.setRequestHandler(
     "tasks/cancel",
     { params: taskParams },
     async ({ taskId }, toolCtx) => {
-      await cancelCodeTask(taskId, context(toolCtx));
+      await cancelCodeTask(task(toolCtx, taskId), getClientContext(toolCtx));
       return {};
     }
   );
@@ -206,8 +227,7 @@ export function registerCodeTaskHandlers(
     "tasks/update",
     { params: taskParams },
     async ({ taskId }, toolCtx) => {
-      context(toolCtx);
-      if (!parseCodeTaskId(taskId)) throw unknownTask();
+      task(toolCtx, taskId);
       return {};
     }
   );
