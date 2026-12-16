@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.5
+
+### Patch Changes
+
+- 11c5d6b: Find implementations and overrides reported by SCIP with the experimental `find-symbol` operation `implementations` and `ctx7 code --op implementations`.
+- 11c5d6b: Find ranked source excerpts for a question with `behavior: true` on experimental `grep-code` or `ctx7 code --op behavior`.
+
 ## 0.13.4
 
 ### Patch Changes
