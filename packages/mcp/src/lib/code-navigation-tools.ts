@@ -168,6 +168,22 @@ function targetRequest({
 }
 
 const tools: Record<NavigationOperation, Register> = {
+  calls: navigationTool({
+    title: "Find Direct Calls",
+    description:
+      "Show direct callers and callees of one symbol together. Use find-callers or find-callees to continue a direction with the returned target ID. Partial static results cannot rule out calls.",
+    schema: z
+      .strictObject({
+        ...repositoryFields,
+        target,
+        path: declarationPath.optional(),
+        head_limit: bounded(...paging.head_limit).describe("Results per direction, default 10."),
+      })
+      .refine(validTarget, "Omit path when using a target ID."),
+    limits: { head_limit: paging.head_limit },
+    aliases: targetAliases,
+    toRequest: targetRequest,
+  }),
   callers: navigationTool({
     title: "Find Direct Callers",
     description:

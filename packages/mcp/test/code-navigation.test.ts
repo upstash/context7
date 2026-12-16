@@ -43,7 +43,17 @@ test("enables only the source modes the deployment supports, without adding a st
   expect((await resolveExperimentalTools([CODE_TOOLS])).sourceModes).toBeUndefined();
 });
 
-test.each([{}, { operations: "callers" }, { operations: [] }, null])(
+test.each(["callers", "callees"])(
+  "keeps %s alone when paired paging is unavailable",
+  async (op) => {
+    const { resolveExperimentalTools } = await import("../src/lib/code-navigation.js");
+    vi.stubGlobal("fetch", async () => Response.json({ operations: ["calls", op] }));
+    const result = await resolveExperimentalTools([CODE_NAVIGATION]);
+    expect(result.navigation).toEqual([op]);
+  }
+);
+
+test.each([{}, { operations: ["calls"] }, { operations: "callers" }, { operations: [] }, null])(
   "hides unavailable navigation and its dependencies for %j",
   async (payload) => {
     const { resolveExperimentalTools, navigationInstructions } =

@@ -29,7 +29,11 @@ async function readCapabilities(): Promise<Capability[] | undefined> {
     if (!response.ok) return;
     const { operations: available } = (await response.json()) as { operations?: unknown };
     if (!Array.isArray(available) || !available.every((op) => typeof op === "string")) return;
-    return [...operations, ...SOURCE_MODES].filter((op) => available.includes(op));
+    // A paired lookup delegates pagination to the single-direction tools.
+    const canPageCalls = available.includes("callers") && available.includes("callees");
+    return [...operations, ...SOURCE_MODES].filter(
+      (op) => available.includes(op) && (op !== "calls" || canPageCalls)
+    );
   } catch {
     return;
   }
@@ -65,6 +69,7 @@ export async function resolveExperimentalTools(
 }
 
 const guidance: Record<NavigationOperation, string> = {
+  calls: "find-calls for both incoming and outgoing calls in one request",
   callers: "find-callers for direct incoming calls",
   callees: "find-callees for direct outgoing calls",
   trace: "trace-call-path for a chain between two known endpoints",
