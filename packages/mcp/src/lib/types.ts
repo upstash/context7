@@ -54,8 +54,10 @@ export type ContextResponse = {
 
 export const CODE_OPERATIONS = [
   "grep",
+  "behavior",
   "definition",
   "references",
+  "implementations",
   "outline",
   "read",
   "list",

@@ -344,7 +344,7 @@ function createMcpServer(
       base: session.instructions,
       codeTools: enabled.has(CODE_TOOLS),
       feedbackRequest: enabled.has(SUBMIT_DOCS_FEEDBACK_TOOL),
-      navigation: navigationInstructions(navigation),
+      navigation: navigationInstructions(navigation, experimentalTools.sourceModes),
     }),
   };
   const server = mcpInstrumentation

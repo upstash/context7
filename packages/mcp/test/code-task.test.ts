@@ -345,7 +345,7 @@ describe("over MCP", () => {
         { name: "test", version: "1.0.0" },
         { capabilities: { tools: {}, extensions: { [TASKS_EXTENSION]: {} } } }
       );
-      registerCodeTools(server, () => CALLER, ["callers"]);
+      registerCodeTools(server, () => CALLER, ["callers"], ["behavior", "implementations"]);
       return server;
     },
     { keepAliveMs: 0, onerror: () => undefined }
@@ -396,6 +396,31 @@ describe("over MCP", () => {
       { name: "grep-code", tasks }
     );
   const calledUrl = () => new URL(String(fetchMock.mock.calls[0]![0]));
+
+  test.each([
+    ["grep-code", "behavior", { behavior: true, pattern: "When is a retry skipped?" }],
+    ["find-symbol", "implementations", { operation: "implementations", symbol: "Base.run" }],
+  ] as const)("preserves %s mode for polls and cancellations", async (name, operation, args) => {
+    fetchMock.mockResolvedValueOnce(indexing202(45, API_TASK));
+    const { result } = await rpc(
+      "tools/call",
+      { name, arguments: { repo: "a/b", ...args } },
+      { name, tasks: true }
+    );
+    const taskId = String(result?.taskId);
+    expect(() => parseCodeTaskId(taskId, available)).toThrow("Unknown task");
+    for (const method of ["tasks/get", "tasks/cancel"]) {
+      fetchMock.mockResolvedValueOnce(
+        method === "tasks/get" ? indexing202() : new Response(null, { status: 204 })
+      );
+      const answer = await rpc(method, { taskId }, { name: taskId, tasks: true });
+      expect(answer.error).toBeUndefined();
+      expect(fetchMock.mock.calls.at(-1)?.[1]).toMatchObject({
+        method: method === "tasks/get" ? "GET" : "DELETE",
+        headers: { "X-Context7-Code-Operation": operation },
+      });
+    }
+  });
 
   test("a pilot call reuses code tasks, including its final answer", async () => {
     fetchMock.mockResolvedValueOnce(indexing202(45, API_TASK));
