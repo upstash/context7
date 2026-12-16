@@ -83,7 +83,7 @@ async function parseErrorResponse(response: Response, context: ClientContext): P
   }
   if (
     status === 429 &&
-    context.quotaSignIn &&
+    context.quotaSignIn?.canChallenge &&
     !apiKey &&
     response.headers.get("Context7-Quota-Tier") === "anonymous" &&
     json?.error === "Quota Exceeded"

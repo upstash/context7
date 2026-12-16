@@ -51,12 +51,13 @@ import { serverInstructions } from "./lib/server-instructions.js";
 import { queryDocsDescription, resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
 import { TASKS_EXTENSION } from "./lib/code-task.js";
 import { installProcessShutdown } from "./lib/process-shutdown.js";
-import { optionalAuth, quotaToolError, withQuotaChallenge } from "./lib/auth/quota-sign-in.js";
 import {
-  isSnapshotEnabled,
-  quotaSignInEnabled,
-  snapshotExperimentalTools,
-} from "./lib/experimental-tools-snapshot.js";
+  optionalAuth,
+  quotaSignInState,
+  quotaToolError,
+  withQuotaChallenge,
+} from "./lib/auth/quota-sign-in.js";
+import { isSnapshotEnabled, snapshotExperimentalTools } from "./lib/experimental-tools-snapshot.js";
 import {
   forceFlushTelemetry,
   initializeTelemetry,
@@ -313,9 +314,7 @@ function createMcpServer(
     : session.toolMeta;
   // The lists also differ by arm while the instructions A/B test runs.
   const callerHint =
-    signedIn || enabled.size > 0 || session.privateLists || context?.quotaSignIn
-      ? PRIVATE_CACHE_HINT
-      : STATIC_CACHE_HINT;
+    signedIn || enabled.size > 0 || session.privateLists ? PRIVATE_CACHE_HINT : STATIC_CACHE_HINT;
   const serverInfo = {
     name: "Context7",
     title: SERVER_TITLE,
@@ -338,12 +337,9 @@ function createMcpServer(
       // While a code index is built, a code tool call can answer with a task (code-task.ts).
       ...(enabled.has(CODE_TOOLS) ? { extensions: { [TASKS_EXTENSION]: {} } } : {}),
     },
-    // These results change only on deploy, so clients may reuse them for an hour.
-    // The tools and the instructions (server/discover) depend on the caller's
-    // experimental tools, so with a credential or an experimental tool they are
-    // private and kept 5 minutes. After a deploy that changes a tool schema,
-    // clients can still call with the old schema for that hour: keep old
-    // argument names accepted (aliasArgs).
+    // Anonymous callers share the same optional OAuth metadata. They may cache it for
+    // an hour after a switch change. Each lookup still checks the current snapshot.
+    // Keep old argument names accepted (aliasArgs) for clients with a cached schema.
     cacheHints: {
       "tools/list": callerHint,
       "prompts/list": STATIC_CACHE_HINT,
@@ -698,19 +694,12 @@ async function main() {
           apiKey,
           clientInfo: extractClientInfoFromUserAgent(req.headers["user-agent"]),
           mcpAuthMode: enforcementMode,
-          quotaSignIn:
-            !apiKey &&
-            !plugin &&
-            enforcementMode === "observe" &&
-            quotaSignInEnabled() &&
-            !Array.isArray(req.body)
-              ? { blocked: false }
-              : undefined,
           mcpEndpoint: endpoint,
           plugin,
           transport: "http",
           instructionsArm: instructionsExperiment.assign({ apiKey }),
         };
+        context.quotaSignIn = quotaSignInState(context, req.body);
         // Count an exposure only when the SDK answered the request, not for a 406 or 500.
         res.once("finish", () => {
           if (res.statusCode < 200 || res.statusCode >= 300) return;

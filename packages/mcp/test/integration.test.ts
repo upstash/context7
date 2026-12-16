@@ -2522,7 +2522,13 @@ describe("hosted monthly quota sign-in", () => {
         })
       );
       try {
-        const { tools } = await client.listTools();
+        const listing = await client.listTools();
+        if (era === "modern") {
+          const publicHint = { cacheScope: "public", ttlMs: 3_600_000 };
+          expect(listing).toMatchObject(publicHint);
+          expect(client.getDiscoverResult()).toMatchObject(publicHint);
+        }
+        const { tools } = listing;
         for (const name of [QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL]) {
           expect(tools.find((t) => t.name === name)?._meta?.securitySchemes).toEqual([
             { type: "noauth" },
@@ -2542,7 +2548,7 @@ describe("hosted monthly quota sign-in", () => {
           { text: expect.stringContaining("Sign in to Context7") },
         ]);
         expect(block._meta?.["mcp/www_authenticate"]).toEqual([
-          'Bearer resource_metadata="https://mcp.context7.com/.well-known/oauth-protected-resource/mcp", error="insufficient_scope", error_description="Anonymous monthly limit reached. Sign in to Context7 to continue."',
+          'Bearer resource_metadata="https://mcp.context7.com/.well-known/oauth-protected-resource/mcp", error="insufficient_scope", error_description="Anonymous monthly limit reached. Sign in to Context7. No paid plan is required."',
         ]);
         token = "oat_valid-quota";
         expect(await lookup("monthly-block")).toMatchObject({ content: [{ text: STUB_DOCS }] });
@@ -2573,13 +2579,24 @@ describe("hosted monthly quota sign-in", () => {
           },
         }),
       });
-    const [claude, opencode, codex, ordinary] = await Promise.all([
+    const [claude, opencode, codex, unknown, ordinary] = await Promise.all([
       lookup("node/1", "monthly-block", { "com.anthropic/session": "example" }),
       lookup("opencode/latest/2.5.1/cli", "monthly-block"),
       lookup("codex-mcp-client/1", "monthly-block"),
+      lookup("other-editor/1", "monthly-block"),
       lookup("claude-code/2.1", "ordinary"),
     ]);
     expect(claude.status).toBe(401);
+    expect(await claude.json()).toMatchObject({
+      error: {
+        message:
+          "Anonymous monthly limit reached. Sign in to Context7. No paid plan is required. Then retry the lookup in your client.",
+      },
+    });
+    expect(unknown.status).toBe(200);
+    const fallback = await unknown.text();
+    expect(fallback).toContain("monthly-block");
+    expect(fallback).toContain("mcp/www_authenticate");
     expect(opencode.status).toBe(401);
     expect(await opencode.json()).toMatchObject({ id: "opencode/latest/2.5.1/cli" });
     expect(codex.status).toBe(200);
@@ -2588,6 +2605,39 @@ describe("hosted monthly quota sign-in", () => {
     expect(text).toContain("mcp/www_authenticate");
     expect(ordinary.status).toBe(200);
     expect(await ordinary.text()).toContain(STUB_DOCS);
+  });
+
+  test.each([
+    ["/oauth", "/mcp/oauth"],
+    ["?client=claude-code-plugin", "/mcp"],
+  ])(
+    "keeps the initial OAuth challenge on %s with quota sign-in enabled",
+    async (suffix, resource) => {
+      const response = await postMcp(server.url + suffix);
+      expect(response.status).toBe(401);
+      expect(response.wwwAuthenticate).toBe(
+        `Bearer resource_metadata="https://mcp.context7.com/.well-known/oauth-protected-resource${resource}"`
+      );
+    }
+  );
+
+  test("an older plugin with an empty key keeps the anonymous quota message", async () => {
+    const client = new Client({ name: "claude-code", version: "1" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(server.url + "?client=claude-code-plugin"), {
+        requestInit: { headers: { Authorization: "" } },
+      })
+    );
+    try {
+      const result = await client.callTool({
+        name: QUERY_DOCS_TOOL,
+        arguments: { libraryId: "/vercel/next.js", query: "monthly-block" },
+      });
+      expect(result).toMatchObject({ isError: true, content: [{ text: "monthly-block" }] });
+      expect(result._meta?.["mcp/www_authenticate"]).toBeUndefined();
+    } finally {
+      await client.close();
+    }
   });
 
   test("a batch keeps both results instead of inviting a replay of the whole batch", async () => {
@@ -2611,6 +2661,7 @@ describe("hosted monthly quota sign-in", () => {
     const text = await response.text();
     expect(text).toContain(STUB_DOCS);
     expect(text).toContain("monthly-block");
+    expect(text).not.toContain("mcp/www_authenticate");
   });
 
   const nativeClients = [

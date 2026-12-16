@@ -143,7 +143,7 @@ export interface ClientContext {
   mcpEndpoint?: "/mcp" | "/mcp/oauth";
   mcpAuthMode?: "observe" | "required";
   /** Only for opted-in anonymous HTTP calls. Shared with the tool's copy of this request. */
-  quotaSignIn?: { blocked: boolean };
+  quotaSignIn?: { canChallenge: boolean; blocked: boolean };
   transport?: "stdio" | "http";
   sessionId?: string;
   /** The client's own conversation ID from the tool call's `_meta`; sent for analytics only. */

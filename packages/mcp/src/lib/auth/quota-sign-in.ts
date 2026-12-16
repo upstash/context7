@@ -1,4 +1,5 @@
 import type { McpHttpHandler } from "@modelcontextprotocol/server";
+import { quotaSignInEnabled } from "../experimental-tools-snapshot.js";
 import { findJsonRpcMessage } from "../json-rpc.js";
 import { bearerChallenge, oauthScopes } from "../mcp-http-auth.js";
 import { recordAuthenticationEvent } from "../telemetry-runtime.js";
@@ -6,12 +7,29 @@ import { QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL } from "../tool-names.js";
 import type { ClientContext } from "../types.js";
 import { envelopeClientInfo } from "../utils.js";
 
+// Only the anonymous endpoint supports quota sign-in. Keep both challenge URLs in sync with it.
+const quotaEndpoint = "/mcp";
+
+export function quotaSignInState(ctx: ClientContext, body: unknown): ClientContext["quotaSignIn"] {
+  if (
+    ctx.apiKey ||
+    ctx.mcpEndpoint !== quotaEndpoint ||
+    ctx.mcpAuthMode !== "observe" ||
+    !quotaSignInEnabled()
+  ) {
+    return undefined;
+  }
+  // Discovery stays uniform for anonymous callers. Never challenge a legacy plugin
+  // with an empty key or ask a client to replay a batch with successful siblings.
+  return { canChallenge: !ctx.plugin && !Array.isArray(body), blocked: false };
+}
+
 // ChatGPT discovers the choice at tools/list. Anonymous calls stay available.
 export const optionalAuth = {
   securitySchemes: [{ type: "noauth" }, { type: "oauth2", scopes: oauthScopes }],
 };
 
-const limit = "Anonymous monthly limit reached. Sign in to Context7 to continue.";
+const limit = "Anonymous monthly limit reached. Sign in to Context7. No paid plan is required.";
 
 // Codex and ChatGPT can present OAuth without losing the tool error. Keep the API's
 // fallback for clients that ignore the challenge or omit their identity.
@@ -39,7 +57,7 @@ export function quotaToolError(fallback: string, ctx: ClientContext, meta: unkno
     content: [{ type: "text" as const, text }],
     _meta: {
       "mcp/www_authenticate": [
-        `${bearerChallenge("/mcp")}, error="insufficient_scope", error_description="${limit}"`,
+        `${bearerChallenge(quotaEndpoint)}, error="insufficient_scope", error_description="${limit}"`,
       ],
     },
   };
@@ -67,7 +85,7 @@ export function withQuotaChallenge(
     const quota = currentContext()?.quotaSignIn;
     const body = options?.parsedBody;
     if (
-      !quota ||
+      !quota?.canChallenge ||
       request.method !== "POST" ||
       !body ||
       typeof body !== "object" ||
@@ -99,12 +117,15 @@ export function withQuotaChallenge(
         id: body.id,
         error: {
           code: -32001,
-          message: `${limit} Open the MCP menu, sign in to Context7, then retry.`,
+          message: `${limit} Then retry the lookup in your client.`,
         },
       },
       {
         status: 401,
-        headers: { "WWW-Authenticate": bearerChallenge("/mcp"), "Cache-Control": "no-store" },
+        headers: {
+          "WWW-Authenticate": bearerChallenge(quotaEndpoint),
+          "Cache-Control": "no-store",
+        },
       }
     );
   };
