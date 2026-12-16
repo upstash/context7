@@ -200,7 +200,7 @@ Turn on **Code navigation** in the [dashboard](#from-the-dashboard) or turn on *
 | `search-code` | Find likely implementations by describing behavior | `query`, optional file or folder `path`, `include_targets` |
 | `get-repo-map` | See modules, entry points and representative exports | Optional file or folder `path` |
 
-The first five tools use compiler-resolved calls in indexed public TypeScript and JavaScript repositories. Use a qualified name such as `Client.send` for a target or endpoint. If the name is ambiguous, supply a declaration path such as `src/client.ts#L40` or use a returned target ID without a path. Static calls cannot establish runtime order. With partial coverage, an empty result can mean a call was not indexed.
+The first five tools use compiler-resolved calls in indexed public repositories, in any language the index covers. Use a qualified name such as `Client.send` for a target or endpoint. If the name is ambiguous, supply a declaration path such as `src/client.ts#L40` or use a returned target ID without a path. Static calls cannot establish runtime order. With partial coverage, an empty result can mean a call was not indexed.
 
 With `analyze-impact`, set `view: "sites"` to list distinct invocation locations. Keep the same view, depth and test filter across pages. With `include_tests: false`, this view skips recognized test paths and calls reached through them. The filter uses filenames and directories only. Files such as `src/parser/test.ts` can contain either tests or implementation code, so they remain visible.
 
