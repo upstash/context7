@@ -649,7 +649,8 @@ async function main() {
           authMode,
           endpoint,
           plugin,
-          req.headers.authorization
+          req.headers.authorization,
+          req.headers["x-context7-auth"] === "oauth"
         );
         const authentication = await observeAuthentication({ enforcementMode, route }, () =>
           evaluateMcpAuthentication(apiKey, enforcementMode)

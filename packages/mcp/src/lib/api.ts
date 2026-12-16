@@ -64,12 +64,13 @@ async function readJson<T>(response: Response): Promise<T | undefined> {
  * @returns Error message string
  */
 async function parseErrorResponse(response: Response, context: ClientContext): Promise<string> {
-  return errorMessage(response.status, context, await readJson<ApiError>(response));
+  return errorMessage(response, context, await readJson<ApiError>(response));
 }
 
 type ApiError = { error?: string; message?: string };
 
-function errorMessage(status: number, context: ClientContext, json?: ApiError): string {
+function errorMessage(response: Response, context: ClientContext, json?: ApiError): string {
+  const { status } = response;
   const { apiKey } = context;
   // On the hosted transport the auth gate answers the next request with an HTTP
   // 401 so the client refreshes its sign-in; the tool text should say so rather
@@ -386,7 +387,7 @@ async function codeErrorAnswer(
       typeof body?.message === "string" && body.message.trim() ? body.message : navigation.fallback;
     return { data, outcome: navigation.outcome };
   }
-  const message = errorMessage(response.status, context, body);
+  const message = errorMessage(response, context, body);
   // `index_pending` ends the wait for an index that is not coming soon (the API counts it as
   // pending, not as a failure). Any other 5xx, such as a busy code store or a gateway error, can
   // pass, so a task waits on through it.

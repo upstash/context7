@@ -1,0 +1,64 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { loginOpenCode } from "../commands/opencode-login.js";
+
+const run = vi.hoisted(() => vi.fn());
+vi.mock("node:child_process", () => ({ spawnSync: run }));
+vi.mock("../utils/api.js", () => ({ isHostedDeployment: () => true }));
+
+const url = "https://mcp.context7.com/mcp";
+function status(state: string, name = "context7", endpoint = url) {
+  return { status: 0, stdout: `●  ✓ \x1b[32m${name}\x1b[0m ${state}\n│      ${endpoint}\n` };
+}
+
+beforeEach(() => {
+  vi.stubEnv("OPENCODE_CONFIG_CONTENT", undefined);
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  run.mockReset();
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+
+describe("OpenCode login", () => {
+  test("opts only the named login process into OAuth and confirms the result", () => {
+    run
+      .mockReturnValueOnce(status("not authenticated", "docs", url + "/"))
+      .mockReturnValueOnce({ status: 0 })
+      .mockReturnValueOnce(status("authenticated", "docs", url + "/"));
+    loginOpenCode("docs");
+    expect(run.mock.calls.map(([, args]) => args)).toEqual([
+      ["mcp", "auth", "list"],
+      ["mcp", "auth", "docs"],
+      ["mcp", "auth", "list"],
+    ]);
+    expect(JSON.parse(run.mock.calls[1][2].env.OPENCODE_CONFIG_CONTENT)).toEqual({
+      mcp: { docs: { type: "remote", url: url + "/", headers: { "X-Context7-Auth": "oauth" } } },
+    });
+    expect(process.env.OPENCODE_CONFIG_CONTENT).toBeUndefined();
+    expect(console.log).toHaveBeenLastCalledWith(expect.stringContaining("same chat"));
+  });
+  test("does not trust an anonymous success message", () => {
+    run
+      .mockReturnValueOnce(status("expired"))
+      .mockReturnValueOnce({ status: 0, stdout: "Authentication successful!" })
+      .mockReturnValueOnce(status("not authenticated"));
+    expect(() => loginOpenCode("context7")).toThrow("did not confirm");
+  });
+  test("does not prompt an already authenticated user", () => {
+    run.mockReturnValueOnce(status("authenticated"));
+    loginOpenCode("context7");
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+  test("does not redirect a custom deployment", () => {
+    run.mockReturnValueOnce(status("not authenticated", "context7", "https://example.org/mcp"));
+    expect(() => loginOpenCode("context7")).toThrow("Could not find");
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+  test("does not override inline config or accept flags as names", () => {
+    expect(() => loginOpenCode("--help")).toThrow("server name");
+    vi.stubEnv("OPENCODE_CONFIG_CONTENT", "{}");
+    expect(() => loginOpenCode("context7")).toThrow("Cannot override");
+    expect(run).not.toHaveBeenCalled();
+  });
+});

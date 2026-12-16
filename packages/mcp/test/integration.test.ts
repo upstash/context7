@@ -2699,7 +2699,8 @@ describe("hosted monthly quota sign-in", () => {
   test.each([
     ["claude-code", "codex-mcp-client/1", "/mcp", "Authenticate"],
     ["codex-mcp-client", "claude-code/1", "codex mcp login context7", "retry"],
-    ["opencode", "node/1", "opencode mcp auth context7", "retry"],
+    ["opencode", "node/1", "ctx7 login --opencode", "retry"],
+    ["", "opencode/1.19.6", "ctx7 login --opencode", "retry"],
     ["Claude Code", "node/1", "/mcp", "Authenticate"],
     ["codex", "node/1", "codex mcp login context7", "retry"],
     ["codex-cli", "node/1", "codex mcp login context7", "retry"],
@@ -2778,12 +2779,12 @@ describe("hosted monthly quota sign-in", () => {
             expect(challenge).toBeUndefined();
           }
           const aliasHint = "Use your configured server name";
-          if (
-            action === "Authenticate" ||
-            command === "codex mcp login context7" ||
-            command.startsWith("opencode")
-          ) {
+          if (action === "Authenticate" || command === "codex mcp login context7") {
             expect(result.content).toMatchObject([{ text: expect.stringContaining(aliasHint) }]);
+          } else if (command === "ctx7 login --opencode") {
+            expect(text).toContain("press !");
+            expect(text).toContain("Approve in your browser");
+            expect(text).not.toContain("opencode mcp auth context7");
           } else if (command === "/mcp auth docs") {
             expect(result.content).toMatchObject([
               { text: expect.not.stringContaining(aliasHint) },
@@ -3063,6 +3064,20 @@ describe("hosted HTTP authentication", () => {
       environment: { ...childEnv, MCP_AUTH_ENFORCEMENT: "observe" },
     });
     try {
+      const explicit = await postMcp(observeServer.url, { "X-Context7-Auth": "oauth" });
+      expect(explicit.status).toBe(401);
+      expect(explicit.wwwAuthenticate).toContain(
+        'resource_metadata="https://mcp.context7.com/.well-known/oauth-protected-resource/mcp"'
+      );
+      expect((await postMcp(observeServer.url)).status).toBe(200);
+      expect(
+        (
+          await postMcp(observeServer.url, {
+            "X-Context7-Auth": "oauth",
+            Authorization: "Bearer ctx7sk-local-test",
+          })
+        ).status
+      ).toBe(200);
       const oauthRes = await postMcp(observeServer.url.replace(/\/mcp$/, "/mcp/oauth"));
       expect(oauthRes.status).toBe(401);
       expect(oauthRes.wwwAuthenticate).toContain(

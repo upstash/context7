@@ -99,9 +99,12 @@ export function effectiveMcpAuthMode(
   mode: McpAuthMode,
   endpoint: McpEndpoint,
   plugin: string | undefined,
-  authorizationHeader: string | undefined
+  authorizationHeader: string | undefined,
+  requestOAuth = false
 ): McpAuthMode {
-  if (mode === "required" || endpoint === "/mcp/oauth") return "required";
+  // OpenCode keys sign-in by the exact server URL. Challenge only the explicit
+  // login process on /mcp, not ordinary connections from the same client.
+  if (requestOAuth || mode === "required" || endpoint === "/mcp/oauth") return "required";
   return plugin && authorizationHeader !== "" ? "required" : "observe";
 }
 
@@ -288,7 +291,9 @@ function quotaSignIn(meta: unknown, ctx: ClientContext, userAgent: string | null
     case "gemini-cli":
       return cliSignIn("Type `/mcp auth context7` in Gemini CLI.");
     case "opencode":
-      return cliSignIn("Run `opencode mcp auth context7` in your terminal.");
+      return {
+        message: `${limit} In the OpenCode TUI, press ! to enter shell mode, then run \`ctx7 login --opencode\` (or \`npx -y ctx7@latest login --opencode\` without the CLI). Approve in your browser, then reply “retry” in this chat. If the server is named differently, append its name after --opencode.`,
+      };
     case "claude":
     case "claude-ai":
     case "claude.ai":
