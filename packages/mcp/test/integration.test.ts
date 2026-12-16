@@ -3076,17 +3076,20 @@ describe("code tools", () => {
       const impact = await sent(client, "analyze-impact", {
         ...args,
         pattern: "send",
+        view: "sites",
         include_tests: false,
         max_depth: "4",
       });
       expect(Object.fromEntries(impact.query!)).toMatchObject({
         operation: "impact",
         pattern: "send",
+        view: "sites",
         include_tests: "false",
         max_depth: "3",
       });
       const discovery = await sent(client, "search-code", {
         ...args,
+        include_targets: true,
         pattern: "forward a request",
         offset: "2",
         generation: "xyz",
@@ -3094,6 +3097,7 @@ describe("code tools", () => {
       });
       expect(Object.fromEntries(discovery.query!)).toMatchObject({
         operation: "discover",
+        include_targets: "true",
         pattern: "forward a request",
         generation: "xyz",
         offset: "2",

@@ -64,10 +64,16 @@ const impactSchema = z
   .strictObject({
     ...directFields,
     max_depth: bounded(...impactLimits.max_depth).describe("Maximum reverse hops, default 2."),
+    view: z
+      .literal("sites")
+      .optional()
+      .describe("List distinct invocation sites instead of one witness per caller."),
     include_tests: z
       .boolean()
       .optional()
-      .describe("Include reachable test candidates, default true."),
+      .describe(
+        "Include test candidates identified by path (default true). False can still return tests. In sites view, false also skips calls reached through recognized test paths."
+      ),
   })
   .refine(validTarget, "Use a target ID without path for later pages.");
 const traceSchema = z
@@ -111,6 +117,10 @@ const validPage = (arg: { offset?: number; generation?: string }) =>
 const discoverSchema = z
   .strictObject({
     ...discoveryFields,
+    include_targets: z
+      .boolean()
+      .optional()
+      .describe("Link visible declarations and callers in lexical results."),
     query: z
       .string()
       .trim()

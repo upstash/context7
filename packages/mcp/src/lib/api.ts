@@ -438,6 +438,8 @@ export async function fetchLibraryCode(
     "to_path",
     "max_depth",
     "max_paths",
+    "include_targets",
+    "view",
     "include_tests",
     "generation",
   ] as const) {
