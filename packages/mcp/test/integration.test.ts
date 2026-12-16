@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { behaviorGuidance } from "../src/lib/code-navigation.js";
 import { Client } from "@modelcontextprotocol/client";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/client/stdio";
@@ -1017,7 +1018,7 @@ describe("experimental tools", () => {
     expect(await instructions(stdioTransport(childEnv))).toBe(httpText);
 
     const experimental = await instructions(httpTransport(`${httpUrl}?experimental=1`));
-    expect(experimental.startsWith(EXPERIMENTAL_INSTRUCTIONS)).toBe(true);
+    expect(experimental).toBe(`${EXPERIMENTAL_INSTRUCTIONS}\n\nUse ${behaviorGuidance}.`);
     expect(experimental.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
     expect(await instructions(stdioTransport({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" }))).toBe(
       experimental

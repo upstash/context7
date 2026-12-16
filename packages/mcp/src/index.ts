@@ -301,8 +301,7 @@ function createMcpServer(
   teamMember?: TeamMember
 ) {
   const { enabled } = experimentalTools;
-  const arm = requestContext.getStore()?.instructionsArm;
-  const session = instructionsExperiment.sessionConfig(arm);
+  const session = instructionsExperiment.sessionConfig(requestContext.getStore()?.instructionsArm);
   // The lists also differ by arm while the instructions A/B test runs.
   const callerHint =
     signedIn || enabled.size > 0 || session.privateLists ? PRIVATE_CACHE_HINT : STATIC_CACHE_HINT;
@@ -341,7 +340,7 @@ function createMcpServer(
       "resources/templates/list": STATIC_CACHE_HINT,
       "server/discover": callerHint,
     },
-    instructions: sessionInstructions(experimentalTools, session.instructions, !!arm),
+    instructions: sessionInstructions(experimentalTools, session),
   };
   const server = mcpInstrumentation
     ? mcpInstrumentation.createServer(serverInfo, serverOptions, mcpContext)

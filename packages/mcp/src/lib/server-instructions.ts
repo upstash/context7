@@ -1,3 +1,4 @@
+import type { InstructionsSessionConfig } from "./instructions-experiment.js";
 import { navigationInstructions, behaviorGuidance } from "./code-navigation.js";
 import {
   CODE_TOOLS,
@@ -121,12 +122,13 @@ export function serverInstructions(
 /** Select guidance after capability discovery so a disabled tool is never advertised. */
 export function sessionInstructions(
   { enabled, navigation, sourceModes }: ResolvedExperimentalTools,
-  base: string,
-  assignedArm: boolean
+  {
+    instructions: base,
+    allowExperimentalGuide,
+  }: Pick<InstructionsSessionConfig, "instructions" | "allowExperimentalGuide">
 ): string {
   if (
-    !assignedArm &&
-    base === SERVER_INSTRUCTIONS &&
+    allowExperimentalGuide &&
     EXPERIMENTAL_TOOL_NAMES.every((name) => enabled.has(name)) &&
     navigation.length === Object.keys(NAVIGATION_TOOLS).length
   ) {
