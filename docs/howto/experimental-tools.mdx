@@ -196,7 +196,7 @@ Turn on **Code navigation** in the [dashboard](#from-the-dashboard) or turn on *
 
 The first five tools use compiler-resolved calls in indexed public TypeScript and JavaScript repositories. Use a qualified name such as `Client.send` for a target or endpoint. If the name is ambiguous, supply a declaration path such as `src/client.ts#L40` or use a returned target ID without a path. Static calls cannot establish runtime order. With partial coverage, an empty result can mean a call was not indexed.
 
-For `find-calls`, continue each direction separately with `find-callers` or `find-callees`. Pass the returned target ID and the offset for that direction. Omit `path`.
+For `find-calls`, continue each direction separately with `find-callers` or `find-callees`. Pass the returned target ID and the offset for that direction. Omit `path`. A truncated `find-callers`, `find-callees` or `analyze-impact` result says how many results remain observed and to continue with the target ID, that offset and no path. When the page ends below `head_limit`, it says the response size limited it; otherwise, when more remain than one page holds, it names a larger `head_limit` up to 50.
 
 To read another page, reuse the returned commit as `version` and pass the next `offset`. Use the target ID for callers, callees and impact, or the returned `generation` for search and maps. These tools accept `head_limit` from 1 to 50. Call paths use `max_paths` instead.
 
