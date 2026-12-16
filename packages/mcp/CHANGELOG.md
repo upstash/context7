@@ -1,5 +1,14 @@
 # @upstash/context7-mcp
 
+## 4.9.13
+
+### Patch Changes
+
+- 902ba20: Report successful tool listings and the known tools they contain in Prometheus.
+- 699edbf: Use `view: "sites"` on experimental `analyze-impact` to inspect individual calls. Set `include_targets: true` on `search-code` to follow graph links from lexical results.
+- c224571: Attribute MCP requests on /mcp/oauth to the OAuth route in telemetry.
+- 5b93b67: Validate find-symbol options and let agents select a reference target independently of the files they search.
+
 ## 4.9.12
 
 ### Patch Changes
