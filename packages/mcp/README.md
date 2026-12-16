@@ -1430,10 +1430,19 @@ Context7 MCP provides the following tools that LLMs can use:
   - `language` (optional): The programming language you write in, used to rank code examples in that language first
 
 - `grep-code`, `glob-code`, `read-code` and `find-symbol` (experimental): Search and read the source code of a Context7 library at the version its docs describe, or of any public GitHub repository. They take the parameters of the Grep, Glob and Read tools that coding agents have, with `repo` (`owner/repo`, a GitHub URL or a library ID) and an optional `version` (a git tag) added. Listed only when the code tools are on: turn them on at [Dashboard > Settings > MCP Tools](https://context7.com/dashboard?tab=settings) for a signed-in client, or turn on every experimental tool with `--experimental` or `CONTEXT7_EXPERIMENTAL=1` (stdio), or `?experimental=1` on the MCP URL (HTTP).
-  - `grep-code`: ripgrep over the source. `pattern` (required), `path`, `glob`, `type`, `output_mode` (`content`, `files_with_matches`, `count`), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `multiline`, `head_limit`, `offset`
+  - `grep-code`: ripgrep over the source. With Code navigation enabled and `behavior` available, set `behavior: true` and pass a question in `pattern` to rank source excerpts and omit regex flags. `pattern` (required), `path`, `glob`, `type`, `output_mode` (`content`, `files_with_matches`, `count`), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `multiline`, `head_limit`, `offset`
   - `glob-code`: files by name. `pattern` (a glob such as `**/*client*.ts`), `path`, `head_limit`, `offset`; with `path` and no `pattern`, the files and folders of that folder
   - `read-code`: numbered lines of a file. `file_path` (required), `offset` (first line), `limit` (at most 200 lines)
-  - `find-symbol`: `operation` `definition`, `references` (resolved with SCIP where indexed) or `outline`, with `symbol`, and `path` for a file
+  - `find-symbol`: `operation` `definition`, `references` (resolved with SCIP where indexed), `implementations` (SCIP implementations and overrides when available with Code navigation) or `outline`, with `symbol`, and `path` for a file
+
+- [Code navigation](https://context7.com/docs/howto/experimental-tools#code-navigation) (experimental) includes source search and uses the same `repo` and optional `version`. Enable **Code navigation** in the dashboard or use the standard all-experimental flags above. The server lists only supported tools. Call relationships require an indexed public TypeScript or JavaScript repository and can be incomplete.
+  - `find-callers` and `find-callees` show incoming and outgoing calls for a `target` name or ID. An optional declaration `path` disambiguates names.
+  - `trace-call-path` finds static paths between `from` and `to`, bounded by `max_depth` and `max_paths`.
+  - `analyze-impact` follows callers of a `target` up to `max_depth` hops, with optional test candidates.
+  - `search-code` ranks likely implementations for a behavior `query`. Set `path` to restrict the search. For short excerpts with line ranges, use `grep-code` with `behavior: true` when available.
+  - `get-repo-map` lists modules and exports for a repository or an optional `path`.
+
+- `diff-code` (experimental): Compares a repository's source between two git tags: the changed exported symbols (possibly breaking first), the changed files, or the unified diff. `repo` and `base` (the older tag) are required; `version` (the newer tag, default: the docs version), `view` (`api`, `name-status`, `stat`, `patch`), `symbol`, `grep`, `path`, `glob`, `scope` (`package` or `repo`), `only_breaking`, `head_limit` and `offset` are optional. Listed with every experimental tool (`--experimental`, `CONTEXT7_EXPERIMENTAL=1` or `?experimental=1`), or when the signed-in user turned on all experimental tools in the dashboard.
 
 `get-library-docs` was renamed to `query-docs`. Update client tool allowlists to use `query-docs`.
 

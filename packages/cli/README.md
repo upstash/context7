@@ -118,7 +118,9 @@ ctx7 code /tokio-rs/tokio spawn --op read
 ctx7 code /tanstack/query --op list --path packages/query-core/src
 ```
 
-`--op` is `grep` (default), `definition`, `references`, `outline`, `read` or `list`. The search flags are `-F`, `-i`, `-g` (repeat it for more globs), `-C`, `-l`, `-c`, `--head-limit` and `--offset`. Add a git tag to the library ID (`/colinhacks/zod/v3.24.2`) or pass `--tag` for a version. The first query for a library version can answer that the source is still being indexed. Run the command again after the time it gives.
+Use `ctx7 code /honojs/hono "What happens if next is called twice?" --op behavior` to find candidate source excerpts when you don't know the identifier. Check the surrounding code with `--op read`.
+
+`--op` is `grep` (default), `behavior`, `definition`, `references`, `implementations`, `outline`, `read` or `list`. The search flags are `-F`, `-i`, `-g` (repeat it for more globs), `-C`, `-l`, `-c`, `--head-limit` and `--offset`. Add a git tag to the library ID (`/colinhacks/zod/v3.24.2`) or pass `--tag` for a version. The first query for a library version can answer that the source is still being indexed. Run the command again after the time it gives.
 
 Get what changes when a library moves from one version to another: breaking changes, codemods, deprecations, behavior and config changes from the release notes of every release in between, and the public API changes found in the source code.
 
