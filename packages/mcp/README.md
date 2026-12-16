@@ -1605,6 +1605,10 @@ Prometheus receives these metric families:
   series include the `context7_mcp_tool_outcome` label)
 - `mcp_server_session_duration` for real stateful stdio sessions (stateless HTTP request transports
   are intentionally excluded)
+- `context7_mcp_catalog_pages_total` counts successful `tools/list` responses, including empty pages.
+  `context7_mcp_catalog_tools_total` counts each known tool once per page by `gen_ai_tool_name`.
+  Compare counters by `context7_mcp_route` and `network_transport`. Repeated listings count again. Cached reads do not reach the server.
+  These counts measure pages sent. They cannot identify unique users or confirm that an agent saw a tool.
 - `context7_mcp_code_request_duration` measures code API calls in seconds. Filter on
   `context7_code_phase="call"` for initial requests. Live polls use `poll` and saved answers use
   `stored`. Group by `gen_ai_tool_name`, `context7_code_operation` (operation or diff view), and
