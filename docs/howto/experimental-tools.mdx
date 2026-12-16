@@ -193,7 +193,7 @@ Turn on **Code navigation** in the [dashboard](#from-the-dashboard) or turn on *
 | `search-code` | Find likely implementations by describing behavior | `query`, optional file or folder `path` |
 | `get-repo-map` | See modules, entry points and representative exports | Optional file or folder `path` |
 
-The first four tools use compiler-resolved calls in indexed public TypeScript and JavaScript repositories. Use a qualified name such as `Client.send` for a target or endpoint. If the name is ambiguous, supply a declaration path such as `src/client.ts#L40` or use a returned target ID without a path. Static calls cannot establish runtime order. With partial coverage, an empty result can mean a call was not indexed.
+The first four tools use compiler-resolved calls in indexed public TypeScript and JavaScript repositories. Use a qualified name such as `Client.send` for a target or endpoint. If the name is ambiguous, supply a declaration path such as `src/client.ts#L40` or use a returned target ID without a path. Static calls cannot establish runtime order. With partial coverage, an empty result can mean a call was not indexed. `analyze-impact` includes test callers by default; with `include_tests: false` its answer names the callers it left out and says to retry with `include_tests=true` to see them, and `ctx7 code --json` adds the count as `excludedTests`.
 
 To read another page, reuse the returned commit as `version` and pass the next `offset`. Use the target ID for callers, callees and impact, or the returned `generation` for search and maps. These tools accept `head_limit` from 1 to 50. Call paths use `max_paths` instead.
 
