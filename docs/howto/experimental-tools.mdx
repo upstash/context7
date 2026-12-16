@@ -190,11 +190,15 @@ Turn on **Code navigation** in the [dashboard](#from-the-dashboard) or turn on *
 | `find-callers` | Find direct calls to a symbol | `target`, optional `path` |
 | `find-callees` | Find calls made by a symbol | `target`, optional `path` |
 | `trace-call-path` | Find a shortest static call chain between two symbols | `from`, `to`, optional `from_path`, `to_path`, `max_depth` (1–5), `max_paths` (1–3) |
-| `analyze-impact` | Follow incoming calls to possible dependents and tests | `target`, optional `path`, `max_depth` (1–3), `include_tests` |
-| `search-code` | Find likely implementations by describing behavior | `query`, optional file or folder `path` |
+| `analyze-impact` | Follow incoming calls to possible dependents and tests | `target`, optional `path`, `max_depth` (1–3), `include_tests`, `view: "sites"` |
+| `search-code` | Find likely implementations by describing behavior | `query`, optional file or folder `path`, `include_targets` |
 | `get-repo-map` | See modules, entry points and representative exports | Optional file or folder `path` |
 
 The first five tools use compiler-resolved calls in indexed public TypeScript and JavaScript repositories. Use a qualified name such as `Client.send` for a target or endpoint. If the name is ambiguous, supply a declaration path such as `src/client.ts#L40` or use a returned target ID without a path. Static calls cannot establish runtime order. With partial coverage, an empty result can mean a call was not indexed.
+
+With `analyze-impact`, set `view: "sites"` to list distinct invocation locations. Keep the same view, depth and test filter across pages. With `include_tests: false`, this view also excludes paths through test files.
+
+With `search-code`, set `include_targets: true` to link declarations and callers in lexical excerpts when graph evidence is available. Each link cites a line in the excerpt. A nearby declaration can belong to a different function than the matching line.
 
 For `find-calls`, continue each direction separately with `find-callers` or `find-callees`. Pass the returned target ID and the offset for that direction. Omit `path`.
 

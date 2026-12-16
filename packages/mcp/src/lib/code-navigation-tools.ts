@@ -64,6 +64,10 @@ const impactSchema = z
   .strictObject({
     ...directFields,
     max_depth: bounded(...impactLimits.max_depth).describe("Maximum reverse hops, default 2."),
+    view: z
+      .literal("sites")
+      .optional()
+      .describe("List distinct invocation sites instead of one witness per caller."),
     include_tests: z
       .boolean()
       .optional()
@@ -111,6 +115,10 @@ const validPage = (arg: { offset?: number; generation?: string }) =>
 const discoverSchema = z
   .strictObject({
     ...discoveryFields,
+    include_targets: z
+      .boolean()
+      .optional()
+      .describe("Link visible declarations and callers in lexical results."),
     query: z
       .string()
       .trim()

@@ -75,6 +75,8 @@ export type CodeRequest = {
   to_path?: string;
   max_depth?: number;
   max_paths?: number;
+  include_targets?: boolean;
+  view?: "sites";
   include_tests?: boolean;
   generation?: string;
   pattern?: string;
