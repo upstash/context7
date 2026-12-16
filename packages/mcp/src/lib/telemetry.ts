@@ -1,4 +1,5 @@
 import { metrics, trace, type Attributes } from "@opentelemetry/api";
+import { clientNameLabel } from "./utils.js";
 import { markCurrentMcpOperationError, markCurrentMcpToolOutcome } from "./mcp-operation-scope.js";
 import type {
   AuthenticationOutcome,
@@ -280,7 +281,7 @@ const MAX_CLIENT_LABELS = 50;
  * most 50 distinct labels per process and counts later names as "other".
  */
 function cappedClientLabel(seen: Set<string>, name: string | undefined): string {
-  const client = /^[\w.-]{1,40}/.exec(name ?? "")?.[0].toLowerCase() ?? "unknown";
+  const client = clientNameLabel(name);
   if (seen.has(client)) return client;
   if (seen.size >= MAX_CLIENT_LABELS) return "other";
   seen.add(client);
