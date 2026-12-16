@@ -1526,9 +1526,18 @@ describe("experimental tools", () => {
       },
       "ctx7sk-exp-all-1"
     );
-    const counts = (await (await fetch(metricsUrl)).text())
-      .split("\n")
-      .filter((line) => line.startsWith("context7_mcp_code_request_duration_count{"));
+    const metrics = (await (await fetch(metricsUrl)).text()).split("\n");
+    expect(
+      metrics.some(
+        (line) =>
+          line.startsWith("context7_mcp_code_request_duration_bucket{") &&
+          line.includes('context7_code_operation="grep"') &&
+          line.includes('le="0.125"')
+      )
+    ).toBe(true);
+    const counts = metrics.filter((line) =>
+      line.startsWith("context7_mcp_code_request_duration_count{")
+    );
     for (const [tool, operation, result] of [
       ["grep-code", "grep", "empty"],
       ["grep-code", "grep", "indexing"],
