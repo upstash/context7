@@ -64,10 +64,13 @@ async function readJson<T>(response: Response): Promise<T | undefined> {
  * @returns Error message string
  */
 async function parseErrorResponse(response: Response, context: ClientContext): Promise<string> {
-  const { apiKey } = context;
-  const json = await readJson<{ error?: string; message?: string }>(response);
+  return errorMessage(response.status, context, await readJson<ApiError>(response));
+}
 
-  const status = response.status;
+type ApiError = { error?: string; message?: string };
+
+function errorMessage(status: number, context: ClientContext, json?: ApiError): string {
+  const { apiKey } = context;
   // On the hosted transport the auth gate answers the next request with an HTTP
   // 401 so the client refreshes its sign-in; the tool text should say so rather
   // than talk about API keys. stdio keeps the API's own message: there is no
@@ -317,6 +320,37 @@ export function isEmptyCodeResult(text: string): boolean {
   return EMPTY_CODE_SUMMARY.test(first.startsWith("Library: ") ? second : first);
 }
 
+// Successful responses use the outcome header. Only the listed HTTP error
+// statuses can carry the same recovery guidance in their JSON body.
+const NAVIGATION_ANSWERS: Record<
+  string,
+  { outcome: ToolCallOutcome; status?: number; fallback?: string }
+> = {
+  empty: { outcome: "not_found" },
+  ambiguous: { outcome: "invalid" },
+  unsupported: { outcome: "unavailable" },
+  inconclusive: { outcome: "unavailable" },
+  stale_target: {
+    outcome: "invalid",
+    status: 409,
+    fallback: "Resolve the target again for this snapshot.",
+  },
+  stale_page: {
+    outcome: "invalid",
+    status: 409,
+    fallback: "Restart at offset zero without the previous generation.",
+  },
+  operation_unavailable: {
+    outcome: "unavailable",
+    status: 404,
+    fallback: "This code operation is unavailable. Use query-docs instead.",
+  },
+};
+
+function navigationAnswer(code?: string | null) {
+  return code && Object.hasOwn(NAVIGATION_ANSWERS, code) ? NAVIGATION_ANSWERS[code] : undefined;
+}
+
 /**
  * The answer for a failed /v2/code call. The next step comes from the HTTP status and the error
  * code in the JSON body, not from the message text.
@@ -326,16 +360,19 @@ async function codeErrorAnswer(
   context: ClientContext,
   indexFailedHint?: string
 ): Promise<ContextResponse> {
-  const body = (await response
-    .clone()
-    .json()
-    .catch(() => undefined)) as { error?: string; message?: string } | undefined;
+  const body = await readJson<ApiError>(response);
   const code = typeof body?.error === "string" ? body.error : undefined;
+  const navigation = navigationAnswer(code);
+  if (navigation?.status === response.status && navigation.fallback) {
+    const data =
+      typeof body?.message === "string" && body.message.trim() ? body.message : navigation.fallback;
+    return { data, outcome: navigation.outcome };
+  }
+  const message = errorMessage(response.status, context, body);
   // `index_pending` ends the wait for an index that is not coming soon (the API counts it as
   // pending, not as a failure). Any other 5xx, such as a busy code store or a gateway error, can
   // pass, so a task waits on through it.
-  if (code === "index_pending")
-    return { data: await parseErrorResponse(response, context), outcome: "not_found" };
+  if (code === "index_pending") return { data: message, outcome: "not_found" };
   // A per-caller rate limit (429 `rate_limited`) also passes: a task polls again later.
   const passes = response.status >= 500 || (response.status === 429 && code === "rate_limited");
   const transient = passes ? { transient: true as const } : {};
@@ -346,12 +383,6 @@ async function codeErrorAnswer(
       outcome: "error",
       ...transient,
     };
-  const message = await parseErrorResponse(response, context);
-  // Navigation also reports expected outcomes in non-2xx JSON responses.
-  if (response.status === 409 && (code === "stale_target" || code === "stale_page"))
-    return { data: message, outcome: "invalid" };
-  if (response.status === 404 && code === "operation_unavailable")
-    return { data: message, outcome: "unavailable" };
   // For a git tag, index_failed means that the tag may not exist; the message lists the docs
   // versions, and the caller's hint says how to call again with one.
   if (code === "index_failed" && indexFailedHint)
@@ -518,16 +549,8 @@ async function codeAnswer(
   }
   const text = await response.text();
   if (!text) return { data: "No source results for this query.", outcome: "not_found" };
-  switch (response.headers.get("X-Context7-Code-Outcome")) {
-    case "empty":
-      return { data: text, outcome: "not_found" };
-    case "stale_target":
-    case "ambiguous":
-      return { data: text, outcome: "invalid" };
-    case "unsupported":
-    case "inconclusive":
-      return { data: text, outcome: "unavailable" };
-  }
+  const navigation = navigationAnswer(response.headers.get("X-Context7-Code-Outcome"));
+  if (navigation) return { data: text, outcome: navigation.outcome };
   return { data: text, outcome: isEmptyCodeResult(text) ? "not_found" : "success" };
 }
 
@@ -563,18 +586,22 @@ export async function fetchCodeTask(
       async (response): Promise<CodeTaskAnswer> => {
         const created = Number(response.headers.get("X-Context7-Task-Created"));
         const createdAt = Number.isFinite(created) && created > 0 ? created : undefined;
+        const stored = response.headers.get("X-Context7-Task-Stored") === "1";
         if (response.status === 404) {
-          // A live replay can return the operation's own 404 after it was disabled.
-          // Keep all other 404s opaque, including another caller's task.
-          const body =
-            method === "GET" ? await readJson<{ error?: string }>(response.clone()) : undefined;
-          if (body?.error !== "operation_unavailable")
-            return { data: "", outcome: "not_found", ended: "unknown" };
+          // DELETE checks ownership and cancels without replaying the operation.
+          // Only a live GET can return the operation's own 404.
+          if (method === "GET") {
+            const answer = await codeErrorAnswer(response, context);
+            if (answer.outcome === "unavailable" || answer.outcome === "invalid") {
+              readPromptSignal(response, context);
+              return { ...answer, createdAt, stored };
+            }
+          }
+          return { data: "", outcome: "not_found", ended: "unknown" };
         }
         if (response.status === 410)
           return { data: "", outcome: "not_found", ended: "cancelled", createdAt };
         if (method === "DELETE") return { data: "", outcome: "success" };
-        const stored = response.headers.get("X-Context7-Task-Stored") === "1";
         return { ...(await codeAnswer(response, context, tool)), createdAt, stored };
       },
       { abortSignal }
