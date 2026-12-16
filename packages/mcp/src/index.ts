@@ -51,6 +51,12 @@ import { serverInstructions } from "./lib/server-instructions.js";
 import { queryDocsDescription, resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
 import { TASKS_EXTENSION } from "./lib/code-task.js";
 import { installProcessShutdown } from "./lib/process-shutdown.js";
+import {
+  optionalAuth,
+  quotaSignInState,
+  quotaToolError,
+  withQuotaChallenge,
+} from "./lib/auth/quota-sign-in.js";
 import { isSnapshotEnabled, snapshotExperimentalTools } from "./lib/experimental-tools-snapshot.js";
 import {
   forceFlushTelemetry,
@@ -301,7 +307,11 @@ function createMcpServer(
   teamMember?: TeamMember
 ) {
   const { enabled, navigation } = experimentalTools;
-  const session = instructionsExperiment.sessionConfig(requestContext.getStore()?.instructionsArm);
+  const context = requestContext.getStore();
+  const session = instructionsExperiment.sessionConfig(context?.instructionsArm);
+  const toolMeta = context?.quotaSignIn
+    ? { ...session.toolMeta, ...optionalAuth }
+    : session.toolMeta;
   // The lists also differ by arm while the instructions A/B test runs.
   const callerHint =
     signedIn || enabled.size > 0 || session.privateLists ? PRIVATE_CACHE_HINT : STATIC_CACHE_HINT;
@@ -327,12 +337,9 @@ function createMcpServer(
       // While a code index is built, a code tool call can answer with a task (code-task.ts).
       ...(enabled.has(CODE_TOOLS) ? { extensions: { [TASKS_EXTENSION]: {} } } : {}),
     },
-    // These results change only on deploy, so clients may reuse them for an hour.
-    // The tools and the instructions (server/discover) depend on the caller's
-    // experimental tools, so with a credential or an experimental tool they are
-    // private and kept 5 minutes. After a deploy that changes a tool schema,
-    // clients can still call with the old schema for that hour: keep old
-    // argument names accepted (aliasArgs).
+    // Anonymous callers share the same optional OAuth metadata. They may cache it for
+    // an hour after a switch change. Each lookup still checks the current snapshot.
+    // Keep old argument names accepted (aliasArgs) for clients with a cached schema.
     cacheHints: {
       "tools/list": callerHint,
       "prompts/list": STATIC_CACHE_HINT,
@@ -363,7 +370,7 @@ function createMcpServer(
     RESOLVE_LIBRARY_ID_TOOL,
     {
       title: "Resolve Context7 Library ID",
-      ...(session.toolMeta && { _meta: session.toolMeta }),
+      ...(toolMeta && { _meta: toolMeta }),
       description: resolveLibraryIdDescription(
         session.toolSummaries.resolveLibraryId,
         enabled.has(CODE_TOOLS)
@@ -398,6 +405,7 @@ function createMcpServer(
         const text = searchResponse.error ?? formatSearchResults(searchResponse);
         maybeElicitAuthSignIn(server, ctx);
         recordToolCallTelemetry(ctx, searchResponse.error ? "error" : "not_found");
+        if (ctx.quotaSignIn?.blocked) return quotaToolError(text, ctx, toolCtx.mcpReq._meta);
         return {
           content: [
             {
@@ -431,7 +439,7 @@ function createMcpServer(
     QUERY_DOCS_TOOL,
     {
       title: "Query Documentation",
-      ...(session.toolMeta && { _meta: session.toolMeta }),
+      ...(toolMeta && { _meta: toolMeta }),
       description: queryDocsDescription(session.toolSummaries.queryDocs),
       inputSchema: z.preprocess(
         aliasArgs({ ...GLOBAL_ALIASES, ...QUERY_DOCS_ALIASES }),
@@ -481,6 +489,7 @@ function createMcpServer(
       const response = await fetchLibraryContext({ query, libraryId, language, version }, ctx);
       maybeElicitAuthSignIn(server, ctx);
       recordToolCallTelemetry(ctx, response.outcome);
+      if (ctx.quotaSignIn?.blocked) return quotaToolError(response.data, ctx, toolCtx.mcpReq._meta);
       return {
         content: [
           {
@@ -617,9 +626,12 @@ async function main() {
       : rawMcpHandler;
     // Without onerror, request-conversion / handler.fetch throws are answered
     // with a bare 500 inside the adapter and never reach our express handler.
-    const nodeHandler = toNodeHandler(mcpHandler, {
-      onerror: (error) => console.error("MCP node adapter error:", error),
-    });
+    const nodeHandler = toNodeHandler(
+      { fetch: withQuotaChallenge(mcpHandler.fetch, () => requestContext.getStore()) },
+      {
+        onerror: (error) => console.error("MCP node adapter error:", error),
+      }
+    );
     const authMode = parseMcpAuthMode();
     // Read again per token; parsed here so a typo fails startup, not requests.
     parseOAuthAudienceEnforcement();
@@ -687,6 +699,7 @@ async function main() {
           transport: "http",
           instructionsArm: instructionsExperiment.assign({ apiKey }),
         };
+        context.quotaSignIn = quotaSignInState(context, req.body);
         // Count an exposure only when the SDK answered the request, not for a 406 or 500.
         res.once("finish", () => {
           if (res.statusCode < 200 || res.statusCode >= 300) return;

@@ -81,6 +81,15 @@ async function parseErrorResponse(response: Response, context: ClientContext): P
     rememberInvalidOAuthToken(apiKey);
     return EXPIRED_SIGN_IN_MESSAGE;
   }
+  if (
+    status === 429 &&
+    context.quotaSignIn?.canChallenge &&
+    !apiKey &&
+    response.headers.get("Context7-Quota-Tier") === "anonymous" &&
+    json?.error === "Quota Exceeded"
+  ) {
+    context.quotaSignIn.blocked = true;
+  }
   if (json?.message) {
     return json.message;
   }

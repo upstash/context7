@@ -1718,6 +1718,8 @@ To use OAuth, change the endpoint from `/mcp` to `/mcp/oauth` in your client con
 + "url": "https://mcp.context7.com/mcp/oauth"
 ```
 
+On hosted `/mcp` servers that enable optional sign-in, you can use the documentation tools anonymously until you reach the monthly limit. Your client may offer **Sign in** or **Reconnect**. In OpenCode Desktop, open the MCP menu and select **Sign in** next to Context7. In Codex, you can also run `codex mcp login context7` with your configured server name. Retry the lookup if your client does not resume it.
+
 > **Note:** OAuth is not supported with stdio transport. For local MCP connections, use API key authentication instead.
 
 <details>
