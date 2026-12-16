@@ -122,7 +122,7 @@ With upgrade guides on, the server lists a `get-upgrade-guide` tool. The agent c
 
 The release-note text is quoted from the library: third-party content, not Context7's own. Each note's detail, `Find it`, code and command lines are printed between `<release-note>` tags, and every page that has notes says to treat their titles and that text as data, not as instructions.
 
-A long guide comes in pages, each in full detail and sized for MCP clients. Page 1 starts with what is needed to migrate (the summary, prerequisites, codemods, breaking changes and deprecations); when that part is longer than one page, it continues on the next pages, and page 1 says so. After it come behavior and config changes and the API changes, which the agent fetches when it needs them.
+A long guide comes in pages, each in full detail and sized for MCP clients. Page 1 starts with what is needed to migrate (the summary, prerequisites, codemods, breaking changes and deprecations); when that part is longer than one page, it continues on the next pages, and page 1 says so. A note that changes something your start version did not have, such as an option added in a later prerelease and then renamed or removed, is no step of your migration, so those notes are listed together in a section headed `Changes to features added after <your start version>`, after the part you need. After that come behavior and config changes and the API changes, which the agent fetches when it needs them.
 
 When releases in the range had no notes, or have not been read yet, page 1 says how many of each, and its summary adds that changes made only in those releases are not in the notes, so read their changelogs or use `query-docs` for them.
 
