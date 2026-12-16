@@ -1,5 +1,6 @@
 import type { CallToolResult, McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { behaviorGuidance } from "./code-navigation.js";
 import { registerNavigationTools } from "./code-navigation-tools.js";
 import { fetchLibraryCode, fetchLibraryDiff } from "./api.js";
 import { clientDeclaresTasks, createCodeTask, registerCodeTaskHandlers } from "./code-task.js";
@@ -581,7 +582,7 @@ export function registerCodeTools(
 ${
   behavior
     ? `- For regex search, use one identifier or phrase or join alternatives with |
-- Set behavior to true for a question in pattern, e.g. "When is a retry skipped?". Verify excerpts with read-code.`
+- ${navigation.includes("discover") ? `Use ${behaviorGuidance}.` : "Set behavior to true for short source excerpts."} For excerpts, put a question in pattern, e.g. "When is a retry skipped?" Verify with read-code.`
     : "- Search one identifier or one exact phrase, not several keywords; join alternatives with |"
 }
 - Filter files with glob (e.g. "*.js", "src/**/*.tsx") or type (e.g. "py", "go", "rust")

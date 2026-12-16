@@ -73,11 +73,21 @@ const guidance: Record<NavigationOperation, string> = {
   map: "get-repo-map for a package overview",
 };
 
-export function navigationInstructions(selected: readonly NavigationOperation[]): string {
+export const behaviorGuidance =
+  "search-code for ranked implementation candidates or grep-code with behavior: true for short source excerpts";
+
+export function navigationInstructions(
+  selected: readonly NavigationOperation[],
+  sourceModes: readonly SourceMode[] = []
+): string {
   if (!selected.length) return "";
   return (
     "Use query-docs for public usage, find-symbol for declarations or references, and " +
-    selected.map((op) => guidance[op]).join(", ") +
+    selected
+      .map((op) =>
+        op === "discover" && sourceModes.includes("behavior") ? behaviorGuidance : guidance[op]
+      )
+      .join(", ") +
     ". Reuse the commit and target IDs. State coverage gaps. Static links cannot establish runtime order."
   );
 }

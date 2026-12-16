@@ -963,14 +963,10 @@ describe("experimental tools", () => {
         base: SERVER_INSTRUCTIONS,
         codeTools: true,
         feedbackRequest: true,
-        navigation: navigationInstructions([
-          "callers",
-          "callees",
-          "trace",
-          "discover",
-          "impact",
-          "map",
-        ]),
+        navigation: navigationInstructions(
+          ["callers", "callees", "trace", "discover", "impact", "map"],
+          ["behavior", "implementations"]
+        ),
       })
     );
   });
@@ -1337,7 +1333,8 @@ describe("experimental tools", () => {
         const symbol = tools.find((tool) => tool.name === "find-symbol")!;
         expect(grep.inputSchema.properties).not.toHaveProperty("behavior");
         expect(JSON.stringify(symbol.inputSchema)).not.toContain("implementations");
-        expect(grep.description).not.toContain("behavior to true");
+        expect(grep.description).not.toContain("behavior: true");
+        expect(grep.description).not.toContain("search-code");
         expect(symbol.description).not.toContain("implementations:");
         return tools.map((tool) => tool.name);
       },
@@ -2938,6 +2935,11 @@ describe("code tools", () => {
       expect(names).not.toContain("query-code");
       const fields = (name: string) =>
         Object.keys(tools.find((tool) => tool.name === name)?.inputSchema.properties ?? {}).sort();
+      const grep = tools.find((tool) => tool.name === "grep-code")!;
+      for (const guidance of [client.getInstructions(), grep.description]) {
+        expect(guidance).toContain("search-code for ranked implementation candidates");
+        expect(guidance).toContain("grep-code with behavior: true for short source excerpts");
+      }
       expect(fields("grep-code")).toEqual([
         "-A",
         "-B",

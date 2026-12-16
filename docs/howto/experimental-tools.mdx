@@ -160,7 +160,7 @@ When a `grep-code` pattern is a file path, such as `src/a.go#L10-L40`, `src/a.ts
 
 Enable [Code navigation](#code-navigation) for behavior search and implementation lookup in MCP. Each option appears only when the API supports it.
 
-If you don't know the identifier, call `grep-code` with `behavior: true` and a question in `pattern`, such as "When does a synchronous parse reject a promise?" The CLI equivalent is `ctx7 code /colinhacks/zod "When does a synchronous parse reject a promise?" --op behavior`. Use `path` or `glob` to narrow the scope and omit grep flags.
+If you don't know the identifier, use `search-code` to rank likely implementations or `grep-code` with `behavior: true` to read short source excerpts. For excerpts, ask a question in `pattern`, such as "When does a synchronous parse reject a promise?" The CLI equivalent is `ctx7 code /colinhacks/zod "When does a synchronous parse reject a promise?" --op behavior`. Use `path` or `glob` to narrow the scope and omit grep flags.
 
 This mode ranks short excerpts by matching words in the selected version. It returns three excerpts by default and up to five per page. Check the suggested ranges with `read-code`. A missing match does not establish that a behavior is absent.
 

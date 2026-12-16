@@ -1439,7 +1439,7 @@ Context7 MCP provides the following tools that LLMs can use:
   - `find-callers` and `find-callees` show incoming and outgoing calls for a `target` name or ID. An optional declaration `path` disambiguates names.
   - `trace-call-path` finds static paths between `from` and `to`, bounded by `max_depth` and `max_paths`.
   - `analyze-impact` follows callers of a `target` up to `max_depth` hops, with optional test candidates.
-  - `search-code` ranks likely implementations for a behavior `query`. Set `path` to restrict the search.
+  - `search-code` ranks likely implementations for a behavior `query`. Set `path` to restrict the search. For short excerpts with line ranges, use `grep-code` with `behavior: true` when available.
   - `get-repo-map` lists modules and exports for a repository or an optional `path`.
 
 - `diff-code` (experimental): Compares a repository's source between two git tags: the changed exported symbols (possibly breaking first), the changed files, or the unified diff. `repo` and `base` (the older tag) are required; `version` (the newer tag, default: the docs version), `view` (`api`, `name-status`, `stat`, `patch`), `symbol`, `grep`, `path`, `glob`, `scope` (`package` or `repo`), `only_breaking`, `head_limit` and `offset` are optional. Listed with every experimental tool (`--experimental`, `CONTEXT7_EXPERIMENTAL=1` or `?experimental=1`), or when the signed-in user turned on all experimental tools in the dashboard.
