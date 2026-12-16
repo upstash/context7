@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { navigationInstructions } from "../src/lib/code-navigation.js";
 import { Client } from "@modelcontextprotocol/client";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/client/stdio";
@@ -247,6 +248,7 @@ function startStubApi(): Promise<string> {
       for (let n = 1; n <= 9; n++) {
         apiKeys[sha(`ctx7sk-exp-code-${n}`)] = "user_code";
         apiKeys[sha(`ctx7sk-exp-all-${n}`)] = "user_all";
+        apiKeys[sha(`ctx7sk-exp-nav-${n}`)] = "user_nav";
       }
       res.setHeader("Content-Type", "application/json");
       res.setHeader("ETag", '"1"');
@@ -256,6 +258,7 @@ function startStubApi(): Promise<string> {
           users: {
             user_code: { all: false, tools: ["query-code", "not-a-tool"] },
             user_all: { all: true, tools: [] },
+            user_nav: { all: false, tools: ["code-navigation"] },
           },
           apiKeys,
         })
@@ -312,6 +315,23 @@ function startStubApi(): Promise<string> {
       return;
     }
     if (apiPath === "/v2/mcp/experimental-tools") {
+      if (url.searchParams.get("capabilities") === "code") {
+        res.end(
+          JSON.stringify({
+            operations: [
+              "callers",
+              "callees",
+              "trace",
+              "impact",
+              "discover",
+              "map",
+              "behavior",
+              "implementations",
+            ],
+          })
+        );
+        return;
+      }
       // Stands in for the dashboard choice: ctx7sk-exp-code turned on the code tools by their old
       // name query-code,
       // ctx7sk-exp-all turned on all experimental tools (the app lists none of them here, as
@@ -326,7 +346,11 @@ function startStubApi(): Promise<string> {
       res.end(
         JSON.stringify({
           all: bearer.startsWith("ctx7sk-exp-all"),
-          tools: bearer.startsWith("ctx7sk-exp-code") ? ["query-code", "not-a-tool"] : [],
+          tools: bearer.startsWith("ctx7sk-exp-code")
+            ? ["query-code", "not-a-tool"]
+            : bearer.startsWith("ctx7sk-exp-nav")
+              ? ["code-navigation"]
+              : [],
         })
       );
       return;
@@ -939,17 +963,26 @@ describe("experimental tools", () => {
         base: SERVER_INSTRUCTIONS,
         codeTools: true,
         feedbackRequest: true,
+        navigation: navigationInstructions([
+          "callers",
+          "callees",
+          "trace",
+          "discover",
+          "impact",
+          "map",
+        ]),
       })
     );
   });
 
-  test("asks clients to load the docs tools up front without a test", async () => {
-    const tools = await withClient(httpUrl, async (client) => (await client.listTools()).tools);
-    for (const name of [RESOLVE_LIBRARY_ID_TOOL, QUERY_DOCS_TOOL]) {
-      expect(tools.find((t) => t.name === name)?._meta).toMatchObject({
-        "anthropic/alwaysLoad": true,
-        "antigravity/alwaysLoad": true,
-      });
+  test("requests eager loading in Claude Code and leaves Antigravity loading at its default", async () => {
+    for (const transport of [httpTransport(httpUrl), stdioTransport(childEnv)]) {
+      const { tools } = await withTransport(transport, (client) => client.listTools());
+      for (const name of [RESOLVE_LIBRARY_ID_TOOL, QUERY_DOCS_TOOL]) {
+        const meta = tools.find((tool) => tool.name === name)?._meta;
+        expect(meta?.["anthropic/alwaysLoad"]).toBe(true);
+        expect(meta).not.toHaveProperty("antigravity/alwaysLoad");
+      }
     }
   });
 
@@ -1247,6 +1280,37 @@ describe("experimental tools", () => {
     });
   });
 
+  test("lists navigation through the dashboard choice or all experimental tools", async () => {
+    for (const key of ["ctx7sk-exp-nav-1", "ctx7sk-exp-all-1"]) {
+      await withClient(
+        httpUrl,
+        async (client) => {
+          const names = (await client.listTools()).tools.map((t) => t.name);
+          expect(names).toEqual(
+            expect.arrayContaining([
+              "find-symbol",
+              "read-code",
+              "find-callers",
+              "find-callees",
+              "trace-call-path",
+              "analyze-impact",
+              "search-code",
+              "get-repo-map",
+            ])
+          );
+          expect(client.getInstructions()).toContain("find-callers");
+          if (key === "ctx7sk-exp-nav-1") expect(names).not.toContain("get-upgrade-guide");
+          const result = await client.callTool({
+            name: "find-callers",
+            arguments: { repo: "example/retry-kit", target: "send" },
+          });
+          expect(result.content).toEqual([{ type: "text", text: STUB_CODE }]);
+        },
+        key
+      );
+    }
+  });
+
   test("lists every experimental tool with ?experimental=1 or its old name", async () => {
     for (const url of [`${httpUrl}?experimental=1`, `${httpUrl}?research_preview=1`]) {
       expect(await toolNames(url)).toEqual(
@@ -1255,6 +1319,7 @@ describe("experimental tools", () => {
           "glob-code",
           "read-code",
           "find-symbol",
+          "find-callers",
           "get-upgrade-guide",
           "submit-docs-feedback",
         ])
@@ -1266,13 +1331,23 @@ describe("experimental tools", () => {
     requests.length = 0;
     const names = await withClient(
       httpUrl,
-      async (client) => (await client.listTools()).tools.map((tool) => tool.name),
+      async (client) => {
+        const { tools } = await client.listTools();
+        const grep = tools.find((tool) => tool.name === "grep-code")!;
+        const symbol = tools.find((tool) => tool.name === "find-symbol")!;
+        expect(grep.inputSchema.properties).not.toHaveProperty("behavior");
+        expect(JSON.stringify(symbol.inputSchema)).not.toContain("implementations");
+        expect(grep.description).not.toContain("behavior to true");
+        expect(symbol.description).not.toContain("implementations:");
+        return tools.map((tool) => tool.name);
+      },
       "ctx7sk-exp-code-1"
     );
     expect(names).toEqual(
       expect.arrayContaining(["grep-code", "glob-code", "read-code", "find-symbol"])
     );
     expect(names).not.toContain("query-code");
+    expect(names).not.toContain("find-callers");
     expect(names).not.toContain("get-upgrade-guide");
     expect(names).not.toContain("submit-docs-feedback");
 
@@ -1365,19 +1440,23 @@ describe("experimental tools", () => {
     }
   });
 
-  test("lists the dashboard choice over stdio with an API key", async () => {
-    const client = new Client({ name: "experimental-test", version: "1.0.0" });
-    await client.connect(
-      stdioTransport({ ...childEnv, CONTEXT7_API_KEY: "ctx7sk-exp-code-stdio" })
-    );
-    try {
-      const names = (await client.listTools()).tools.map((tool) => tool.name);
-      expect(names).toContain("grep-code");
-      expect(names).not.toContain("get-upgrade-guide");
-    } finally {
-      await client.close();
+  test.each(["code", "nav"])(
+    "lists the dashboard %s choice over stdio with an API key",
+    async (group) => {
+      const client = new Client({ name: "experimental-test", version: "1.0.0" });
+      await client.connect(
+        stdioTransport({ ...childEnv, CONTEXT7_API_KEY: `ctx7sk-exp-${group}-stdio` })
+      );
+      try {
+        const names = (await client.listTools()).tools.map((tool) => tool.name);
+        expect(names).toContain("grep-code");
+        expect(names.includes("find-callers")).toBe(group === "nav");
+        expect(names).not.toContain("get-upgrade-guide");
+      } finally {
+        await client.close();
+      }
     }
-  });
+  );
 
   test("lists every experimental tool over stdio with the old CONTEXT7_RESEARCH_PREVIEW=1", async () => {
     const client = new Client({ name: "experimental-test", version: "1.0.0" });
@@ -1390,6 +1469,7 @@ describe("experimental tools", () => {
           "glob-code",
           "read-code",
           "find-symbol",
+          "find-callers",
           "get-upgrade-guide",
           "submit-docs-feedback",
         ])
@@ -2702,6 +2782,143 @@ describe("code tools", () => {
     return { result, query: request?.query };
   }
 
+  test("maps navigation operations and repairs common arguments over stdio", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    const args = { libraryId: "/example/retry-kit", tag: "v1" };
+    try {
+      const tools = (await client.listTools()).tools;
+      for (const name of [
+        "trace-call-path",
+        "find-callers",
+        "find-callees",
+        "analyze-impact",
+        "search-code",
+        "get-repo-map",
+      ]) {
+        expect(tools.filter((t) => t.name === name)).toHaveLength(1);
+        expect(client.getInstructions()).toContain(name);
+      }
+      expect(
+        tools.find((t) => t.name === "get-repo-map")?.inputSchema.properties?.path
+      ).toMatchObject({ type: "string" });
+      const legacy = await sent(client, "find-symbol", {
+        ...args,
+        name: "send",
+        head_limit: "10",
+      });
+      expect(Object.fromEntries(legacy.query!)).toMatchObject({
+        pattern: "send",
+        head_limit: "10",
+        operation: "definition",
+      });
+      for (const operation of ["callers", "callees"]) {
+        const direct = await sent(client, "find-" + operation, {
+          ...args,
+          [operation === "callers" ? "symbol" : "name"]: "send",
+          headLimit: "100",
+        });
+        expect(Object.fromEntries(direct.query!)).toMatchObject({
+          libraryId: args.libraryId,
+          version: args.tag,
+          operation,
+          pattern: "send",
+          head_limit: "50",
+        });
+      }
+      const trace = await sent(client, "trace-call-path", {
+        ...args,
+        from: "request",
+        from_path: "src/client.ts",
+        to: "send",
+        to_path: "src/transport.ts",
+        max_depth: "2",
+        max_paths: 9,
+      });
+      expect(Object.fromEntries(trace.query!)).toMatchObject({
+        operation: "trace",
+        pattern: "request",
+        to: "send",
+        max_depth: "2",
+        max_paths: "3",
+        path: "src/client.ts",
+        to_path: "src/transport.ts",
+      });
+      const impact = await sent(client, "analyze-impact", {
+        ...args,
+        pattern: "send",
+        include_tests: false,
+        max_depth: "4",
+      });
+      expect(Object.fromEntries(impact.query!)).toMatchObject({
+        operation: "impact",
+        pattern: "send",
+        include_tests: "false",
+        max_depth: "3",
+      });
+      const discovery = await sent(client, "search-code", {
+        ...args,
+        pattern: "forward a request",
+        offset: "2",
+        generation: "xyz",
+        path: "src/",
+      });
+      expect(Object.fromEntries(discovery.query!)).toMatchObject({
+        operation: "discover",
+        pattern: "forward a request",
+        generation: "xyz",
+        offset: "2",
+        path: "src",
+      });
+      const map = await sent(client, "get-repo-map", { ...args, path: "src/" });
+      expect(Object.fromEntries(map.query!)).toMatchObject({ operation: "map", path: "src" });
+      for (const path of ["../src/", "src//", "/src/", "src/a.ts#L12"]) {
+        const rejected = await sent(client, "get-repo-map", { ...args, path });
+        expect(rejected.query).toBeUndefined();
+        expect(rejected.result.isError).toBe(true);
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("validates callers before sending one versioned query over stdio", async () => {
+    const client = await stdioClient({
+      ...childEnv,
+      CONTEXT7_EXPERIMENTAL: "1",
+    });
+    try {
+      const args = {
+        repo: "https://github.com/example/retry-kit/tree/v1",
+        target: "send",
+        path: "src/transport.ts#L1",
+      };
+      const { query } = await sent(client, "find-callers", args);
+      expect(Object.fromEntries(query!)).toMatchObject({
+        libraryId: "/example/retry-kit",
+        version: "v1",
+        operation: "callers",
+        pattern: "send",
+        path: args.path,
+      });
+      for (const invalid of [
+        { path: "../outside" },
+        { path: "/root" },
+        { path: "a#L0" },
+        { target: " " },
+        { target: "c7:old" },
+        { offset: 1 },
+        { head_limit: "many" },
+        { max_depth: 1 },
+      ]) {
+        const rejected = await sent(client, "find-callers", { ...args, ...invalid });
+        expect(rejected.query).toBeUndefined();
+        expect(rejected.result.isError).toBe(true);
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
   test("are not listed without the flag", async () => {
     const client = await stdioClient(childEnv);
     try {
@@ -2828,6 +3045,10 @@ describe("code tools", () => {
         repo: "vercel/next.js",
         behavior: true,
         pattern: "When are redirects skipped?",
+        "-A": 0,
+        "-B": 0,
+        context: 0,
+        head_limit: 50,
         path: "packages/next",
         offset: 3,
       });
@@ -2835,6 +3056,8 @@ describe("code tools", () => {
       expect(question.query?.get("pattern")).toBe("When are redirects skipped?");
       expect(question.query?.get("path")).toBe("packages/next");
       expect(question.query?.get("offset")).toBe("3");
+      expect(question.query?.get("head_limit")).toBe("5");
+      expect(question.query?.has("context")).toBe(false);
       const conflict = await sent(client, "grep-code", {
         repo: "vercel/next.js",
         behavior: true,
@@ -2859,12 +3082,14 @@ describe("code tools", () => {
         operation: "implementations",
         symbol: "ZodType._parse",
         path: "src/types.ts#L42",
+        head_limit: 100,
         offset: 20,
       });
       expect(implementations.query?.get("operation")).toBe("implementations");
       expect(implementations.query?.get("pattern")).toBe("ZodType._parse");
       expect(implementations.query?.get("path")).toBe("src/types.ts#L42");
       expect(implementations.query?.get("offset")).toBe("20");
+      expect(implementations.query?.get("head_limit")).toBe("50");
 
       const outline = await sent(client, "find-symbol", {
         libraryId: "/vercel/next.js",
