@@ -168,3 +168,26 @@ export function extractClientInfoFromUserAgent(
   }
   return undefined;
 }
+
+/**
+ * A User-Agent product name as a label for logs and metrics: its leading letters, digits, ".",
+ * "_" and "-" (at most 40), lowercased. The client chooses the text, so anything else ends it.
+ */
+/**
+ * A client-name label for metrics and logs: the leading product name, lowercased, spaces as
+ * hyphens ("claude-code/2.1" gives "claude-code", "Visual Studio Code/1.107.0" gives
+ * "visual-studio-code").
+ */
+export function clientNameLabel(name: string | undefined): string {
+  const product = /^[\w. -]{1,40}/
+    .exec(name ?? "")?.[0]
+    .trim()
+    .toLowerCase();
+  return product ? product.replace(/[\s-]*\s[\s-]*/g, "-") : "unknown";
+}
+
+/** A request's client as "name/version" for a log line, from the same safe characters. */
+export function userAgentLabel(client: { ide?: string; version?: string } | undefined): string {
+  const version = /^[\w.+-]{1,30}/.exec(client?.version ?? "")?.[0] ?? "unknown";
+  return `${clientNameLabel(client?.ide)}/${version}`;
+}

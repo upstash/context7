@@ -2,10 +2,12 @@ import { describe, expect, test } from "vitest";
 import { CLIENT_INFO_META_KEY } from "@modelcontextprotocol/server";
 import {
   clientConversationId,
+  clientNameLabel,
   envelopeClientInfo,
   extractClientInfoFromUserAgent,
   formatSearchResults,
   hasSourceCode,
+  userAgentLabel,
 } from "../src/lib/utils.js";
 import type { SearchResult } from "../src/lib/types.js";
 
@@ -129,5 +131,49 @@ describe("extractClientInfoFromUserAgent", () => {
       extractClientInfoFromUserAgent("Claude-User (claude-code/2.0.14; +https://example.com)")
     ).toBeUndefined();
     expect(extractClientInfoFromUserAgent("Go (darwin/arm64) x/1")).toBeUndefined();
+  });
+
+  test("reads the leading product token and its version", () => {
+    expect(extractClientInfoFromUserAgent("claude-code/2.1.0 (cli)")).toEqual({
+      ide: "claude-code",
+      version: "2.1.0",
+    });
+    expect(extractClientInfoFromUserAgent("Cursor/3.2 node/22")).toEqual({
+      ide: "Cursor",
+      version: "3.2",
+    });
+  });
+
+  test("gives nothing without a product token", () => {
+    expect(extractClientInfoFromUserAgent(undefined)).toBeUndefined();
+    expect(extractClientInfoFromUserAgent("")).toBeUndefined();
+    expect(extractClientInfoFromUserAgent("no-version")).toBeUndefined();
+  });
+});
+
+describe("userAgentLabel", () => {
+  test("lowercases the name, as the metric label does", () => {
+    expect(userAgentLabel({ ide: "Claude-Code", version: "2.10" })).toBe("claude-code/2.10");
+    expect(clientNameLabel("Claude-Code/2.10")).toBe("claude-code");
+    expect(userAgentLabel({ ide: "Visual Studio Code", version: "1.107.0" })).toBe(
+      "visual-studio-code/1.107.0"
+    );
+  });
+
+  test("says unknown for a missing client, name or version", () => {
+    expect(userAgentLabel(undefined)).toBe("unknown/unknown");
+    expect(userAgentLabel({ ide: "codex" })).toBe("codex/unknown");
+    expect(userAgentLabel({ version: "1.0" })).toBe("unknown/1.0");
+  });
+
+  test("stops at the first character a client could use to forge a field", () => {
+    expect(userAgentLabel({ ide: "a=userAgent=x", version: "1=2" })).toBe("a/1");
+    expect(userAgentLabel({ ide: "caf\u00e9", version: "\u00e91" })).toBe("caf/unknown");
+  });
+
+  test("cuts the name at 40 characters and the version at 30", () => {
+    expect(userAgentLabel({ ide: "x".repeat(200), version: "9".repeat(200) })).toBe(
+      `${"x".repeat(40)}/${"9".repeat(30)}`
+    );
   });
 });

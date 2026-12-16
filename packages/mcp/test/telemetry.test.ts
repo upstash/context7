@@ -24,7 +24,8 @@ import {
   normalizeMcpMethodName,
   normalizeMcpToolName,
 } from "../src/lib/mcp-telemetry.js";
-import { classifyUpstreamError, clientLabel } from "../src/lib/telemetry.js";
+import { classifyUpstreamError } from "../src/lib/telemetry.js";
+import { clientNameLabel } from "../src/lib/utils.js";
 import { embeddedPrometheusIsEnabled, telemetryIsDisabled } from "../src/lib/telemetry-config.js";
 
 const spanExporter = new InMemorySpanExporter();
@@ -59,15 +60,15 @@ describe("MCP telemetry cardinality", () => {
   });
 
   test("labels a client by its product name, with spaces as hyphens", () => {
-    expect(clientLabel("claude-code/2.1")).toBe("claude-code");
-    expect(clientLabel("Visual Studio Code/1.107.0")).toBe("visual-studio-code");
-    expect(clientLabel("Visual Studio Code")).toBe("visual-studio-code");
-    expect(clientLabel("Visual Studio Code - Insiders/1.108.0")).toBe(
+    expect(clientNameLabel("claude-code/2.1")).toBe("claude-code");
+    expect(clientNameLabel("Visual Studio Code/1.107.0")).toBe("visual-studio-code");
+    expect(clientNameLabel("Visual Studio Code")).toBe("visual-studio-code");
+    expect(clientNameLabel("Visual Studio Code - Insiders/1.108.0")).toBe(
       "visual-studio-code-insiders"
     );
-    expect(clientLabel("python-httpx/0.27")).toBe("python-httpx");
-    expect(clientLabel(undefined)).toBe("unknown");
-    expect(clientLabel("/1.0")).toBe("unknown");
+    expect(clientNameLabel("python-httpx/0.27")).toBe("python-httpx");
+    expect(clientNameLabel(undefined)).toBe("unknown");
+    expect(clientNameLabel("/1.0")).toBe("unknown");
   });
 
   test("retains only registered Context7 tool names", () => {

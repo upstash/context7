@@ -17,6 +17,7 @@ import {
   extractClientInfoFromUserAgent,
   envelopeClientInfo,
   clientConversationId,
+  userAgentLabel,
 } from "./lib/utils.js";
 import express from "express";
 import { Command, InvalidArgumentError, Option } from "commander";
@@ -344,7 +345,7 @@ function createMcpServer(
       base: session.instructions,
       codeTools: enabled.has(CODE_TOOLS),
       feedbackRequest: enabled.has(SUBMIT_DOCS_FEEDBACK_TOOL),
-      navigation: navigationInstructions(navigation),
+      navigation: navigationInstructions(navigation, experimentalTools.sourceModes),
     }),
   };
   const server = mcpInstrumentation
@@ -603,13 +604,19 @@ async function main() {
         // The SDK reports each 4xx answer to a malformed client request as a new
         // Error whose stack only names SDK internals, so those log
         // their message alone. If the SDK rewords them, the stacks come back.
-        onerror: (error) =>
-          console.error(
-            "MCP handler error:",
-            error instanceof Error && /^(Rejected |Unsupported Media Type)/.test(error.message)
-              ? error.message
-              : error
-          ),
+        // The message names the missing header but not who sent it, so the request's
+        // User-Agent is added, as the same label the metrics use.
+        onerror: (error) => {
+          if (error instanceof Error && /^(Rejected |Unsupported Media Type)/.test(error.message)) {
+            console.error(
+              "MCP handler error:",
+              error.message,
+              `userAgent=${userAgentLabel(requestContext.getStore()?.clientInfo)}`
+            );
+            return;
+          }
+          console.error("MCP handler error:", error);
+        },
       }
     );
     const mcpHandler = mcpInstrumentation
