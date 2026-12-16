@@ -4,6 +4,8 @@ import {
   ANNOTATIONS,
   THIRD_PARTY,
   LIBRARY_ALIASES,
+  VERSION_KEYS,
+  withoutEmptyStrings,
   HEAD_LIMIT_ALIASES,
   libraryFields,
   repoTarget,
@@ -152,7 +154,10 @@ function navigationTool<S extends z.ZodObject>(options: {
     ...options.aliases,
   });
   const clamp = clampNumbers(options.limits);
-  const inputSchema = z.preprocess((args) => clamp(aliases(args)), options.schema);
+  const inputSchema = z.preprocess(
+    (args) => clamp(aliases(withoutEmptyStrings(args, VERSION_KEYS))),
+    options.schema
+  );
   return (server, run, operation) => {
     const name = NAVIGATION_TOOLS[operation];
     server.registerTool(

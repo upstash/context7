@@ -2,11 +2,26 @@ import { z } from "zod";
 import { QUERY_DOCS_ALIASES, type AliasMap } from "./tool-args.js";
 import { safeDecode } from "./skill-uri.js";
 
+// Prefer existing version spellings, including diff-code's target, over a commit fallback.
+export function versionAliases(...targets: string[]) {
+  return ["tag", "libraryVersion", ...targets, "commit"];
+}
+
 /** `libraryId` was the field's name before `repo`; agents still send it and its docs-tool spellings. */
 export const LIBRARY_ALIASES: AliasMap = {
   repo: ["libraryId", ...QUERY_DOCS_ALIASES.libraryId, "repository", "gitRepo", "repoUrl"],
-  version: ["tag", "libraryVersion"],
+  version: versionAliases(),
 };
+
+// Some clients fill unused fields with "". Do not let a placeholder mask a supplied alias.
+export function withoutEmptyStrings(raw: unknown, keys: readonly string[]) {
+  if (!raw || typeof raw !== "object") return raw;
+  const args: Record<string, unknown> = { ...raw };
+  for (const key of keys) if (args[key] === "") delete args[key];
+  return args;
+}
+
+export const VERSION_KEYS = ["version", ...LIBRARY_ALIASES.version];
 
 export const libraryFields = {
   repo: z

@@ -11,6 +11,9 @@ import {
   ANNOTATIONS,
   THIRD_PARTY,
   LIBRARY_ALIASES,
+  VERSION_KEYS,
+  versionAliases,
+  withoutEmptyStrings,
   HEAD_LIMIT_ALIASES,
   libraryFields,
   repoTarget,
@@ -188,18 +191,13 @@ export function rewriteCodeHints(text: string): string {
     .join("");
 }
 
-const SOURCE_ALIASES = {
-  ...LIBRARY_ALIASES,
-  version: [...LIBRARY_ALIASES.version, "commit"],
-};
-
 const READ_ALIASES = {
-  ...SOURCE_ALIASES,
+  ...LIBRARY_ALIASES,
   file_path: ["path", "filePath", "file", "filename"],
 };
 
 const GREP_ALIASES = {
-  ...SOURCE_ALIASES,
+  ...LIBRARY_ALIASES,
   path: ["file_path", "filePath"],
   // Not "question" or "query": a plain-language question is not a pattern (see queryAsPattern).
   pattern: ["regex", "symbol"],
@@ -216,12 +214,38 @@ const GREP_ALIASES = {
 // Match the service's two supported range spellings, including a lone start.
 const LINE_RANGE = /^([^#]*?)(?:#L(\d+)(?:-L?(\d+))?|:(\d+)(?:-(\d+))?)$/;
 
+// The API reads whole lines. Keep line numbers from copied editor and GitHub links.
+function sourcePath(raw: string) {
+  const path = raw.trim();
+  const columns = path.match(/^([^#]+)#L(\d+)(?:C\d+)?(?:-L?(\d+)(?:C\d+)?)?$/);
+  if (columns && !LINE_RANGE.test(path)) {
+    const [, file, start, end] = columns;
+    return {
+      path: file + "#L" + start + (end ? "-L" + end : ""),
+      notice: "Reading whole lines without column positions.",
+    };
+  }
+  const editor = path.match(/^([^#]+):(\d+):\d+$/);
+  if (editor)
+    return {
+      path: editor[1] + "#L" + editor[2],
+      notice: "Reading whole lines without column positions.",
+    };
+  const hash = path.indexOf("#");
+  if (hash >= 0 && !/^#L\d/.test(path.slice(hash)))
+    return { path: path.slice(0, hash), notice: "Ignored a non-line fragment in the file path." };
+  return { path, notice: "" };
+}
+
 // Validate before aliasArgs picks the first spelling and the schema strips unknown keys.
 function sourceArgs(raw: unknown, ctx: z.core.$RefinementCtx, pathKey: "path" | "file_path") {
   const aliases: AliasMap = pathKey === "path" ? GREP_ALIASES : READ_ALIASES;
   const fields = pathKey === "path" ? ["version", pathKey, "-F", "-w", "-i"] : ["version", pathKey];
   if (!raw || typeof raw !== "object") return raw;
-  const args = raw as Record<string, unknown>;
+  const args = withoutEmptyStrings(raw, [...VERSION_KEYS, pathKey, ...aliases[pathKey]]) as Record<
+    string,
+    unknown
+  >;
   for (const field of fields) {
     const keys = [field, ...aliases[field]].filter((key) => Object.hasOwn(args, key));
     const first = keys[0];
@@ -242,17 +266,21 @@ function sourceArgs(raw: unknown, ctx: z.core.$RefinementCtx, pathKey: "path" | 
       }
     }
   }
-  const mapped = aliasArgs(aliases)(raw) as Record<string, unknown>;
+  const mapped = aliasArgs(aliases)(args) as Record<string, unknown>;
   const path = mapped[pathKey];
   if (typeof path === "string") {
-    const range = LINE_RANGE.exec(path.trim());
-    if (path.includes("#") && !range)
+    const normalized = sourcePath(path).path;
+    const range = LINE_RANGE.exec(normalized);
+    if (normalized.includes("#") && !range)
       ctx.addIssue({
         code: "custom",
         path: [pathKey],
         message: "Use a file and a line range such as src/a.ts#L10-L20.",
       });
-    if (range && !range[1].split("/").some((part) => part.trim() && part.trim() !== "."))
+    if (
+      (range || path.includes("#")) &&
+      !(range?.[1] ?? normalized).split("/").some((part) => part.trim() && part.trim() !== ".")
+    )
       ctx.addIssue({
         code: "custom",
         path: [pathKey],
@@ -435,6 +463,8 @@ const implementationsSchema = symbolSchema.extend({
 /** diff-code's number ranges, as the diff API takes them. */
 const DIFF_LIMITS = { head_limit: [1, 500], offset: [0, 100_000] } as const;
 
+const DIFF_VERSIONS = versionAliases("to", "toVersion", "newVersion");
+
 const diffSchema = z.object({
   repo: libraryFields.repo,
   base: z
@@ -583,7 +613,8 @@ export function globRequest(input: z.infer<typeof globSchema>): CodeRequest {
 function readRequest(
   input: z.infer<typeof readSchema>
 ): { request: CodeRequest; notice: string } | string {
-  let path = input.file_path.trim();
+  const normalized = sourcePath(input.file_path);
+  let path = normalized.path;
   const range = LINE_RANGE.exec(path);
   const start = range ? Number(range[2] ?? range[4]) : (input.offset ?? 1);
   const end = range?.[3] ?? range?.[5];
@@ -604,7 +635,7 @@ function readRequest(
     const count = Math.min(input.limit ?? MAX_READ_LINES, MAX_READ_LINES);
     path = `${range?.[1] ?? path}#L${start}-L${start + count - 1}`;
   }
-  const notices = [];
+  const notices = normalized.notice ? [normalized.notice] : [];
   if (range && input.offset === 1 && start !== 1)
     notices.push(`Using the pasted start line ${start} instead of offset 1.`);
   if ((end ? Number(end) - start + 1 : (input.limit ?? 0)) > MAX_READ_LINES)
@@ -708,6 +739,7 @@ export function registerCodeTools(
     if (tasks && response.indexing) {
       const mode = sourceModes.find((op) => op === request.operation);
       const task = createCodeTask(mode ?? tool, response.indexing);
+      // Polls can reach any replica. Only the initial call has the original client arguments.
       if (task && notice) task.statusMessage = `${notice} ${task.statusMessage}`;
       // The SDK sends a tools/call result with a `resultType` as it is; its types do not model one.
       if (task) return { resultType: "task", ...task } as unknown as CallToolResult;
@@ -758,9 +790,15 @@ ${
       const capped = (["-A", "-B", "-C"] as const).filter((key) => input[key] === 10);
       const notice =
         capped.length && (!input.output_mode || input.output_mode === "content")
-          ? `Context limit: ${capped.join(", ")} at 10 lines. Use read-code for a larger range.`
+          ? `Maximum context for ${capped.join(", ")} is 10 lines. Use read-code for a larger range.`
           : "";
-      return run(GREP_CODE_TOOL, grepRequest(input), toolCtx, notice);
+      const scope = input.path && sourcePath(input.path);
+      return run(
+        GREP_CODE_TOOL,
+        grepRequest(scope ? { ...input, path: scope.path } : input),
+        toolCtx,
+        [scope && scope.notice, notice].filter(Boolean).join(" ")
+      );
     }
   );
 
@@ -781,7 +819,7 @@ ${
               ...LIBRARY_ALIASES,
               pattern: ["glob"],
               head_limit: HEAD_LIMIT_ALIASES,
-            })(args)
+            })(withoutEmptyStrings(args, VERSION_KEYS))
           ),
         globSchema
       ),
@@ -854,7 +892,7 @@ ${THIRD_PARTY}`,
               symbol: ["pattern", "name", "query"],
               path: ["file_path", "filePath", "file"],
               head_limit: HEAD_LIMIT_ALIASES,
-            })(args)
+            })(withoutEmptyStrings(args, VERSION_KEYS))
           );
         },
         implementations ? implementationsSchema : symbolSchema
@@ -892,10 +930,10 @@ export function registerDiffCodeTool(
             aliasArgs({
               ...LIBRARY_ALIASES,
               base: ["from", "fromVersion", "baseVersion", "oldVersion"],
-              version: [...LIBRARY_ALIASES.version, "to", "toVersion", "newVersion"],
+              version: DIFF_VERSIONS,
               only_breaking: ["onlyBreaking", "breaking"],
               head_limit: HEAD_LIMIT_ALIASES,
-            })(args)
+            })(withoutEmptyStrings(args, ["version", ...DIFF_VERSIONS]))
           ),
         diffSchema
       ),

@@ -3405,6 +3405,67 @@ describe("code tools", () => {
     }
   });
 
+  test("ignores empty optional strings without masking the requested file or commit", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    const repo = "koajs/koa";
+    const commit = "77cbf2e47ea7";
+    try {
+      const defaults = await sent(client, "grep-code", {
+        repo,
+        pattern: "format",
+        version: "",
+        path: "",
+      });
+      expect(defaults.query?.has("version")).toBe(false);
+      expect(defaults.query?.has("path")).toBe(false);
+      const revision = { repo, version: "", tag: "", commit };
+      for (const [tool, args] of [
+        ["grep-code", { pattern: "format", path: "", file_path: "lib/context.js" }],
+        ["read-code", { file_path: "", path: "lib/context.js" }],
+        ["glob-code", { pattern: "*.js" }],
+        ["find-symbol", { symbol: "onerror" }],
+        ["find-callers", { target: "onerror" }],
+      ] as const) {
+        const { query } = await sent(client, tool, { ...revision, ...args });
+        expect(query?.get("version"), tool).toBe(commit);
+        if (tool === "grep-code" || tool === "read-code")
+          expect(query?.get("path")).toBe("lib/context.js");
+      }
+      const missing = await sent(client, "read-code", { repo, file_path: "" });
+      expect(missing.result.isError).toBe(true);
+      expect(missing.query).toBeUndefined();
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("preserves line numbers and explains ignored fragments or columns", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    const repo = "koajs/koa";
+    try {
+      for (const [file_path, expected, notice] of [
+        ["README.md#installation", "README.md", "fragment"],
+        ["lib/context.js#L10C3-L20C5", "lib/context.js#L10-L20", "column"],
+        ["lib/context.js:10:5", "lib/context.js#L10", "column"],
+      ]) {
+        const { query, result } = await sent(client, "read-code", { repo, file_path });
+        expect(query?.get("path")).toBe(expected);
+        expect(JSON.stringify(result.content)).toContain(notice);
+      }
+      const exact = await sent(client, "grep-code", {
+        repo,
+        path: "README.md#installation",
+        pattern: "koa",
+        "-C": 10,
+      });
+      expect(exact.query?.get("path")).toBe("README.md");
+      expect(JSON.stringify(exact.result.content)).toContain("fragment");
+      expect(JSON.stringify(exact.result.content)).toContain("Maximum context for -C is 10 lines");
+    } finally {
+      await client.close();
+    }
+  });
+
   test("preserves code scope and stops conflicting requests before lookup", async () => {
     const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
     const target = { repo: "koajs/koa", commit: "77cbf2e47ea7", file_path: "lib/context.js" };
@@ -3698,6 +3759,7 @@ describe("diff-code", () => {
         libraryId: "/colinhacks/zod",
         fromVersion: "v3.22.0",
         toVersion: "v3.23.0",
+        commit: "77cbf2e47ea7", // An explicit diff target takes precedence.
         onlyBreaking: true,
         limit: "9999",
       });
