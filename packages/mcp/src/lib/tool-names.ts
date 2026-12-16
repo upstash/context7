@@ -15,7 +15,25 @@ export const CODE_TOOL_NAMES = [
   READ_CODE_TOOL,
   FIND_SYMBOL_TOOL,
 ] as const;
-export type CodeTool = (typeof CODE_TOOL_NAMES)[number];
+/** Supported operations in the experimental code navigation group. */
+export const CODE_NAVIGATION = "code-navigation" as const;
+export const NAVIGATION_TOOLS = {
+  callers: "find-callers",
+  callees: "find-callees",
+  trace: "trace-call-path",
+  discover: "search-code",
+  impact: "analyze-impact",
+  map: "get-repo-map",
+} as const;
+export type NavigationOperation = keyof typeof NAVIGATION_TOOLS;
+/** These capabilities add arguments to existing tools and do not register new tools. */
+export const SOURCE_MODES = ["behavior", "implementations"] as const;
+export type SourceMode = (typeof SOURCE_MODES)[number];
+export const CODE_TASK_TOOLS = [...CODE_TOOL_NAMES, ...Object.values(NAVIGATION_TOOLS)] as const;
+export type CodeTool = (typeof CODE_TASK_TOOLS)[number];
+export const NAVIGATION_OPERATION_BY_TOOL = Object.fromEntries(
+  Object.entries(NAVIGATION_TOOLS).map(([operation, tool]) => [tool, operation])
+) as Partial<Record<CodeTool, NavigationOperation>>;
 
 /** The experimental tool that lists the source code tools. */
 export const CODE_TOOLS = "code-tools" as const;
@@ -31,12 +49,20 @@ const LEGACY_CODE_TOOLS = "query-code";
  */
 export const EXPERIMENTAL_TOOL_NAMES = [
   CODE_TOOLS,
+  CODE_NAVIGATION,
   DIFF_CODE_TOOL,
   GET_UPGRADE_GUIDE_TOOL,
   SUBMIT_DOCS_FEEDBACK_TOOL,
 ] as const;
 
 export type ExperimentalTool = (typeof EXPERIMENTAL_TOOL_NAMES)[number];
+
+/** The dashboard choice or flag after checking the API's supported operations. */
+export interface ResolvedExperimentalTools {
+  enabled: ReadonlySet<ExperimentalTool>;
+  navigation: readonly NavigationOperation[];
+  sourceModes?: readonly SourceMode[];
+}
 
 /**
  * Known experimental tool names in catalog order, without duplicates. diff-code turns on the code
@@ -59,7 +85,7 @@ export const MCP_TOOL_NAMES = [
   RESOLVE_LIBRARY_ID_TOOL,
   GET_UPGRADE_GUIDE_TOOL,
   SUBMIT_DOCS_FEEDBACK_TOOL,
-  ...CODE_TOOL_NAMES,
+  ...CODE_TASK_TOOLS,
   DIFF_CODE_TOOL,
 ] as const;
 

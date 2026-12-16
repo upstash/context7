@@ -11,6 +11,10 @@
   },
   "redirects": [
     {
+      "source": "/docs7/feature-requests",
+      "destination": "/docs7/agent-readiness"
+    },
+    {
       "source": "/docs7/cli",
       "destination": "/docs7/quickstart"
     },
@@ -330,8 +334,7 @@
                   "docs7/builds",
                   "docs7/ai-visibility",
                   "docs7/analytics",
-                  "docs7/agent",
-                  "docs7/feature-requests"
+                  "docs7/agent"
                 ]
               },
               {

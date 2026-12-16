@@ -4,8 +4,8 @@ import { experimentalToolsFromChoice, type ExperimentalTool } from "./tool-names
 
 /**
  * The hosted server's copy of every user's experimental tools choice (snapshot-poller.ts), polled
- * from context7app `app/api/internal/mcp/experimental-tools-snapshot/route.ts`. Listing tools
- * never calls the Context7 API.
+ * from context7app `app/api/internal/mcp/experimental-tools-snapshot/route.ts`. Resolving a dashboard choice
+ * never calls the Context7 API per credential.
  */
 export const SNAPSHOT_PATH = "/internal/mcp/experimental-tools-snapshot";
 

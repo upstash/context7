@@ -366,9 +366,30 @@ async function codeCommand(
     return;
   }
   const context = wholeNumber(options.context, "--context", CODE_LIMITS.context);
-  const headLimit = wholeNumber(options.headLimit, "--head-limit", CODE_LIMITS.headLimit);
+  const headLimit = wholeNumber(
+    options.headLimit,
+    "--head-limit",
+    op === "behavior"
+      ? CODE_LIMITS.behaviorHeadLimit
+      : op === "implementations"
+        ? CODE_LIMITS.implementationsHeadLimit
+        : CODE_LIMITS.headLimit
+  );
   const offset = wholeNumber(options.offset, "--offset", CODE_LIMITS.offset);
   if (context === null || headLimit === null || offset === null) return;
+  const navigation = op === "behavior" || op === "implementations";
+  if (
+    navigation &&
+    (options.fixedStrings ||
+      options.ignoreCase ||
+      context ||
+      options.count ||
+      options.filesWithMatches)
+  ) {
+    log.error(`Remove the grep flags -F, -i, -C, -c and -l when using --op ${op}.`);
+    process.exitCode = 1;
+    return;
+  }
   const accessToken = await getValidAccessToken();
   const target = options.tag ? `${libraryId} ${options.tag}` : libraryId;
   await runRetryable(
@@ -384,7 +405,7 @@ async function codeCommand(
           ignoreCase: options.ignoreCase,
           glob: options.glob,
           path: options.path,
-          context,
+          context: navigation ? undefined : context,
           outputMode: options.count
             ? "count"
             : options.filesWithMatches
@@ -571,7 +592,7 @@ export function registerDocsCommands(program: Command): void {
     )
     .option(
       "--head-limit <n>",
-      "Maximum results, 1 to 500 (default: 20; behavior 3 (max 5), definition 10, outline 50, list 100)"
+      "Maximum results, 1 to 500 (default: 20; behavior 3 (max 5), implementations 20 (max 50), definition 10, outline 50, list 100)"
     )
     .option("--offset <n>", "Skip this many results (0 to 10000)")
     .option("--json", "Output as JSON")
