@@ -19,7 +19,11 @@ import {
   serverInstructions,
   TOOL_SUMMARIES,
 } from "../src/lib/server-instructions.js";
-import { QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL } from "../src/lib/tool-names.js";
+import {
+  NAVIGATION_TOOLS,
+  QUERY_DOCS_TOOL,
+  RESOLVE_LIBRARY_ID_TOOL,
+} from "../src/lib/tool-names.js";
 
 // End-to-end tests: the real built binary (dist/index.js) is exercised over
 // both transports (spawned HTTP server, spawned stdio child) by both protocol
@@ -1332,6 +1336,43 @@ describe("experimental tools", () => {
         alwaysLoad: true,
       });
     });
+  });
+
+  test("counts navigation tools actually advertised on each successful HTTP page", async () => {
+    async function counts() {
+      const lines = (await (await fetch(metricsUrl)).text()).split("\n");
+      const count = (prefix: string, label = "") =>
+        lines
+          .filter(
+            (line) =>
+              line.startsWith(prefix + "{") &&
+              line.includes('network_transport="tcp"') &&
+              line.includes(label)
+          )
+          .reduce((sum, line) => sum + Number(line.split(" ").at(-1)), 0);
+      return {
+        pages: count("context7_mcp_catalog_pages_total"),
+        tools: Object.fromEntries(
+          Object.values(NAVIGATION_TOOLS).map((name) => [
+            name,
+            count("context7_mcp_navigation_advertised_total", `gen_ai_tool_name="${name}"`),
+          ])
+        ),
+      };
+    }
+    for (const key of ["ctx7sk-exp-code-1", "ctx7sk-exp-nav-1"]) {
+      const before = await counts();
+      const names = await withClient(
+        httpUrl,
+        async (client) => (await client.listTools()).tools.map((tool) => tool.name),
+        key
+      );
+      const after = await counts();
+      expect(after.pages).toBe(before.pages + 1);
+      for (const name of Object.values(NAVIGATION_TOOLS)) {
+        expect(after.tools[name]).toBe(before.tools[name] + Number(names.includes(name)));
+      }
+    }
   });
 
   test("lists navigation through the dashboard choice or all experimental tools", async () => {
