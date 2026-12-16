@@ -3141,12 +3141,17 @@ describe("code tools", () => {
       ]);
       expect(fields("read-code")).toEqual(["file_path", "limit", "offset", "repo", "version"]);
       expect(fields("find-symbol")).toEqual([
+        "at",
+        "glob",
         "head_limit",
         "offset",
         "operation",
+        "output_mode",
         "path",
         "repo",
+        "scope",
         "symbol",
+        "target",
         "version",
       ]);
       for (const name of CODE_TOOLS) {
@@ -3276,6 +3281,65 @@ describe("code tools", () => {
     }
   });
 
+  test("selects reference targets independently of result filters and rejects conflicting options", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    try {
+      const scoped = await sent(client, "find-symbol", {
+        repo: "vercel/next.js",
+        op: "references",
+        symbol: "useRouter",
+        at: "src/router.ts#L40",
+        scope: "app",
+        glob: "*.ts",
+        output_mode: "count",
+      });
+      expect(Object.fromEntries(scoped.query!)).toMatchObject({
+        operation: "references",
+        path: "src/router.ts#L40",
+        scope: "app",
+        glob: "*.ts",
+        output_mode: "count",
+      });
+      const target = "a".repeat(16) + "." + "b".repeat(16);
+      const pinned = await sent(client, "find-symbol", {
+        repo: "vercel/next.js",
+        operation: "references",
+        symbol: "useRouter",
+        target,
+        scope: "app",
+      });
+      expect(pinned.query?.get("target")).toBe(target);
+      expect(pinned.query?.get("scope")).toBe("app");
+
+      for (const args of [
+        { operation: "outline", at: "src/a.ts#L3" },
+        { operation: "implementations", at: "src/a.ts#L3" },
+        { operation: "references", target, path: "src/a.ts" },
+        { operation: "references", path: "src/a.ts", at: "src/b.ts#L3" },
+        { operation: "references", target, at: "src/a.ts#L3" },
+        { operation: "references", target: "bad" },
+        { operation: "references", path: "src", scope: "app" },
+        { operation: "references", path: ".github", scope: "src" },
+        { scope: "src" },
+        { target },
+        { glob: "*.ts" },
+        { output_mode: "count" },
+        { at: "src/file.ts" },
+        { operation: "references", line: 40 },
+      ]) {
+        const invalid = await sent(client, "find-symbol", {
+          repo: "vercel/next.js",
+          symbol: "useRouter",
+          ...args,
+        });
+        expect(invalid.result.isError).toBe(true);
+        expect(invalid.query).toBeUndefined();
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
   test("accept the names agents send by habit and clamp numbers", async () => {
     const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
     try {
@@ -3323,6 +3387,26 @@ describe("code tools", () => {
         pattern: "useRouter",
       });
       expect(symbol.query?.get("pattern")).toBe("useRouter");
+
+      const mixed = await sent(client, "find-symbol", {
+        repo: "vercel/next.js",
+        libraryId: "/ignored/repo",
+        version: "v15.0.0",
+        tag: "ignored",
+        operation: "outline",
+        op: "references",
+        symbol: "useRouter",
+        name: "ignored",
+        path: "src/router.ts",
+        file_path: "ignored.ts",
+      });
+      expect(Object.fromEntries(mixed.query!)).toMatchObject({
+        libraryId: "/vercel/next.js",
+        version: "v15.0.0",
+        operation: "outline",
+        pattern: "useRouter",
+        path: "src/router.ts",
+      });
 
       // Without an operation, find-symbol looks up the definition.
       const bare = await sent(client, "find-symbol", {

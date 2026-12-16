@@ -432,6 +432,8 @@ export async function fetchLibraryCode(
   if (version) params.set("version", version);
   if (request.operation) params.set("operation", request.operation);
   for (const field of [
+    "scope",
+    "target",
     "to",
     "to_path",
     "max_depth",
