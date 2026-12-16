@@ -40,7 +40,7 @@ The decision model is off by default. To turn it on:
 | Provider | The service that runs the decision model. See the table below |
 | Model | The decision model name. Leave it blank to use the provider's default |
 | API key | API key for the provider. Stored encrypted in the workspace database |
-| Endpoint | Overrides the provider's URL, for example to go through a proxy. Required for **Custom** |
+| Endpoint | Enter the full request URL, including the path. Context7 uses this URL as entered. For **Custom**, this field is required. For other providers, it overrides the default URL. |
 
 ## Providers
 
@@ -52,6 +52,8 @@ Decision models are served by several companies. Context7 supports these APIs:
 | OpenAI | OpenAI Decisions API | `gpt-6-luna` |
 | Vercel AI Gateway | AI Gateway evaluate API | `typesafe-ai/jev-1.13.0` |
 | Custom | Any endpoint that implements the System One API, such as TypeSafe or a self-hosted model | `jev-1.13` |
+
+For example, if your System One server accepts requests at `POST /v1/systemone`, enter `https://model.example.com/v1/systemone` in **Endpoint**.
 
 **Test decision model** sends one small duplicate check to the provider. It reports a wrong key, model, or endpoint before you save.
 
