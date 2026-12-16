@@ -229,7 +229,7 @@ ctx7 logout
 
 ### Sign in from OpenCode
 
-If the hosted Context7 server reaches its anonymous limit, press `!` in the OpenCode TUI and run `ctx7 login --opencode`. Approve in your browser, then reply `retry` in the same chat. For a server named `docs`, run `ctx7 login --opencode docs`.
+If the hosted Context7 server reaches its anonymous limit, type `!ctx7 login --opencode` in the OpenCode chat. The leading `!` switches to shell mode. Approve in your browser, then reply `retry` in the same chat. For a server named `docs`, type `!ctx7 login --opencode docs`.
 
 This signs in OpenCode, not the standalone Context7 CLI. It requires the hosted `https://mcp.context7.com/mcp` URL, OAuth enabled, and a browser on the machine running OpenCode. It does not change your saved configuration.
 

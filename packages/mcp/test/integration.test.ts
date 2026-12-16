@@ -2699,8 +2699,8 @@ describe("hosted monthly quota sign-in", () => {
   test.each([
     ["claude-code", "codex-mcp-client/1", "/mcp", "Authenticate"],
     ["codex-mcp-client", "claude-code/1", "codex mcp login context7", "retry"],
-    ["opencode", "node/1", "ctx7 login --opencode", "retry"],
-    ["", "opencode/1.19.6", "ctx7 login --opencode", "retry"],
+    ["opencode", "node/1", "!ctx7 login --opencode", "retry"],
+    ["", "opencode/1.19.6", "!ctx7 login --opencode", "retry"],
     ["Claude Code", "node/1", "/mcp", "Authenticate"],
     ["codex", "node/1", "codex mcp login context7", "retry"],
     ["codex-cli", "node/1", "codex mcp login context7", "retry"],
@@ -2781,8 +2781,9 @@ describe("hosted monthly quota sign-in", () => {
           const aliasHint = "Use your configured server name";
           if (action === "Authenticate" || command === "codex mcp login context7") {
             expect(result.content).toMatchObject([{ text: expect.stringContaining(aliasHint) }]);
-          } else if (command === "ctx7 login --opencode") {
-            expect(text).toContain("press !");
+          } else if (command === "!ctx7 login --opencode") {
+            expect(text).toContain("Sign in with `!ctx7 login --opencode` in this chat");
+            expect(text).toContain("`!npx -y ctx7@latest login --opencode`");
             expect(text).toContain("Approve in your browser");
             expect(text).not.toContain("opencode mcp auth context7");
           } else if (command === "/mcp auth docs") {
