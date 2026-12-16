@@ -315,9 +315,47 @@ const symbolSchema = z.object({
     .max(500)
     .optional()
     .describe(
-      "For outline: the file (default: the library's exported API). For definition and references: a library file that uses the symbol (optionally with '#L40'), to pick the right one, or a folder to search in."
+      "For outline, a file or folder. For definition, a folder or file. For references, a declaration or use file (optionally with '#L40'). Use scope to filter references."
     ),
-  head_limit: bounded(1, 500).describe("Return only the first N results."),
+  at: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .optional()
+    .describe(
+      "Use site or declaration, e.g. src/a.ts#L40. For definition or references. Replaces path."
+    ),
+  scope: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .optional()
+    .describe("Only return references in this file or folder. Can be combined with at."),
+  target: z
+    .string()
+    .regex(/^[a-f0-9]{16}\.[a-f0-9]{16}$/)
+    .optional()
+    .describe(
+      "References only. Reuse the reference target with the bare symbol and same version. Omit at and path."
+    ),
+  glob: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('Filter references by file glob, e.g. "!**/*.test.ts".'),
+  output_mode: z
+    .enum(CODE_OUTPUT_MODES)
+    .optional()
+    .describe(
+      "References only. Compiler results support content, files_with_matches and count. Name matches always return lines."
+    ),
+  head_limit: bounded(1, 500).describe(
+    "Return only the first N results. Resolved reference content pages are capped at 100."
+  ),
   offset: bounded(0, 10_000).describe("Skip the first N results, for the next page."),
 });
 
@@ -330,7 +368,7 @@ const implementationsSchema = symbolSchema.extend({
     "The symbol for definition, references or implementations, e.g. 'Client.send'"
   ),
   path: symbolSchema.shape.path.describe(
-    "For outline, a file. Otherwise, a folder or a file that defines or uses the symbol, optionally with '#L40'."
+    "For outline, a file or folder. For definition or implementations, a folder or file. For references, a declaration or use file (optionally with '#L40'). Use scope to filter references."
   ),
 });
 
@@ -493,14 +531,35 @@ export function readRequest(input: z.infer<typeof readSchema>): CodeRequest {
   return { ...repoTarget(input.repo, input.version), operation: "read", path };
 }
 
+// With scope, the API treats path as a binding hint only for a file or line range.
+const SYMBOL_FILE_HINT = /(?:[^/]\.[A-Za-z0-9]+(?:#.*)?|#L\d+(?:-L?\d+)?|:\d+(?:-\d+)?)$/;
+
 export function symbolRequest(input: z.infer<typeof implementationsSchema>): CodeRequest | string {
+  if (input.at && input.operation !== "definition" && input.operation !== "references")
+    return 'Use at only with "definition" or "references". For this operation, use path.';
+  if (input.path && input.at) return "Pass at or path. Use scope to filter references.";
+  if (
+    input.operation !== "references" &&
+    (input.scope || input.glob || input.output_mode || input.target)
+  )
+    return 'scope, glob, output_mode and target apply only to operation "references".';
+  if (input.target && (input.at || input.path))
+    return "Use target alone to select a binding, and scope to filter references.";
+  if (input.scope && input.path && !SYMBOL_FILE_HINT.test(input.path.trim()))
+    return "Use scope for the search folder and at for a file and line.";
+  if (input.at && !/^[^#]+#L[1-9]\d*(?:-L?[1-9]\d*)?$/.test(input.at))
+    return "Specify at as a file and line, e.g. src/a.ts#L40.";
   if (input.operation !== "outline" && !input.symbol?.trim())
     return `${FIND_SYMBOL_TOOL} with operation "${input.operation}" needs a symbol.`;
   return {
     ...repoTarget(input.repo, input.version),
     operation: input.operation,
-    pattern: input.operation === "outline" ? undefined : input.symbol?.trim(),
-    path: input.path,
+    pattern: input.symbol?.trim() || undefined,
+    path: input.at ?? input.path,
+    scope: input.scope,
+    target: input.target,
+    glob: input.glob,
+    output_mode: input.output_mode,
     head_limit:
       input.operation === "implementations" && input.head_limit !== undefined
         ? Math.min(50, input.head_limit)
@@ -668,7 +727,7 @@ ${
 
 operation:
 - definition: where a symbol is defined, e.g. "createClient", "Client.send" or "tokio::time::timeout". Optional path: a library file that uses the symbol, to pick the right definition
-- references: where a symbol is used, as whole-word name matches without comments and strings (compiler-resolved for a few libraries; the result says which)
+- references: where a symbol is used. Use at or a reference target to select a binding and scope to filter results. Imports, types and name matches alone do not prove calls.
 ${
   implementations
     ? `- implementations: types or methods that implement or override a symbol in this repository, as reported by SCIP. Use a qualified name like "ZodType._parse" or set path to a declaration or use with "#L40". Coverage depends on the indexer. At most 50 results per page.
@@ -678,15 +737,26 @@ ${
 
 ${THIRD_PARTY}`,
       inputSchema: z.preprocess(
-        (args) =>
-          clampNumbers({ head_limit: [1, 500], offset: [0, 10_000] })(
+        (args, ctx) => {
+          if (args && typeof args === "object" && "line" in args) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["line"],
+              input: args.line,
+              message: "Include the line in the file path, e.g. src/a.ts#L40.",
+            });
+            return z.NEVER;
+          }
+          return clampNumbers({ head_limit: [1, 500], offset: [0, 10_000] })(
             aliasArgs({
               ...LIBRARY_ALIASES,
+              operation: ["op"],
               symbol: ["pattern", "name", "query"],
               path: ["file_path", "filePath", "file"],
               head_limit: HEAD_LIMIT_ALIASES,
             })(args)
-          ),
+          );
+        },
         implementations ? implementationsSchema : symbolSchema
       ),
       annotations: ANNOTATIONS,

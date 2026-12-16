@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { navigationInstructions } from "../src/lib/code-navigation.js";
+import { behaviorGuidance } from "../src/lib/code-navigation.js";
 import { Client } from "@modelcontextprotocol/client";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/client/stdio";
@@ -15,11 +15,12 @@ import { createInstructionsExperiment } from "../src/lib/instructions-experiment
 import type { InstructionsVariant } from "../src/lib/types.js";
 import {
   CLAUDE_CODE_INSTRUCTIONS_LIMIT,
+  EXPERIMENTAL_INSTRUCTIONS,
   SERVER_INSTRUCTIONS,
   serverInstructions,
   TOOL_SUMMARIES,
 } from "../src/lib/server-instructions.js";
-import { QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL } from "../src/lib/tool-names.js";
+import { MCP_TOOL_NAMES, QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL } from "../src/lib/tool-names.js";
 
 // End-to-end tests: the real built binary (dist/index.js) is exercised over
 // both transports (spawned HTTP server, spawned stdio child) by both protocol
@@ -40,6 +41,8 @@ const UPSTREAM_ERROR_QUERY = "force-upstream-error";
 const SLOW_CONTEXT_QUERY = "force-slow-context";
 const INVALID_JSON_QUERY = "force-invalid-json";
 const STUB_CODE = "stub code text";
+const CODE_TASK_ID = "AbCdEfGhIjKlMnOpQrStUv";
+let codeTaskCreatedAt: number;
 const CODE_INDEXING_QUERY = "force-code-indexing";
 const CODE_NO_SOURCE_QUERY = "force-code-no-source";
 const CODE_GATEWAY_QUERY = "force-code-gateway";
@@ -319,6 +322,7 @@ function startStubApi(): Promise<string> {
         res.end(
           JSON.stringify({
             operations: [
+              "calls",
               "callers",
               "callees",
               "trace",
@@ -444,6 +448,12 @@ function startStubApi(): Promise<string> {
         return;
       }
       res.end(url.searchParams.get("query") === EMPTY_CONTEXT_QUERY ? "" : STUB_DOCS);
+    } else if (apiPath === `/v2/code/tasks/${CODE_TASK_ID}`) {
+      res.setHeader("X-Context7-Task-Created", String(codeTaskCreatedAt));
+      if (requests.filter((request) => request.path === apiPath).length > 1) {
+        res.setHeader("X-Context7-Task-Stored", "1");
+      }
+      res.end(STUB_CODE);
     } else if (apiPath === "/v2/code") {
       const query = url.searchParams.get("pattern");
       if (query === CODE_INDEXING_QUERY) {
@@ -489,7 +499,7 @@ function startStubApi(): Promise<string> {
         return;
       }
       res.setHeader("Content-Type", "text/plain");
-      res.end(STUB_CODE);
+      res.end(query === "force-empty-code" ? "0 matching lines" : STUB_CODE);
     } else if (apiPath === "/v2/code/diff") {
       const base = url.searchParams.get("base");
       if (base === "v-indexing") {
@@ -775,6 +785,55 @@ describe("OAuth discovery", () => {
   });
 });
 
+describe("rejected request logs", () => {
+  // A 2026-07-28 envelope without the MCP-Protocol-Version header, which the SDK refuses.
+  const envelopeBody = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/list",
+    params: {
+      _meta: {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+      },
+    },
+  });
+
+  test("name the client from the User-Agent", async () => {
+    const server = await startHttpChild({
+      environment: { ...childEnv, MCP_AUTH_ENFORCEMENT: "observe" },
+      port: await getFreePort(),
+    });
+    const post = (headers: Record<string, string>) =>
+      fetch(server.url, {
+        method: "POST",
+        headers: { Accept: "application/json, text/event-stream", ...headers },
+        body: envelopeBody,
+      });
+    try {
+      const json = { "Content-Type": "application/json" };
+      expect((await post({ ...json, "User-Agent": "Probe-Client/1.2.3 (test)" })).status).toBe(400);
+      expect((await post({ ...json, "User-Agent": "" })).status).toBe(400);
+      expect((await post({ ...json, "User-Agent": "a=userAgent=x/1" })).status).toBe(400);
+      expect((await post({ "Content-Type": "text/plain", "User-Agent": "other/9" })).status).toBe(
+        415
+      );
+
+      const lines = server
+        .stderr()
+        .split("\n")
+        .filter((line) => line.startsWith("MCP handler error:"));
+      expect(lines).toHaveLength(4);
+      expect(lines[0]).toMatch(/\(version-header-missing\).* userAgent=probe-client\/1\.2\.3$/);
+      expect(lines[1]).toMatch(/ userAgent=unknown\/unknown$/);
+      expect(lines[2]).toMatch(/ userAgent=a\/1$/);
+      expect(lines[3]).toMatch(/^MCP handler error: Unsupported Media Type.* userAgent=other\/9$/);
+    } finally {
+      server.child.kill();
+    }
+  });
+});
+
 // A malformed body fails inside express.json(), which calls next(err). That
 // jumps past every 3-arg middleware — CORS, both /mcp routes (so neither the
 // auth check nor handleMcpRequest's catch runs) and the catch-all 404 — and
@@ -976,16 +1035,14 @@ describe("experimental tools", () => {
     expect(httpText).toBe(serverInstructions({ base: SERVER_INSTRUCTIONS }));
     expect(await instructions(stdioTransport(childEnv))).toBe(httpText);
 
-    expect(await instructions(httpTransport(`${httpUrl}?experimental=1`))).toBe(
-      serverInstructions({
-        base: SERVER_INSTRUCTIONS,
-        codeTools: true,
-        feedbackRequest: true,
-        navigation: navigationInstructions(
-          ["callers", "callees", "trace", "discover", "impact", "map"],
-          ["behavior", "implementations"]
-        ),
-      })
+    const experimental = await instructions(httpTransport(`${httpUrl}?experimental=1`));
+    expect(experimental).toBe(`${EXPERIMENTAL_INSTRUCTIONS}\n\nUse ${behaviorGuidance}.`);
+    expect(experimental.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
+    expect(await instructions(stdioTransport({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" }))).toBe(
+      experimental
+    );
+    expect(await instructions(httpTransport(httpUrl, "ctx7sk-exp-code-9"))).toBe(
+      serverInstructions({ codeTools: true })
     );
   });
 
@@ -1294,6 +1351,50 @@ describe("experimental tools", () => {
     });
   });
 
+  test("counts known tools actually advertised on each successful HTTP page", async () => {
+    async function counts(route: "anonymous" | "oauth") {
+      const lines = (await (await fetch(metricsUrl)).text()).split("\n");
+      const count = (prefix: string, label = "") =>
+        lines
+          .filter(
+            (line) =>
+              line.startsWith(prefix + "{") &&
+              line.includes('network_transport="tcp"') &&
+              line.includes(`context7_mcp_route="${route}"`) &&
+              line.includes(label)
+          )
+          .reduce((sum, line) => sum + Number(line.split(" ").at(-1)), 0);
+      return {
+        pages: count("context7_mcp_catalog_pages_total"),
+        tools: Object.fromEntries(
+          MCP_TOOL_NAMES.map((name) => [
+            name,
+            count("context7_mcp_catalog_tools_total", `gen_ai_tool_name="${name}"`),
+          ])
+        ),
+      };
+    }
+    for (const [route, key] of [
+      ["anonymous", "ctx7sk-local-test"],
+      ["anonymous", "ctx7sk-exp-code-1"],
+      ["anonymous", "ctx7sk-exp-nav-1"],
+      ["anonymous", "ctx7sk-exp-all-1"],
+      ["oauth", "ctx7sk-exp-all-1"],
+    ] as const) {
+      const before = await counts(route);
+      const names = await withClient(
+        route === "oauth" ? `${httpUrl}/oauth` : httpUrl,
+        async (client) => (await client.listTools()).tools.map((tool) => tool.name),
+        key
+      );
+      const after = await counts(route);
+      expect(after.pages).toBe(before.pages + 1);
+      for (const name of MCP_TOOL_NAMES) {
+        expect(after.tools[name]).toBe(before.tools[name] + Number(names.includes(name)));
+      }
+    }
+  });
+
   test("lists navigation through the dashboard choice or all experimental tools", async () => {
     for (const key of ["ctx7sk-exp-nav-1", "ctx7sk-exp-all-1"]) {
       await withClient(
@@ -1424,6 +1525,104 @@ describe("experimental tools", () => {
     expect(codeCall?.headers.authorization).toBe("Bearer ctx7sk-exp-code-4");
   });
 
+  test("exports code modes and separates empty searches from index waits and errors", async () => {
+    await withClient(
+      httpUrl,
+      async (client) => {
+        const repo = "example/retry-kit";
+        for (const pattern of ["force-empty-code", CODE_INDEXING_QUERY, CODE_GATEWAY_QUERY]) {
+          await client.callTool({ name: "grep-code", arguments: { repo, pattern } });
+        }
+        await client.callTool({
+          name: "find-symbol",
+          arguments: { repo, symbol: "send", operation: "references" },
+        });
+        await client.callTool({
+          name: "diff-code",
+          arguments: { repo, base: "v1", view: "stat" },
+        });
+      },
+      "ctx7sk-exp-all-1"
+    );
+    const counts = (await (await fetch(metricsUrl)).text())
+      .split("\n")
+      .filter((line) => line.startsWith("context7_mcp_code_request_duration_count{"));
+    for (const [tool, operation, result] of [
+      ["grep-code", "grep", "empty"],
+      ["grep-code", "grep", "indexing"],
+      ["grep-code", "grep", "error"],
+      ["find-symbol", "references", "success"],
+      ["diff-code", "stat", "success"],
+    ]) {
+      expect(
+        counts.filter(
+          (line) =>
+            line.includes(`gen_ai_tool_name="${tool}"`) &&
+            line.includes(`context7_code_operation="${operation}"`) &&
+            line.includes('context7_code_phase="call"') &&
+            line.includes(`context7_code_result="${result}"`)
+        )
+      ).toEqual([expect.stringMatching(/ 1$/)]);
+    }
+    expect(counts.join("\n")).not.toMatch(/force-empty-code|example\/retry-kit|ctx7sk-/);
+  });
+
+  test("exports the wait for a completed code task only once across a stored replay", async () => {
+    const taskId = `find-callers.${CODE_TASK_ID}`;
+    codeTaskCreatedAt = Date.now() - 60_000;
+    for (const phase of ["poll", "stored"]) {
+      const response = await fetch(httpUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization: "Bearer ctx7sk-exp-all-1",
+          "mcp-protocol-version": "2026-07-28",
+          "mcp-method": "tasks/get",
+          "mcp-name": taskId,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tasks/get",
+          params: {
+            taskId,
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {
+                extensions: { "io.modelcontextprotocol/tasks": {} },
+              },
+            },
+          },
+        }),
+      });
+      expect(await response.json()).toMatchObject({ result: { status: "completed" } });
+      const lines = (await (await fetch(metricsUrl)).text())
+        .split("\n")
+        .filter(
+          (line) =>
+            line.includes('gen_ai_tool_name="find-callers"') &&
+            line.includes('context7_code_operation="callers"') &&
+            line.includes('context7_code_result="success"')
+        );
+      expect(
+        lines.some(
+          (line) =>
+            line.startsWith("context7_mcp_code_request_duration_count{") &&
+            line.includes(`context7_code_phase="${phase}"`) &&
+            line.endsWith(" 1")
+        )
+      ).toBe(true);
+      expect(lines.filter((line) => line.startsWith("context7_mcp_code_task_wait_count{"))).toEqual(
+        [expect.stringMatching(/ 1$/)]
+      );
+      const sum = lines.find((line) => line.startsWith("context7_mcp_code_task_wait_sum{"));
+      const seconds = Number(sum?.split(" ").at(-1));
+      expect(seconds).toBeGreaterThanOrEqual(60);
+      expect(seconds).toBeLessThanOrEqual((Date.now() - codeTaskCreatedAt) / 1000);
+    }
+  });
+
   test("marks server/discover private for a signed-in caller", async () => {
     const client = new Client(
       { name: "experimental-test", version: "1.0.0" },
@@ -1434,7 +1633,7 @@ describe("experimental tools", () => {
       const discover = client.getDiscoverResult() as { cacheScope?: string; instructions?: string };
       expect(discover.cacheScope).toBe("private");
       expect(discover.instructions).toContain("submit-docs-feedback");
-      expect(discover.instructions).toContain("read the repository's source with 'grep-code'");
+      expect(discover.instructions).toContain(EXPERIMENTAL_INSTRUCTIONS);
     } finally {
       await client.close();
     }
@@ -1622,6 +1821,24 @@ describe("experimental tools", () => {
 
       expect(result.isError).toBe(true);
       expect(requests.some((request) => request.path === "/v2/version-upgrade-guide")).toBe(false);
+    });
+
+    test("counts a pending guide once in the upstream HTTP 202 metric", async () => {
+      async function pendingGuides() {
+        const exported = await (await fetch(metricsUrl)).text();
+        return exported
+          .split("\n")
+          .filter(
+            (line) =>
+              line.startsWith("context7_mcp_upstream_requests_total{") &&
+              line.includes('context7_upstream_operation="fetch_upgrade_guide"') &&
+              line.includes('http_response_status_code="202"')
+          )
+          .reduce((total, line) => total + Number(line.split(" ").at(-1)), 0);
+      }
+      const before = await pendingGuides();
+      await callGuide({ fromVersion: PREPARING_FROM_VERSION });
+      expect(await pendingGuides()).toBe(before + 1);
     });
 
     test("tells the agent to call again while the guide is prepared", async () => {
@@ -3115,6 +3332,21 @@ describe("code tools", () => {
       expect(
         tools.find((t) => t.name === "get-repo-map")?.inputSchema.properties?.path
       ).toMatchObject({ type: "string" });
+      const both = await sent(client, "find-calls", {
+        ...args,
+        target: "send",
+        path: "src/io.ts",
+        head_limit: 4,
+      });
+      expect(Object.fromEntries(both.query!)).toMatchObject({
+        operation: "calls",
+        pattern: "send",
+        path: "src/io.ts",
+        head_limit: "4",
+      });
+      expect(
+        (await sent(client, "find-calls", { ...args, target: "send", offset: 1 })).query
+      ).toBeUndefined();
       const legacy = await sent(client, "find-symbol", {
         ...args,
         name: "send",
@@ -3160,17 +3392,20 @@ describe("code tools", () => {
       const impact = await sent(client, "analyze-impact", {
         ...args,
         pattern: "send",
+        view: "sites",
         include_tests: false,
         max_depth: "4",
       });
       expect(Object.fromEntries(impact.query!)).toMatchObject({
         operation: "impact",
         pattern: "send",
+        view: "sites",
         include_tests: "false",
         max_depth: "3",
       });
       const discovery = await sent(client, "search-code", {
         ...args,
+        include_targets: true,
         pattern: "forward a request",
         offset: "2",
         generation: "xyz",
@@ -3178,6 +3413,7 @@ describe("code tools", () => {
       });
       expect(Object.fromEntries(discovery.query!)).toMatchObject({
         operation: "discover",
+        include_targets: "true",
         pattern: "forward a request",
         generation: "xyz",
         offset: "2",
@@ -3287,12 +3523,17 @@ describe("code tools", () => {
       ]);
       expect(fields("read-code")).toEqual(["file_path", "limit", "offset", "repo", "version"]);
       expect(fields("find-symbol")).toEqual([
+        "at",
+        "glob",
         "head_limit",
         "offset",
         "operation",
+        "output_mode",
         "path",
         "repo",
+        "scope",
         "symbol",
+        "target",
         "version",
       ]);
       for (const name of CODE_TOOLS) {
@@ -3422,6 +3663,65 @@ describe("code tools", () => {
     }
   });
 
+  test("selects reference targets independently of result filters and rejects conflicting options", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    try {
+      const scoped = await sent(client, "find-symbol", {
+        repo: "vercel/next.js",
+        op: "references",
+        symbol: "useRouter",
+        at: "src/router.ts#L40",
+        scope: "app",
+        glob: "*.ts",
+        output_mode: "count",
+      });
+      expect(Object.fromEntries(scoped.query!)).toMatchObject({
+        operation: "references",
+        path: "src/router.ts#L40",
+        scope: "app",
+        glob: "*.ts",
+        output_mode: "count",
+      });
+      const target = "a".repeat(16) + "." + "b".repeat(16);
+      const pinned = await sent(client, "find-symbol", {
+        repo: "vercel/next.js",
+        operation: "references",
+        symbol: "useRouter",
+        target,
+        scope: "app",
+      });
+      expect(pinned.query?.get("target")).toBe(target);
+      expect(pinned.query?.get("scope")).toBe("app");
+
+      for (const args of [
+        { operation: "outline", at: "src/a.ts#L3" },
+        { operation: "implementations", at: "src/a.ts#L3" },
+        { operation: "references", target, path: "src/a.ts" },
+        { operation: "references", path: "src/a.ts", at: "src/b.ts#L3" },
+        { operation: "references", target, at: "src/a.ts#L3" },
+        { operation: "references", target: "bad" },
+        { operation: "references", path: "src", scope: "app" },
+        { operation: "references", path: ".github", scope: "src" },
+        { scope: "src" },
+        { target },
+        { glob: "*.ts" },
+        { output_mode: "count" },
+        { at: "src/file.ts" },
+        { operation: "references", line: 40 },
+      ]) {
+        const invalid = await sent(client, "find-symbol", {
+          repo: "vercel/next.js",
+          symbol: "useRouter",
+          ...args,
+        });
+        expect(invalid.result.isError).toBe(true);
+        expect(invalid.query).toBeUndefined();
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
   test("accept the names agents send by habit and clamp numbers", async () => {
     const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
     try {
@@ -3469,6 +3769,26 @@ describe("code tools", () => {
         pattern: "useRouter",
       });
       expect(symbol.query?.get("pattern")).toBe("useRouter");
+
+      const mixed = await sent(client, "find-symbol", {
+        repo: "vercel/next.js",
+        libraryId: "/ignored/repo",
+        version: "v15.0.0",
+        tag: "ignored",
+        operation: "outline",
+        op: "references",
+        symbol: "useRouter",
+        name: "ignored",
+        path: "src/router.ts",
+        file_path: "ignored.ts",
+      });
+      expect(Object.fromEntries(mixed.query!)).toMatchObject({
+        libraryId: "/vercel/next.js",
+        version: "v15.0.0",
+        operation: "outline",
+        pattern: "useRouter",
+        path: "src/router.ts",
+      });
 
       // Without an operation, find-symbol looks up the definition.
       const bare = await sent(client, "find-symbol", {

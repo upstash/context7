@@ -1,5 +1,25 @@
 # @upstash/context7-mcp
 
+## 4.9.13
+
+### Patch Changes
+
+- 902ba20: Report successful tool listings and the known tools they contain in Prometheus.
+- 699edbf: Use `view: "sites"` on experimental `analyze-impact` to inspect individual calls. Set `include_targets: true` on `search-code` to follow graph links from lexical results.
+- c224571: Attribute MCP requests on /mcp/oauth to the OAuth route in telemetry.
+- 5b93b67: Validate find-symbol options and let agents select a reference target independently of the files they search.
+
+## 4.9.12
+
+### Patch Changes
+
+- 8982579: Report stale navigation targets, expired pages and unavailable operations with guidance for the next request.
+- 3593c09: Report code requests by operation and result in Prometheus. Separate empty searches, index waits, live polls and stored task results.
+- 3c1078e: Use the experimental `find-calls` tool to get direct callers and callees in one request when the server enables it.
+- e20a7cf: Log the User-Agent product name and version with each rejected HTTP request
+- 11c5d6b: Find implementations and overrides reported by SCIP with the experimental `find-symbol` operation `implementations` and `ctx7 code --op implementations`.
+- 11c5d6b: Find ranked source excerpts for a question with `behavior: true` on experimental `grep-code` or `ctx7 code --op behavior`.
+
 ## 4.9.11
 
 ### Patch Changes
