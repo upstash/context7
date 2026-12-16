@@ -164,3 +164,17 @@ export function extractClientInfoFromUserAgent(
   }
   return undefined;
 }
+
+/**
+ * A User-Agent product name as a label for logs and metrics: its leading letters, digits, ".",
+ * "_" and "-" (at most 40), lowercased. The client chooses the text, so anything else ends it.
+ */
+export function clientNameLabel(name: string | undefined): string {
+  return /^[\w.-]{1,40}/.exec(name ?? "")?.[0].toLowerCase() ?? "unknown";
+}
+
+/** A request's client as "name/version" for a log line, from the same safe characters. */
+export function userAgentLabel(client: { ide?: string; version?: string } | undefined): string {
+  const version = /^[\w.+-]{1,30}/.exec(client?.version ?? "")?.[0] ?? "unknown";
+  return `${clientNameLabel(client?.ide)}/${version}`;
+}

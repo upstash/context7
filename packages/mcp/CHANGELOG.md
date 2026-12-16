@@ -1,5 +1,30 @@
 # @upstash/context7-mcp
 
+## 4.9.12
+
+### Patch Changes
+
+- 8982579: Report stale navigation targets, expired pages and unavailable operations with guidance for the next request.
+- 3593c09: Report code requests by operation and result in Prometheus. Separate empty searches, index waits, live polls and stored task results.
+- 3c1078e: Use the experimental `find-calls` tool to get direct callers and callees in one request when the server enables it.
+- e20a7cf: Log the User-Agent product name and version with each rejected HTTP request
+- 11c5d6b: Find implementations and overrides reported by SCIP with the experimental `find-symbol` operation `implementations` and `ctx7 code --op implementations`.
+- 11c5d6b: Find ranked source excerpts for a question with `behavior: true` on experimental `grep-code` or `ctx7 code --op behavior`.
+
+## 4.9.11
+
+### Patch Changes
+
+- 770b7bc: Remove `antigravity/alwaysLoad` from tool `_meta`. When Antigravity's prompt budget is tight it evicts alwaysLoad tools from both `Eager:` and `Lazy:` instead of falling back, so `resolve-library-id` and `query-docs` become uncallable. `anthropic/alwaysLoad` is unchanged.
+
+## 4.9.10
+
+### Patch Changes
+
+- eced010: While a repository's source is being indexed, the code tools keep the server's note on how long indexing has run, and say when to call again and for how long, instead of asking for exactly one more call.
+- 6c38baf: Add call navigation, impact analysis, behavior search and module maps to the experimental tools. Enable Code navigation in the dashboard or use the existing experimental flag. Documentation defaults stay unchanged.
+- 9ff8295: Add the experimental `diff-code` MCP tool and the `ctx7 diff` command: compare a library's source code between two git tags (changed exported symbols, changed files or the unified diff).
+
 ## 4.9.9
 
 ### Patch Changes

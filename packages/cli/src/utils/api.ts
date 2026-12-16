@@ -198,8 +198,10 @@ export interface GetContextOptions {
 
 export const CODE_OPERATIONS = [
   "grep",
+  "behavior",
   "definition",
   "references",
+  "implementations",
   "outline",
   "read",
   "list",
@@ -213,6 +215,8 @@ export type CodeOperation = (typeof CODE_OPERATIONS)[number];
 export const CODE_LIMITS = {
   context: { min: 0, max: 10 },
   headLimit: { min: 1, max: 500 },
+  behaviorHeadLimit: { min: 1, max: 5 },
+  implementationsHeadLimit: { min: 1, max: 50 },
   offset: { min: 0, max: 10_000 },
 } as const;
 

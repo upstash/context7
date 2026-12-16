@@ -11,10 +11,6 @@ import { DOCS_FEEDBACK_INSTRUCTIONS } from "./experimental-tools.js";
 export const CODEX_FIRST_LINE =
   "Call Context7 for current docs BEFORE you write code that uses, or answer a question about, a library, framework, SDK, API, CLI tool, or cloud service. Skip it for concepts, pasted docs, and reviews or edits that need no new library API.";
 
-/** Preserve the lookup and skip rules when only the first line is visible. */
-export const CODEX_CODE_FIRST_LINE =
-  "Call Context7 for docs before coding with or answering about libraries, SDKs, APIs, CLIs or cloud services. Skip concepts, pasted docs and edits or reviews needing no new API. For source definitions or references, use find-symbol.";
-
 /** Codex cuts the first line of the instructions after this many characters. */
 export const CODEX_FIRST_LINE_LIMIT = 250;
 
@@ -74,21 +70,25 @@ export const CLAUDE_CODE_INSTRUCTIONS_LIMIT = 2048;
  * another), then the sections of the experimental tools the caller has on. Claude Code keeps
  * the first 2048 characters, so the base text comes first.
  *
- * With both experimental sections on, the text is longer than 2048 characters. Claude Code then
+ * With all experimental sections on, the text is longer than 2048 characters. Claude Code then
  * keeps the first sentence of the code tools section, which says when to read library source, and
  * cuts the rest. The details it cuts are also in the code tools' parameter descriptions, and the
- * feedback request is also in the 'submit-docs-feedback' tool description.
+ * feedback request is also in the 'submit-docs-feedback' tool description. The navigation section
+ * falls beyond the cutoff, so each navigation tool describes when to use it and its limits.
  */
 export function serverInstructions(
-  options: { base?: string; codeTools?: boolean; feedbackRequest?: boolean } = {}
+  options: {
+    base?: string;
+    codeTools?: boolean;
+    feedbackRequest?: boolean;
+    navigation?: string;
+  } = {}
 ): string {
-  const base = options.base ?? SERVER_INSTRUCTIONS;
   return [
-    options.codeTools && base === SERVER_INSTRUCTIONS
-      ? base.replace(CODEX_FIRST_LINE, CODEX_CODE_FIRST_LINE)
-      : base,
+    options.base ?? SERVER_INSTRUCTIONS,
     options.codeTools && CODE_TOOLS_INSTRUCTIONS,
     options.feedbackRequest && DOCS_FEEDBACK_INSTRUCTIONS,
+    options.navigation,
   ]
     .filter(Boolean)
     .join("\n\n");
