@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { navigationInstructions } from "../src/lib/code-navigation.js";
+import { behaviorGuidance } from "../src/lib/code-navigation.js";
 import { Client } from "@modelcontextprotocol/client";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/client/stdio";
@@ -15,6 +15,7 @@ import { createInstructionsExperiment } from "../src/lib/instructions-experiment
 import type { InstructionsVariant } from "../src/lib/types.js";
 import {
   CLAUDE_CODE_INSTRUCTIONS_LIMIT,
+  EXPERIMENTAL_INSTRUCTIONS,
   SERVER_INSTRUCTIONS,
   serverInstructions,
   TOOL_SUMMARIES,
@@ -1016,16 +1017,14 @@ describe("experimental tools", () => {
     expect(httpText).toBe(serverInstructions({ base: SERVER_INSTRUCTIONS }));
     expect(await instructions(stdioTransport(childEnv))).toBe(httpText);
 
-    expect(await instructions(httpTransport(`${httpUrl}?experimental=1`))).toBe(
-      serverInstructions({
-        base: SERVER_INSTRUCTIONS,
-        codeTools: true,
-        feedbackRequest: true,
-        navigation: navigationInstructions(
-          ["calls", "callers", "callees", "trace", "discover", "impact", "map"],
-          ["behavior", "implementations"]
-        ),
-      })
+    const experimental = await instructions(httpTransport(`${httpUrl}?experimental=1`));
+    expect(experimental).toBe(`${EXPERIMENTAL_INSTRUCTIONS}\n\nUse ${behaviorGuidance}.`);
+    expect(experimental.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
+    expect(await instructions(stdioTransport({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" }))).toBe(
+      experimental
+    );
+    expect(await instructions(httpTransport(httpUrl, "ctx7sk-exp-code-9"))).toBe(
+      serverInstructions({ codeTools: true })
     );
   });
 
@@ -1616,7 +1615,7 @@ describe("experimental tools", () => {
       const discover = client.getDiscoverResult() as { cacheScope?: string; instructions?: string };
       expect(discover.cacheScope).toBe("private");
       expect(discover.instructions).toContain("submit-docs-feedback");
-      expect(discover.instructions).toContain("read the repository's source with 'grep-code'");
+      expect(discover.instructions).toContain(EXPERIMENTAL_INSTRUCTIONS);
     } finally {
       await client.close();
     }
