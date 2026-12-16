@@ -1439,7 +1439,7 @@ Context7 MCP provides the following tools that LLMs can use:
   - When enabled, `find-calls` returns both directions for a single target. `head_limit` applies to each direction. Use the returned ID with the corresponding single-direction tool for later pages.
   - `find-callers` and `find-callees` show incoming and outgoing calls for a `target` name or ID. An optional declaration `path` disambiguates names.
   - `trace-call-path` finds static paths between `from` and `to`, bounded by `max_depth` and `max_paths`.
-  - `analyze-impact` follows callers of a `target` up to `max_depth` hops, with optional test candidates. Set `view: "sites"` for distinct invocation locations. Keep the same view, depth and test filter across pages.
+  - `analyze-impact` follows callers of a `target` up to `max_depth` hops, with optional test candidates. Set `view: "sites"` for distinct invocation locations. Keep the same view, depth and test filter across pages. In this view, `include_tests: false` skips recognized test paths and calls reached through them. The filter can miss tests in other files.
   - `search-code` ranks likely implementations for a behavior `query`. Set `path` to restrict the search. Use `include_targets: true` to link declarations and callers visible in lexical results. For short excerpts with line ranges, use `grep-code` with `behavior: true` when available.
   - `get-repo-map` lists modules and exports for a repository or an optional `path`.
 

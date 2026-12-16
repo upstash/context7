@@ -71,7 +71,9 @@ const impactSchema = z
     include_tests: z
       .boolean()
       .optional()
-      .describe("Include reachable test candidates, default true."),
+      .describe(
+        "Include test candidates identified by path (default true). False can still return tests. In sites view, false also skips calls reached through recognized test paths."
+      ),
   })
   .refine(validTarget, "Use a target ID without path for later pages.");
 const traceSchema = z
