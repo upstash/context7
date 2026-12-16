@@ -13,6 +13,7 @@ import {
   experimentalToolsFromChoice,
   GET_UPGRADE_GUIDE_TOOL,
   type CodeTool,
+  type SourceMode,
   type ExperimentalTool,
   type McpTool,
   type ToolCallOutcome,
@@ -543,12 +544,13 @@ export async function fetchCodeTask(
   taskId: string,
   context: ClientContext,
   tool: CodeTool,
-  method: "GET" | "DELETE" = "GET"
+  method: "GET" | "DELETE" = "GET",
+  mode?: SourceMode
 ): Promise<CodeTaskAnswer> {
   try {
     const url = new URL(`${CONTEXT7_API_BASE_URL}/v2/code/tasks/${encodeURIComponent(taskId)}`);
     const headers = generateHeaders(context);
-    headers["X-Context7-Code-Operation"] = NAVIGATION_OPERATION_BY_TOOL[tool] ?? "legacy";
+    headers["X-Context7-Code-Operation"] = mode ?? NAVIGATION_OPERATION_BY_TOOL[tool] ?? "legacy";
     const abortSignal = AbortSignal.timeout(API_TIMEOUT_MS);
     return await observeUpstreamRequest(
       "fetch_code",

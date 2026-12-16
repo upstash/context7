@@ -318,7 +318,16 @@ function startStubApi(): Promise<string> {
       if (url.searchParams.get("capabilities") === "code") {
         res.end(
           JSON.stringify({
-            operations: ["callers", "callees", "trace", "impact", "discover", "map"],
+            operations: [
+              "callers",
+              "callees",
+              "trace",
+              "impact",
+              "discover",
+              "map",
+              "behavior",
+              "implementations",
+            ],
           })
         );
         return;
@@ -954,14 +963,10 @@ describe("experimental tools", () => {
         base: SERVER_INSTRUCTIONS,
         codeTools: true,
         feedbackRequest: true,
-        navigation: navigationInstructions([
-          "callers",
-          "callees",
-          "trace",
-          "discover",
-          "impact",
-          "map",
-        ]),
+        navigation: navigationInstructions(
+          ["callers", "callees", "trace", "discover", "impact", "map"],
+          ["behavior", "implementations"]
+        ),
       })
     );
   });
@@ -1322,7 +1327,17 @@ describe("experimental tools", () => {
     requests.length = 0;
     const names = await withClient(
       httpUrl,
-      async (client) => (await client.listTools()).tools.map((tool) => tool.name),
+      async (client) => {
+        const { tools } = await client.listTools();
+        const grep = tools.find((tool) => tool.name === "grep-code")!;
+        const symbol = tools.find((tool) => tool.name === "find-symbol")!;
+        expect(grep.inputSchema.properties).not.toHaveProperty("behavior");
+        expect(JSON.stringify(symbol.inputSchema)).not.toContain("implementations");
+        expect(grep.description).not.toContain("behavior: true");
+        expect(grep.description).not.toContain("search-code");
+        expect(symbol.description).not.toContain("implementations:");
+        return tools.map((tool) => tool.name);
+      },
       "ctx7sk-exp-code-1"
     );
     expect(names).toEqual(
@@ -2920,6 +2935,11 @@ describe("code tools", () => {
       expect(names).not.toContain("query-code");
       const fields = (name: string) =>
         Object.keys(tools.find((tool) => tool.name === name)?.inputSchema.properties ?? {}).sort();
+      const grep = tools.find((tool) => tool.name === "grep-code")!;
+      for (const guidance of [client.getInstructions(), grep.description]) {
+        expect(guidance).toContain("search-code for ranked implementation candidates");
+        expect(guidance).toContain("grep-code with behavior: true for short source excerpts");
+      }
       expect(fields("grep-code")).toEqual([
         "-A",
         "-B",
@@ -2928,6 +2948,7 @@ describe("code tools", () => {
         "-i",
         "-n",
         "-w",
+        "behavior",
         "glob",
         "head_limit",
         "multiline",
@@ -3022,6 +3043,32 @@ describe("code tools", () => {
       expect(read.query?.get("operation")).toBe("read");
       expect(read.query?.get("path")).toBe("packages/next/src/client/router.ts#L40-L239");
 
+      const question = await sent(client, "grep-code", {
+        repo: "vercel/next.js",
+        behavior: true,
+        pattern: "When are redirects skipped?",
+        "-A": 0,
+        "-B": 0,
+        context: 0,
+        head_limit: 50,
+        path: "packages/next",
+        offset: 3,
+      });
+      expect(question.query?.get("operation")).toBe("behavior");
+      expect(question.query?.get("pattern")).toBe("When are redirects skipped?");
+      expect(question.query?.get("path")).toBe("packages/next");
+      expect(question.query?.get("offset")).toBe("3");
+      expect(question.query?.get("head_limit")).toBe("5");
+      expect(question.query?.has("context")).toBe(false);
+      const conflict = await sent(client, "grep-code", {
+        repo: "vercel/next.js",
+        behavior: true,
+        pattern: "redirect",
+        "-F": true,
+      });
+      expect(conflict.result.isError).toBe(true);
+      expect(conflict.query).toBeUndefined();
+
       const symbol = await sent(client, "find-symbol", {
         libraryId: "/vercel/next.js",
         operation: "definition",
@@ -3031,6 +3078,20 @@ describe("code tools", () => {
       expect(symbol.query?.get("operation")).toBe("definition");
       expect(symbol.query?.get("pattern")).toBe("useRouter");
       expect(symbol.query?.get("path")).toBe("packages/next");
+
+      const implementations = await sent(client, "find-symbol", {
+        repo: "/colinhacks/zod",
+        operation: "implementations",
+        symbol: "ZodType._parse",
+        path: "src/types.ts#L42",
+        head_limit: 100,
+        offset: 20,
+      });
+      expect(implementations.query?.get("operation")).toBe("implementations");
+      expect(implementations.query?.get("pattern")).toBe("ZodType._parse");
+      expect(implementations.query?.get("path")).toBe("src/types.ts#L42");
+      expect(implementations.query?.get("offset")).toBe("20");
+      expect(implementations.query?.get("head_limit")).toBe("50");
 
       const outline = await sent(client, "find-symbol", {
         libraryId: "/vercel/next.js",

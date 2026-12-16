@@ -230,6 +230,46 @@ describe("ctx7 code", () => {
     );
   });
 
+  test("accepts zero context and limits behavior pages to five excerpts", async () => {
+    mockGetLibraryCode.mockResolvedValue({ kind: "result", body: "ok" });
+    await run(
+      registerDocsCommands,
+      "code",
+      "/a/b",
+      "retry",
+      "--op",
+      "behavior",
+      "-C",
+      "0",
+      "--head-limit",
+      "20"
+    );
+    expect(mockGetLibraryCode).toHaveBeenCalledWith(
+      "/a/b",
+      "retry",
+      expect.objectContaining({ operation: "behavior", headLimit: 5 }),
+      REFRESHED
+    );
+  });
+
+  test.each(["-i", "-F", "-c", "-l", "-C"])(
+    "rejects %s for behavior before calling the API",
+    async (flag) => {
+      await run(
+        registerDocsCommands,
+        "code",
+        "/a/b",
+        "retry",
+        "--op",
+        "behavior",
+        flag,
+        ...(flag === "-C" ? ["1"] : [])
+      );
+      expect(mockGetLibraryCode).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+    }
+  );
+
   test("rejects a flag that is not a number without calling the API", async () => {
     await run(registerDocsCommands, "code", "/a/b", "x", "--offset", "next");
 

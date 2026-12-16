@@ -26,6 +26,9 @@ export const NAVIGATION_TOOLS = {
   map: "get-repo-map",
 } as const;
 export type NavigationOperation = keyof typeof NAVIGATION_TOOLS;
+/** These capabilities add arguments to existing tools and do not register new tools. */
+export const SOURCE_MODES = ["behavior", "implementations"] as const;
+export type SourceMode = (typeof SOURCE_MODES)[number];
 export const CODE_TASK_TOOLS = [...CODE_TOOL_NAMES, ...Object.values(NAVIGATION_TOOLS)] as const;
 export type CodeTool = (typeof CODE_TASK_TOOLS)[number];
 export const NAVIGATION_OPERATION_BY_TOOL = Object.fromEntries(
@@ -58,6 +61,7 @@ export type ExperimentalTool = (typeof EXPERIMENTAL_TOOL_NAMES)[number];
 export interface ResolvedExperimentalTools {
   enabled: ReadonlySet<ExperimentalTool>;
   navigation: readonly NavigationOperation[];
+  sourceModes?: readonly SourceMode[];
 }
 
 /**

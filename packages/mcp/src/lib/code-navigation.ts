@@ -3,18 +3,21 @@ import {
   CODE_NAVIGATION,
   CODE_TOOLS,
   NAVIGATION_TOOLS,
+  SOURCE_MODES,
+  type SourceMode,
   type ExperimentalTool,
   type ResolvedExperimentalTools,
   type NavigationOperation,
 } from "./tool-names.js";
 
 const operations = Object.keys(NAVIGATION_TOOLS) as NavigationOperation[];
-let capabilities: { expires: number; operations: NavigationOperation[] | undefined } | undefined;
-let refreshing: Promise<NavigationOperation[]> | undefined;
+type Capability = NavigationOperation | SourceMode;
+let capabilities: { expires: number; operations: Capability[] | undefined } | undefined;
+let refreshing: Promise<Capability[]> | undefined;
 
 // Deployment capabilities are common to all callers. Never cache an identity or a choice here.
 // A valid empty list disables navigation. A failed refresh leaves the last list intact.
-async function readCapabilities(): Promise<NavigationOperation[] | undefined> {
+async function readCapabilities(): Promise<Capability[] | undefined> {
   try {
     const response = await fetch(
       `${CONTEXT7_API_BASE_URL}/v2/mcp/experimental-tools?capabilities=code`,
@@ -26,7 +29,7 @@ async function readCapabilities(): Promise<NavigationOperation[] | undefined> {
     if (!response.ok) return;
     const { operations: available } = (await response.json()) as { operations?: unknown };
     if (!Array.isArray(available) || !available.every((op) => typeof op === "string")) return;
-    return operations.filter((op) => available.includes(op));
+    return [...operations, ...SOURCE_MODES].filter((op) => available.includes(op));
   } catch {
     return;
   }
@@ -53,10 +56,12 @@ export async function resolveExperimentalTools(
   choice: readonly ExperimentalTool[]
 ): Promise<ResolvedExperimentalTools> {
   const enabled = new Set(choice);
-  const navigation = enabled.has(CODE_NAVIGATION) ? await availableOperations() : [];
-  if (navigation.length) enabled.add(CODE_TOOLS);
+  const available = enabled.has(CODE_NAVIGATION) ? await availableOperations() : [];
+  const navigation = operations.filter((op) => available.includes(op));
+  const sourceModes = SOURCE_MODES.filter((op) => available.includes(op));
+  if (available.length) enabled.add(CODE_TOOLS);
   else enabled.delete(CODE_NAVIGATION);
-  return { enabled, navigation };
+  return { enabled, navigation, ...(sourceModes.length ? { sourceModes } : {}) };
 }
 
 const guidance: Record<NavigationOperation, string> = {
@@ -68,11 +73,21 @@ const guidance: Record<NavigationOperation, string> = {
   map: "get-repo-map for a package overview",
 };
 
-export function navigationInstructions(selected: readonly NavigationOperation[]): string {
+export const behaviorGuidance =
+  "search-code for ranked implementation candidates or grep-code with behavior: true for short source excerpts";
+
+export function navigationInstructions(
+  selected: readonly NavigationOperation[],
+  sourceModes: readonly SourceMode[] = []
+): string {
   if (!selected.length) return "";
   return (
     "Use query-docs for public usage, find-symbol for declarations or references, and " +
-    selected.map((op) => guidance[op]).join(", ") +
+    selected
+      .map((op) =>
+        op === "discover" && sourceModes.includes("behavior") ? behaviorGuidance : guidance[op]
+      )
+      .join(", ") +
     ". Reuse the commit and target IDs. State coverage gaps. Static links cannot establish runtime order."
   );
 }

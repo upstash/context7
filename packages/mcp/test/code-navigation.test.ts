@@ -33,6 +33,16 @@ test("shares deployment capabilities without sharing dashboard choices", async (
   expect(probe).toHaveBeenCalledTimes(1);
 });
 
+test("enables only the source modes the deployment supports, without adding a standalone tool", async () => {
+  const { resolveExperimentalTools } = await import("../src/lib/code-navigation.js");
+  vi.stubGlobal("fetch", async () => Response.json({ operations: ["behavior", "unknown"] }));
+  const nav = await resolveExperimentalTools([CODE_NAVIGATION]);
+  expect(nav.sourceModes).toEqual(["behavior"]);
+  expect(nav.navigation).toEqual([]);
+  expect(nav.enabled.has(CODE_TOOLS)).toBe(true);
+  expect((await resolveExperimentalTools([CODE_TOOLS])).sourceModes).toBeUndefined();
+});
+
 test.each([{}, { operations: "callers" }, { operations: [] }, null])(
   "hides unavailable navigation and its dependencies for %j",
   async (payload) => {
