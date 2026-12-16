@@ -177,7 +177,11 @@ export class DeviceLogin {
             ? { ...signin.params, elicitationId: randomUUID() }
             : signin.params;
         const answer = await legacy.elicitInput(params);
-        return await this.resume({ inputResponses: { signin: answer } });
+        const notify =
+          params.mode === "url" && answer.action === "accept"
+            ? legacy.createElicitationCompletionNotifier(params.elicitationId)
+            : undefined;
+        return await this.resume({ inputResponses: { signin: answer } }, notify);
       }
       return inputRequired({ inputRequests: { signin } });
     } catch {
@@ -186,7 +190,7 @@ export class DeviceLogin {
     }
   }
 
-  async resume(req: LoginRequest) {
+  async resume(req: LoginRequest, notify?: () => Promise<void>) {
     const answer = inputResponse(req.inputResponses, "signin");
     if (answer.kind === "missing") return;
     const login = this.attempt;
@@ -220,7 +224,11 @@ export class DeviceLogin {
     // Keep polling after a slow browser login, without exhausting the client's
     // tool timeout. A later lookup can use the key as soon as approval arrives.
     login.phase = "polling";
+    // Keep the legacy client in sync even if approval outlasts the tool call.
     const polling = this.poll(login).finally(() => {
+      void notify?.().catch(() => {
+        /* The client may have disconnected. */
+      });
       this.attempt = "finished";
     });
     if (headless) return this.browserInstructions(login);
