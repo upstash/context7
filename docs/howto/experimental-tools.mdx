@@ -195,6 +195,10 @@ Turn on **Code navigation** in the [dashboard](#from-the-dashboard) or turn on *
 
 The first four tools use compiler-resolved calls in indexed public TypeScript and JavaScript repositories. Use a qualified name such as `Client.send` for a target or endpoint. If the name is ambiguous, supply a declaration path such as `src/client.ts#L40` or use a returned target ID without a path. Static calls cannot establish runtime order. With partial coverage, an empty result can mean a call was not indexed.
 
+When `from` or `to` matches several declarations, `trace-call-path` does not pick one. It lists the choices it checked, numbered `From 1`, `To 1` and so on, and the connections between them as `From 1 → To 2 · N hop(s)` within `max_depth`. It shows at most 5 starts and 5 destinations, says how many starts it fully checked and which were left out, and tells the agent to retry with a returned target ID or a declaration path. With `ctx7 code --json`, `pairs` holds each connection as `from`, `to` and `hops`, next to `fromCandidates` and `toCandidates`.
+
+An empty `find-callers` or `find-callees` result over incomplete coverage says it cannot rule out calls, and points the agent to `grep-code` for the caller or `read-code` at the declaration for the callee.
+
 To read another page, reuse the returned commit as `version` and pass the next `offset`. Use the target ID for callers, callees and impact, or the returned `generation` for search and maps. These tools accept `head_limit` from 1 to 50. Call paths use `max_paths` instead.
 
 ## Source code diff
