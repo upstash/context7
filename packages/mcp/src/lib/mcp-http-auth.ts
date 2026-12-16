@@ -261,7 +261,9 @@ function quotaSignIn(meta: unknown, ctx: ClientContext, userAgent: string | null
   switch (client?.toLowerCase().replace(/[\s-]+/g, "-")) {
     case "claudecode":
     case "claude-code":
-      return cliSignIn("Type `/mcp`, select context7, then choose Authenticate.");
+      return {
+        message: `${limit} In the Claude Code terminal, type \`/mcp\`, select context7, then choose Authenticate. ${serverHint} If using T3 Code, open Claude Code in a terminal in the same project, not the T3 chat. Approve in your browser, then return to the original chat and reply “retry”.`,
+      };
     case "codex-cli":
     case "codex":
     case "codex-mcp-client":

@@ -2527,6 +2527,11 @@ describe("hosted monthly quota sign-in", () => {
           });
           const text = (result.content as { text: string }[])[0].text;
           expect(text).toContain(action);
+          if (action === "Authenticate") {
+            expect(text).toContain("In the Claude Code terminal, type `/mcp`");
+            expect(text).toContain("in the same project, not the T3 chat");
+            expect(text).toContain("return to the original chat and reply “retry”");
+          }
           expect(text).toContain("Sign in free for 1,000 API calls/month.");
           expect(text).toContain("No paid subscription required.");
           const challenge = result._meta?.["mcp/www_authenticate"];
