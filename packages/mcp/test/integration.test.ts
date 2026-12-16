@@ -19,11 +19,7 @@ import {
   serverInstructions,
   TOOL_SUMMARIES,
 } from "../src/lib/server-instructions.js";
-import {
-  NAVIGATION_TOOLS,
-  QUERY_DOCS_TOOL,
-  RESOLVE_LIBRARY_ID_TOOL,
-} from "../src/lib/tool-names.js";
+import { MCP_TOOL_NAMES, QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL } from "../src/lib/tool-names.js";
 
 // End-to-end tests: the real built binary (dist/index.js) is exercised over
 // both transports (spawned HTTP server, spawned stdio child) by both protocol
@@ -1338,7 +1334,7 @@ describe("experimental tools", () => {
     });
   });
 
-  test("counts navigation tools actually advertised on each successful HTTP page", async () => {
+  test("counts known tools actually advertised on each successful HTTP page", async () => {
     async function counts() {
       const lines = (await (await fetch(metricsUrl)).text()).split("\n");
       const count = (prefix: string, label = "") =>
@@ -1347,15 +1343,16 @@ describe("experimental tools", () => {
             (line) =>
               line.startsWith(prefix + "{") &&
               line.includes('network_transport="tcp"') &&
+              line.includes('context7_mcp_route="anonymous"') &&
               line.includes(label)
           )
           .reduce((sum, line) => sum + Number(line.split(" ").at(-1)), 0);
       return {
         pages: count("context7_mcp_catalog_pages_total"),
         tools: Object.fromEntries(
-          Object.values(NAVIGATION_TOOLS).map((name) => [
+          MCP_TOOL_NAMES.map((name) => [
             name,
-            count("context7_mcp_navigation_advertised_total", `gen_ai_tool_name="${name}"`),
+            count("context7_mcp_catalog_tools_total", `gen_ai_tool_name="${name}"`),
           ])
         ),
       };
@@ -1369,7 +1366,7 @@ describe("experimental tools", () => {
       );
       const after = await counts();
       expect(after.pages).toBe(before.pages + 1);
-      for (const name of Object.values(NAVIGATION_TOOLS)) {
+      for (const name of MCP_TOOL_NAMES) {
         expect(after.tools[name]).toBe(before.tools[name] + Number(names.includes(name)));
       }
     }

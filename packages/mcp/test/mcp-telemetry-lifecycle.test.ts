@@ -530,10 +530,16 @@ describe("MCP operation lifecycle", () => {
         .getMetrics()
         .at(-1)
         ?.scopeMetrics.flatMap((scope) => scope.metrics);
-      return ["context7.mcp.catalog.pages", "context7.mcp.navigation.advertised"].map((name) => {
+      return ["context7.mcp.catalog.pages", "context7.mcp.catalog.tools"].map((name) => {
         const metric = metrics?.find((m) => m.descriptor.name === name);
         return metric?.dataPointType === DataPointType.SUM
-          ? metric.dataPoints.reduce((total, point) => total + point.value, 0)
+          ? metric.dataPoints
+              .filter(
+                (point) =>
+                  point.attributes["context7.mcp.route"] === "stdio" &&
+                  point.attributes["network.transport"] === "pipe"
+              )
+              .reduce((total, point) => total + point.value, 0)
           : 0;
       });
     };

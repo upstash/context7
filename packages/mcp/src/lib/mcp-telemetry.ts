@@ -34,7 +34,7 @@ import {
   type Link,
   type Span,
 } from "@opentelemetry/api";
-import { MCP_TOOL_NAMES, NAVIGATION_TOOLS, type ToolCallOutcome } from "./tool-names.js";
+import { MCP_TOOL_NAMES, type ToolCallOutcome } from "./tool-names.js";
 import type { InstructionsVariant } from "./types.js";
 import { runInMcpOperationScope } from "./mcp-operation-scope.js";
 import { mcpRouteFromUrl } from "./mcp-route.js";
@@ -91,7 +91,6 @@ const KNOWN_MCP_METHODS = new Set([
   "tools/call",
   "tools/list",
 ]);
-const NAVIGATION_NAMES = Object.values(NAVIGATION_TOOLS);
 const KNOWN_TOOLS: ReadonlySet<string> = new Set(MCP_TOOL_NAMES);
 export const MODERN_MCP_PROTOCOL_VERSION = "2026-07-28";
 const KNOWN_PROTOCOL_VERSIONS = new Set([
@@ -139,8 +138,8 @@ function getInstruments() {
       description: "Number of tools/list result pages sent successfully",
       unit: "{page}",
     }),
-    navigationAdvertised: meter.createCounter("context7.mcp.navigation.advertised", {
-      description: "Number of successfully sent tools/list pages containing each navigation tool",
+    catalogTools: meter.createCounter("context7.mcp.catalog.tools", {
+      description: "Number of successfully sent tools/list pages containing each known tool",
       unit: "{page}",
     }),
     sessionDuration: meter.createHistogram("mcp.server.session.duration", {
@@ -319,6 +318,28 @@ function finishOperation(operation: McpOperation): void {
 
 function operationIsFinished(operation: McpOperation): boolean {
   return operation.state === "finished";
+}
+
+function recordCatalogPage(operation: McpOperation, message: JSONRPCMessage): void {
+  // A cancellation or a reused request ID can finish the operation during send.
+  if (
+    operation.attributes["mcp.method.name"] !== "tools/list" ||
+    operationIsFinished(operation) ||
+    !isJSONRPCResultResponse(message) ||
+    !Array.isArray(message.result.tools)
+  )
+    return;
+
+  const { catalogPages, catalogTools } = mcpInstruments();
+  const attributes = {
+    "network.transport": operation.attributes["network.transport"],
+    "context7.mcp.route": operation.attributes["context7.mcp.route"],
+  };
+  catalogPages.add(1, attributes);
+  const names = new Set(message.result.tools.map((tool) => asRecord(tool)?.name));
+  for (const name of KNOWN_TOOLS) {
+    if (names.has(name)) catalogTools.add(1, { ...attributes, "gen_ai.tool.name": name });
+  }
 }
 
 function runOperation<T>(operation: McpOperation, handler: () => T): T {
@@ -534,26 +555,7 @@ class InstrumentedTransport implements Transport {
       applyServerResponse(message, operation);
       operation.state = "sending";
       await this.transport.send(message, options);
-      // A cancellation or a reused request ID can finish the operation during send.
-      if (
-        operation.attributes["mcp.method.name"] === "tools/list" &&
-        !operationIsFinished(operation) &&
-        isJSONRPCResultResponse(message) &&
-        Array.isArray(message.result.tools)
-      ) {
-        const names = new Set(message.result.tools.map((tool) => asRecord(tool)?.name));
-        const { catalogPages, navigationAdvertised } = mcpInstruments();
-        const transport = operation.attributes["network.transport"];
-        catalogPages.add(1, { "network.transport": transport });
-        for (const name of NAVIGATION_NAMES) {
-          if (names.has(name)) {
-            navigationAdvertised.add(1, {
-              "network.transport": transport,
-              "gen_ai.tool.name": name,
-            });
-          }
-        }
-      }
+      recordCatalogPage(operation, message);
     } catch (error) {
       if (operation && !operationIsFinished(operation)) {
         operation.errorType = "transport_error";
