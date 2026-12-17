@@ -311,10 +311,6 @@ const grepSchema = z.strictObject({
     .describe(
       'Output mode: "content" shows matching lines (default), "files_with_matches" shows file paths, "count" shows match counts.'
     ),
-  include_owner: z
-    .boolean()
-    .optional()
-    .describe("Show the enclosing declaration when available. Grep content mode only."),
   "-A": bounded(0, 10).describe("Lines to show after each match (rg -A). Content mode only."),
   "-B": bounded(0, 10).describe("Lines to show before each match (rg -B). Content mode only."),
   "-C": bounded(0, 10).describe(
@@ -327,6 +323,10 @@ const grepSchema = z.strictObject({
     .optional()
     .describe("Treat the pattern as plain text (rg -F), e.g. for error messages"),
   "-w": z.boolean().optional().describe("Match whole words only (rg -w)"),
+  include_owner: z
+    .boolean()
+    .optional()
+    .describe("Show the enclosing declaration when available. Grep content mode only."),
   multiline: z
     .boolean()
     .optional()
