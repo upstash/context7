@@ -183,16 +183,25 @@ test("unsupported clients get setup instructions without creating a device code"
   expect(api).not.toHaveBeenCalled();
 });
 
-test("legacy OpenCode setup needs a separate sign-in command", async () => {
-  const reply = await new DeviceLogin().prompt(
-    { clientInfo: { ide: "opencode" } },
-    { envelope: undefined }
-  );
-  expect(reply).toMatchObject({
-    content: [{ text: expect.stringMatching(/setup .*--opencode.*opencode mcp auth context7/) }],
-  });
-  expect(api).not.toHaveBeenCalled();
-});
+test.each(["opencode", "antigravity-client"])(
+  "%s offers one device link and never opens a browser automatically",
+  async (ide) => {
+    const login = new DeviceLogin();
+    const ctx = { clientInfo: { ide } };
+    const req = ide === "opencode" ? { envelope: undefined } : request;
+    const reply = await login.prompt(ctx, req);
+    expect(reply).toMatchObject({
+      content: [{ text: expect.stringContaining("[Sign in to Context7]") }],
+    });
+    expect(await login.prompt(ctx, req)).toEqual(reply);
+    expect(api).toHaveBeenCalledOnce();
+    api.mockResolvedValueOnce(Response.json({ error: "access_denied" }, { status: 400 }));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(api).toHaveBeenCalledTimes(2);
+    expect(login.key).toBeUndefined();
+    expect(open).not.toHaveBeenCalled();
+  }
+);
 
 test("an empty elicitation declaration supports form prompts", async () => {
   const login = new DeviceLogin();

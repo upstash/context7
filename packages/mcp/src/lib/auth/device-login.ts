@@ -77,7 +77,7 @@ type LoginRequest = Pick<ServerContext["mcpReq"], "envelope" | "inputResponses">
 
 type Login = {
   phase: "prompt" | "polling";
-  mode: "form" | "url";
+  mode: "form" | "url" | "link";
   url: string;
   deviceCode: string;
   expires: number;
@@ -98,8 +98,6 @@ export class DeviceLogin {
   }
 
   async prompt(ctx: ClientContext, req: LoginRequest, legacy?: McpServer["server"]) {
-    // agy 1.5.30 advertises both prompt modes but waits indefinitely on either.
-    if (ctx.clientInfo?.ide?.toLowerCase() === "antigravity-client") return failure();
     const attempt = this.attempt;
     if (attempt === "finished") return failure();
     if (typeof attempt === "object") {
@@ -117,18 +115,17 @@ export class DeviceLogin {
     const caps = (
       envelope ? envelope[CLIENT_CAPABILITIES_META_KEY] : legacy?.getClientCapabilities()
     )?.elicitation;
-    if (ctx.clientInfo?.ide?.toLowerCase() === "opencode" && !caps) {
-      return failure(
-        `${LIMIT} To switch to hosted Context7, run \`npx ctx7@latest setup --mcp --oauth --opencode\` (add \`--project\` for project settings), then \`opencode mcp auth context7\` and finish in the browser.`
-      );
-    }
+    // Antigravity advertises both prompts but stalls on either. OpenCode
+    // without elicitation can still show a link in its existing chat.
+    const client = ctx.clientInfo?.ide?.toLowerCase();
+    const linkMode = client === "antigravity-client" || (client === "opencode" && !caps);
     // Codex advertises URL mode too, but its terminal only handles forms.
     const formMode = caps && (caps.form || Object.keys(caps).length === 0);
     // T3 cancels URL prompts. Its Codex provider may omit the thread ID,
     // so every form must use a value T3 can map to its Approve button.
     const t3 = Boolean(process.env.T3CODE_THREAD_ID);
     const urlMode = !t3 && caps?.url && !ctx.clientInfo?.ide?.toLowerCase().includes("codex");
-    if (!urlMode && !formMode) return failure();
+    if (!linkMode && !urlMode && !formMode) return failure();
 
     this.attempt = "starting";
     try {
@@ -140,12 +137,13 @@ export class DeviceLogin {
       const url = `https://context7.com/oauth/device?user_code=${user_code}&source=mcp`;
       this.attempt = {
         phase: "prompt",
-        mode: urlMode ? "url" : "form",
+        mode: linkMode ? "link" : urlMode ? "url" : "form",
         url,
         deviceCode: device_code,
         expires: Date.now() + expires_in * 1000,
         interval: Math.max(5, interval) * 1000,
       };
+      if (linkMode) return this.startPolling(this.attempt, true);
       const message = `${LIMIT} Confirm ${user_code} to save a key for local Context7 MCP.`;
       const signin = urlMode
         ? inputRequired.elicitUrl({ message, url })
@@ -221,6 +219,10 @@ export class DeviceLogin {
           console.error("Could not open the browser. Use the Context7 link in the prompt.");
         });
     }
+    return this.startPolling(login, headless, notify);
+  }
+
+  private async startPolling(login: Login, showLink: boolean, notify?: () => Promise<void>) {
     // Keep polling after a slow browser login, without exhausting the client's
     // tool timeout. A later lookup can use the key as soon as approval arrives.
     login.phase = "polling";
@@ -231,7 +233,7 @@ export class DeviceLogin {
       });
       this.attempt = "finished";
     });
-    if (headless) return this.browserInstructions(login);
+    if (showLink) return this.browserInstructions(login);
     const result = await Promise.race([polling, delay(30_000, "pending", { ref: false })]);
     if (result === "approved") return;
     if (result === "pending") return this.browserInstructions(login);
@@ -240,8 +242,8 @@ export class DeviceLogin {
 
   private browserInstructions(login: Login) {
     return failure(
-      login.mode === "form"
-        ? `${LIMIT} Open ${login.url} in your browser. Check the device and approve Context7, then retry the lookup.`
+      login.mode !== "url"
+        ? `${LIMIT} [Sign in to Context7](${login.url}). Check the device and code before approving in your browser. This saves a key on the device running Context7 MCP. Then reply “retry” in this chat.`
         : `${LIMIT} Finish signing in to Context7 in the browser, then retry the lookup.`
     );
   }

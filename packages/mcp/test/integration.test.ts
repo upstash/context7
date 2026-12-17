@@ -3022,7 +3022,7 @@ describe("local monthly quota sign-in", () => {
     return { client, prompts };
   }
 
-  test.for(["zed", "claude-desktop", "opencode"])(
+  test.for(["zed", "claude-desktop"])(
     "%s without prompts has a usable fallback",
     async (name, { onTestFinished }) => {
       const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
@@ -3033,9 +3033,7 @@ describe("local monthly quota sign-in", () => {
         isError: true,
         content: [
           {
-            text: expect.stringContaining(
-              name === "opencode" ? "opencode mcp auth context7" : "https://context7.com/dashboard"
-            ),
+            text: expect.stringContaining("https://context7.com/dashboard"),
           },
         ],
       });
@@ -3171,28 +3169,33 @@ describe("local monthly quota sign-in", () => {
     }
   }, 15000);
 
-  test("agy receives free sign-in instructions instead of a stalled prompt", async ({
-    onTestFinished,
-  }) => {
-    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
-    onTestFinished(() => rm(dir, { recursive: true, force: true }));
-    const { client, prompts } = await connectLocal(dir, "antigravity-client");
-    try {
-      expect(await client.callTool(search)).toMatchObject({
+  test.for(["antigravity-client", "opencode"])(
+    "%s can sign in without a prompt or a new connection",
+    async (name, { onTestFinished }) => {
+      const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+      onTestFinished(() => rm(dir, { recursive: true, force: true }));
+      const { client, prompts } = await connectLocal(dir, name, {}, false, name !== "opencode");
+      onTestFinished(() => client.close());
+      const blocked = await client.callTool(search);
+      expect(blocked).toMatchObject({
         isError: true,
         content: [
           {
-            text: expect.stringMatching(
-              /^Sign in free for 1,000 API calls\/month\..*No paid subscription required\..*ctx7@latest setup/
+            text: expect.stringContaining(
+              "[Sign in to Context7](https://context7.com/oauth/device?user_code=BCDF-GHJK&source=mcp)"
             ),
           },
         ],
       });
+      expect(JSON.stringify(blocked)).not.toContain("private");
+      expect((await client.callTool(lookup)).content).toEqual(blocked.content);
+      await expect
+        .poll(async () => (await client.callTool(lookup)).content, { interval: 500, timeout: 9000 })
+        .toMatchObject([{ text: "Authorized docs" }]);
       expect(prompts).toEqual([]);
-    } finally {
-      await client.close();
-    }
-  }, 15000);
+    },
+    15000
+  );
 
   test("Codex gets a form and declining suppresses further prompts across tools", async ({
     onTestFinished,
