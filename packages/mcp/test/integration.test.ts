@@ -3609,7 +3609,7 @@ describe("code tools", () => {
         { path: "other.js" },
         { file_path: " " },
         { file_path: "#L10" },
-        { file_path: "README.md#installation" },
+        { file_path: "src/abc.ts#L12-L" },
         { pcre2: true },
         { include: "*.ts" },
         { file_path: "./#L119" },
