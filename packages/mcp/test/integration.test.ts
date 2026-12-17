@@ -957,6 +957,14 @@ describe("HTTP API key headers", () => {
   });
 });
 
+/** Calls a tool and returns the /v2/code request it sent, if any. */
+async function sent(client: Client, name: string, args: Record<string, unknown>) {
+  const before = requests.length;
+  const result = await client.callTool({ name, arguments: args });
+  const request = requests.slice(before).find((candidate) => candidate.path === "/v2/code");
+  return { result, query: request?.query };
+}
+
 describe("experimental tools", () => {
   // The experimental tool list differs per caller, so a shared cache must not serve it to others.
   async function toolsListCacheScope(
@@ -1505,6 +1513,48 @@ describe("experimental tools", () => {
     expect(result.content).toMatchObject([{ type: "text", text: STUB_CODE }]);
     const codeCall = requests.find((request) => request.path === "/v2/code");
     expect(codeCall?.headers.authorization).toBe("Bearer ctx7sk-exp-code-4");
+  });
+
+  test("validates source selectors before lookup over HTTP and stdio", async () => {
+    async function check(client: Client) {
+      const repo = "koajs/koa";
+      const commit = "77cbf2e47ea7";
+      const path = "lib/context.js";
+      for (const [tool, args] of [
+        ["grep-code", { pattern: "format", offset: 20 }],
+        ["glob-code", { glob: "*.js" }],
+        ["read-code", { offset: 201 }],
+        ["find-symbol", { symbol: "onerror" }],
+      ] as const) {
+        const input = { repo, commit, file: path, ...args };
+        const { query } = await sent(client, tool, {
+          ...input,
+          libraryId: `/${repo}`,
+          repoUrl: `https://github.com/${repo}/blob/${commit}/${path}#L40`,
+          version: "",
+          path: "",
+          file_path: "",
+        });
+        expect(query?.get("version"), tool).toBe(commit);
+        expect(query?.get("path"), tool).toBe(tool === "read-code" ? `${path}#L201` : path);
+
+        for (const conflict of [
+          { libraryId: "/other/repo" },
+          { version: "v2" },
+          { tag: "v2" },
+          { repoUrl: `https://github.com/${repo}/tree/v2` },
+          { filename: "other.js" },
+          { paths: ["other.js"] },
+          ...(tool === "find-symbol" ? [{ name: "other" }, { pattern: "other" }] : []),
+        ]) {
+          const invalid = await sent(client, tool, { ...input, ...conflict });
+          expect(invalid.result.isError, `${tool} ${JSON.stringify(conflict)}`).toBe(true);
+          expect(invalid.query).toBeUndefined();
+        }
+      }
+    }
+    await withClient(httpUrl, check, "ctx7sk-exp-code-4");
+    await withTransport(stdioTransport({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" }), check);
   });
 
   test("exports code modes and separates empty searches from index waits and errors", async () => {
@@ -2997,14 +3047,6 @@ describe("code tools", () => {
 
   const CODE_TOOLS = ["find-symbol", "glob-code", "grep-code", "read-code"];
 
-  /** Calls a tool and returns the /v2/code request it sent, if any. */
-  async function sent(client: Client, name: string, args: Record<string, unknown>) {
-    const before = requests.length;
-    const result = await client.callTool({ name, arguments: args });
-    const request = requests.slice(before).find((candidate) => candidate.path === "/v2/code");
-    return { result, query: request?.query };
-  }
-
   test("maps navigation operations and repairs common arguments over stdio", async () => {
     const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
     const args = { libraryId: "/example/retry-kit", tag: "v1" };
@@ -3213,7 +3255,13 @@ describe("code tools", () => {
         "repo",
         "version",
       ]);
+      expect(tools.find((tool) => tool.name === "read-code")?.inputSchema.required?.sort()).toEqual(
+        ["file_path", "repo"]
+      );
       expect(fields("read-code")).toEqual(["file_path", "limit", "offset", "repo", "version"]);
+      expect(
+        tools.find((tool) => tool.name === "read-code")?.inputSchema.properties?.limit
+      ).toMatchObject({ type: "integer", minimum: 1, maximum: 200 });
       expect(fields("find-symbol")).toEqual([
         "at",
         "glob",
@@ -3291,7 +3339,7 @@ describe("code tools", () => {
         limit: 500,
       });
       expect(read.query?.get("operation")).toBe("read");
-      expect(read.query?.get("path")).toBe("packages/next/src/client/router.ts#L40-L239");
+      expect(read.query?.get("path")).toBe("packages/next/src/client/router.ts#L40-L539");
 
       const question = await sent(client, "grep-code", {
         repo: "vercel/next.js",
@@ -3414,6 +3462,187 @@ describe("code tools", () => {
     }
   });
 
+  test("ignores empty optional strings without masking the requested file or commit", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    const repo = "koajs/koa";
+    const commit = "77cbf2e47ea7";
+    try {
+      const defaults = await sent(client, "grep-code", {
+        repo,
+        pattern: "format",
+        version: "",
+        path: "",
+      });
+      expect(defaults.query?.has("version")).toBe(false);
+      expect(defaults.query?.has("path")).toBe(false);
+      const revision = { repo, version: "", tag: "", commit };
+      for (const [tool, args] of [
+        ["grep-code", { pattern: "format", path: "", file_path: "lib/context.js" }],
+        ["read-code", { file_path: "", path: "lib/context.js" }],
+        ["glob-code", { pattern: "*.js" }],
+        ["find-symbol", { symbol: "onerror" }],
+        ["find-callers", { target: "onerror" }],
+      ] as const) {
+        const { query } = await sent(client, tool, { ...revision, ...args });
+        expect(query?.get("version"), tool).toBe(commit);
+        if (tool === "grep-code" || tool === "read-code")
+          expect(query?.get("path")).toBe("lib/context.js");
+      }
+      const missing = await sent(client, "read-code", { repo, file_path: "" });
+      expect(missing.result.isError).toBe(true);
+      expect(missing.query).toBeUndefined();
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("passes complete ranges to the API so it can report the next page", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    const repo = "colinhacks/zod";
+    const file = "src/types.ts";
+    try {
+      for (const [file_path, args, expected] of [
+        [file, { offset: "3245" }, "#L3245"],
+        [file, { limit: 199 }, "#L1-L199"],
+        [file, { limit: 10_000 }, "#L1-L10000"],
+        [file, { offset: 3245, limit: 200 }, "#L3245-L3444"],
+        [file, { offset: "3245", limit: "201" }, "#L3245-L3445"],
+        [`${file}:3245`, { limit: 600 }, "#L3245-L3844"],
+        [`${file}#L3245`, { offset: 3245, limit: 2 }, "#L3245-L3246"],
+        [`${file}:3245-3246`, { limit: "2" }, "#L3245-L3246"],
+        [`${file}#L3245C2-L3246C3`, { limit: 2 }, "#L3245-L3246"],
+      ] as const) {
+        const { query } = await sent(client, "read-code", { repo, file_path, ...args });
+        expect(query?.get("path")).toBe(file + expected);
+      }
+      for (const extra of [
+        { offset: 0 },
+        { offset: 1.5 },
+        { offset: "1e2" },
+        { offset: 10_000_001 },
+        { limit: -1 },
+        { limit: "2.5" },
+        { limit: "0x10" },
+        { limit: 10_001 },
+        { file_path: "src/a.ts#L10-" },
+        { file_path: "src/a.ts#L0" },
+        { file_path: "src/a.ts:10-" },
+        { file_path: "src/a.ts#L10C9-L10C1" },
+        { file_path: "src/a.ts#L9007199254740991", limit: 2 },
+      ]) {
+        const invalid = await sent(client, "read-code", { repo, file_path: file, ...extra });
+        expect(invalid.result.isError, JSON.stringify(extra)).toBe(true);
+        expect(invalid.query).toBeUndefined();
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("keeps the line selection and reports column positions", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    const repo = "koajs/koa";
+    try {
+      const url = `https://github.com/${repo}/blob/main/lib/context.js`;
+      for (const file_path of ["src/a#b.ts", "src/a#b.ts#L10-L20"]) {
+        const { query } = await sent(client, "read-code", { repo, file_path });
+        expect(query?.get("path")).toBe(file_path);
+      }
+      for (const anchor of ["#L10-L20", "#section"]) {
+        const { query } = await sent(client, "read-code", { repo, file_path: url + anchor });
+        expect(query?.get("path")).toBe(url + anchor);
+      }
+      for (const [file_path, expected, notice] of [
+        ["lib/context.js#L10C3-L20C5", "lib/context.js#L10-L20", "C3-L20C5"],
+        ["lib/context.js:10:5", "lib/context.js#L10", ":10:5"],
+      ]) {
+        const { query, result } = await sent(client, "read-code", { repo, file_path });
+        expect(query?.get("path")).toBe(expected);
+        expect(JSON.stringify(result.content)).toContain(notice);
+      }
+      const exact = await sent(client, "grep-code", {
+        repo,
+        path: "lib/context.js:10:5",
+        pattern: "koa",
+        "-C": 10,
+      });
+      expect(exact.query?.get("path")).toBe("lib/context.js#L10");
+      expect(JSON.stringify(exact.result.content)).toContain(":10:5");
+      expect(JSON.stringify(exact.result.content)).toContain("Maximum context for -C is 10 lines");
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("preserves code scope and stops conflicting requests before lookup", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    const target = { repo: "koajs/koa", commit: "77cbf2e47ea7", file_path: "lib/context.js" };
+    const grep = { ...target, pattern: "util.format", F: true, whole_word: true };
+    try {
+      const hit = await sent(client, "grep-code", { ...grep, context: 30, pcre2: false });
+      expect(Object.fromEntries(hit.query!)).toMatchObject({
+        version: target.commit,
+        path: target.file_path,
+        fixed_strings: "true",
+        word_regexp: "true",
+        context: "10",
+      });
+      expect(JSON.stringify(hit.result.content)).toContain("10 lines");
+      const read = await sent(client, "read-code", {
+        ...target,
+        file_path: "lib/context.js:119",
+        limit: 600,
+      });
+      expect(read.query?.get("version")).toBe(target.commit);
+      expect(read.query?.get("path")).toBe("lib/context.js#L119-L718");
+      expect(JSON.stringify(read.result.content)).toContain("200 lines");
+      const pasted = await sent(client, "read-code", {
+        ...target,
+        file_path: "lib/context.js#L10-L309",
+        limit: 300,
+      });
+      expect(pasted.query?.get("path")).toBe("lib/context.js#L10-L309");
+      expect(JSON.stringify(pasted.result.content)).toContain("200 lines");
+
+      for (const extra of [
+        { tag: "v2" },
+        { path: "other.js" },
+        { file_path: " " },
+        { file_path: "#L10" },
+        { file_path: "README.md#installation" },
+        { pcre2: true },
+        { include: "*.ts" },
+        { file_path: "./#L119" },
+        { file_path: "/:119" },
+        { "-F": false },
+        { type: "ts", glob: "!test/**\n*.js" },
+      ]) {
+        const invalid = await sent(client, "grep-code", { ...grep, ...extra });
+        expect(invalid.result.isError).toBe(true);
+        expect(invalid.query).toBeUndefined();
+      }
+      for (const extra of [
+        { offset: 20 },
+        { limit: 5 },
+        { path: "other.js" },
+        { version: "v1" },
+        { file_path: "lib/context.js:12-9" },
+        { file_path: "lib/context.js#L10-L" },
+        { file_path: "lib/context.js:10-209", limit: 300 },
+      ]) {
+        const invalid = await sent(client, "read-code", {
+          ...target,
+          file_path: "lib/context.js#L10-L20",
+          ...extra,
+        });
+        expect(invalid.result.isError).toBe(true);
+        expect(invalid.query).toBeUndefined();
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
   test("accept the names agents send by habit and clamp numbers", async () => {
     const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
     try {
@@ -3454,6 +3683,7 @@ describe("code tools", () => {
         offset: 1,
       });
       expect(read.query?.get("path")).toBe("packages/next/src/client/router.ts#L10-L20");
+      expect(JSON.stringify(read.result.content)).toContain("instead of offset 1");
 
       const symbol = await sent(client, "find-symbol", {
         libraryId: "/vercel/next.js",
@@ -3464,15 +3694,15 @@ describe("code tools", () => {
 
       const mixed = await sent(client, "find-symbol", {
         repo: "vercel/next.js",
-        libraryId: "/ignored/repo",
+        libraryId: "/vercel/next.js",
         version: "v15.0.0",
-        tag: "ignored",
+        tag: "v15.0.0",
         operation: "outline",
-        op: "references",
+        op: "outline",
         symbol: "useRouter",
-        name: "ignored",
+        name: "useRouter",
         path: "src/router.ts",
-        file_path: "ignored.ts",
+        file_path: "src/router.ts",
       });
       expect(Object.fromEntries(mixed.query!)).toMatchObject({
         libraryId: "/vercel/next.js",
@@ -3641,6 +3871,7 @@ describe("diff-code", () => {
         libraryId: "/colinhacks/zod",
         fromVersion: "v3.22.0",
         toVersion: "v3.23.0",
+        commit: "77cbf2e47ea7", // An explicit diff target takes precedence.
         onlyBreaking: true,
         limit: "9999",
       });
