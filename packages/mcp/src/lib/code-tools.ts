@@ -311,6 +311,10 @@ const grepSchema = z.strictObject({
     .describe(
       'Output mode: "content" shows matching lines (default), "files_with_matches" shows file paths, "count" shows match counts.'
     ),
+  include_owner: z
+    .boolean()
+    .optional()
+    .describe("Show the enclosing declaration when available. Grep content mode only."),
   "-A": bounded(0, 10).describe("Lines to show after each match (rg -A). Content mode only."),
   "-B": bounded(0, 10).describe("Lines to show before each match (rg -B). Content mode only."),
   "-C": bounded(0, 10).describe(
@@ -552,6 +556,11 @@ export function diffRequest(input: z.infer<typeof diffSchema>): DiffRequest {
 
 /** Maps grep-code's arguments to a /v2/code request, or a usage error for the agent. */
 export function grepRequest(input: z.infer<typeof behaviorSchema>): CodeRequest | string {
+  if (
+    input.include_owner &&
+    (input.behavior || (input.output_mode && input.output_mode !== "content"))
+  )
+    return 'Use include_owner only for grep with output_mode "content".';
   const typeName = input.type
     ? (TYPE_ALIASES[input.type.toLowerCase()] ?? input.type.toLowerCase())
     : undefined;
@@ -591,6 +600,7 @@ export function grepRequest(input: z.infer<typeof behaviorSchema>): CodeRequest 
     ...scope,
     operation: "grep",
     output_mode: input.output_mode,
+    ...(input.include_owner ? { include_owner: true } : {}),
     after_context: input["-A"],
     before_context: input["-B"],
     context: input["-C"],

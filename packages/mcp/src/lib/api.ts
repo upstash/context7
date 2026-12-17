@@ -439,6 +439,7 @@ export async function fetchLibraryCode(
     "max_depth",
     "max_paths",
     "include_targets",
+    "include_owner",
     "view",
     "include_tests",
     "generation",
