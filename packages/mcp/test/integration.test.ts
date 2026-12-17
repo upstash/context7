@@ -2770,7 +2770,9 @@ describe("hosted monthly quota sign-in", () => {
               "`codex mcp login context7` in a terminal on the machine running Codex"
             );
             expect(text).toContain("`--no-browser`");
-            expect(text).toContain("new thread");
+            expect(text).toContain("Restart agent session");
+            expect(text).toContain("same thread");
+            expect(text).not.toContain("new thread");
             expect(text).toContain(
               "Codex CLI only: type `/mcp login context7` in the current chat."
             );
