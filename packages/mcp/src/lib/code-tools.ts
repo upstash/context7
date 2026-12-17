@@ -2,7 +2,7 @@ import type { CallToolResult, McpServer, ServerContext } from "@modelcontextprot
 import { z } from "zod";
 import { behaviorGuidance } from "./code-navigation.js";
 import { registerNavigationTools } from "./code-navigation-tools.js";
-import { codeVersion, fetchLibraryCode, fetchLibraryDiff } from "./api.js";
+import { fetchLibraryCode, fetchLibraryDiff } from "./api.js";
 import { clientDeclaresTasks, createCodeTask, registerCodeTaskHandlers } from "./code-task.js";
 import { maybeElicitAuthSignIn } from "./auth/auth-prompt.js";
 import { recordToolCallTelemetry } from "./auth-lifecycle-telemetry.js";
@@ -129,10 +129,10 @@ function queryAsPattern(
 /** The read-code call for a file with an optional `#La-Lb` range. */
 function readCall(target: string): string {
   const m = /^(.*?)#L(\d+)(?:-L?(\d+))?$/.exec(target);
-  if (!m) return `${READ_CODE_TOOL} with file_path ${JSON.stringify(target)}`;
-  const start = Number(m[2]);
-  const end = m[3] ? Number(m[3]) : start;
-  return `${READ_CODE_TOOL} with file_path ${JSON.stringify(m[1])}, offset ${start}, limit ${end - start + 1}`;
+  const limit = m?.[3] ? Number(m[3]) - Number(m[2]) + 1 : 1;
+  if (!m || limit > MAX_READ_LINES)
+    return `${READ_CODE_TOOL} with file_path ${JSON.stringify(target)}`;
+  return `${READ_CODE_TOOL} with file_path ${JSON.stringify(m[1])}, offset ${Number(m[2])}, limit ${limit}`;
 }
 
 /** `name` as a word of its own, not inside a path, file name or quoted string. */
@@ -217,6 +217,23 @@ const SOURCE_ALIASES = {
   },
 };
 
+// Match /v2/code's splitLibraryVersion before comparing aliases. Only the repository
+// is case-insensitive. A tag can contain slashes or start with @ (scoped packages).
+function sourceTarget(raw: string) {
+  const target = repoTarget(raw, undefined);
+  const [owner, second, ...rest] = target.libraryId.split("/").filter(Boolean);
+  if (!owner || !second || !/^[\w.-]+$/.test(owner) || owner === "." || owner === "..")
+    return target;
+  const at = second.indexOf("@");
+  const repo = at < 0 ? second : second.slice(0, at);
+  const tag = (at < 0 ? rest : [second.slice(at + 1), ...rest]).join("/");
+  if (!repo || (at >= 0 && !tag)) return target;
+  return {
+    libraryId: `/${owner}/${repo}`.toLowerCase(),
+    version: target.version ?? (tag || undefined),
+  };
+}
+
 // Remove empty placeholders, then resolve all aliases before strict schema validation.
 function sourceArgs(raw: unknown, ctx: z.core.$RefinementCtx, tool: keyof typeof SOURCE_ALIASES) {
   if (!raw || typeof raw !== "object") return raw;
@@ -248,24 +265,36 @@ function sourceArgs(raw: unknown, ctx: z.core.$RefinementCtx, tool: keyof typeof
     version: [...LIBRARY_ALIASES.version, "revision", "ref", "sha"],
     ...SOURCE_ALIASES[tool],
   };
-  // A secondary repository URL can supply a ref even when repo is a bare owner/name.
+  // Any repository alias can supply a revision, even when repo is a bare owner/name.
   let ref: string | undefined;
   for (const [field, alternatives] of Object.entries(aliases)) {
     const keys = [field, ...alternatives].filter((key) => Object.hasOwn(args, key));
     for (const key of keys) {
       let value = args[key];
       if (field === "repo" && typeof value === "string") {
-        const target = repoTarget(value, undefined);
+        const target = sourceTarget(value);
         value = target.libraryId;
         if (ref && target.version && ref !== target.version)
-          issue(key, "Conflicting repository URL revisions. Pass one version.");
+          issue(key, "Conflicting repository revisions. Pass one version.");
         ref ??= target.version;
       } else if (
         field === "version" &&
-        typeof args.repo === "string" &&
-        typeof value === "string"
+        typeof value === "string" &&
+        /^(?:\/|(?:https?:\/\/)?(?:www\.)?context7\.com\/)/i.test(value.trim())
       ) {
-        value = codeVersion({ libraryId: args.repo, version: value });
+        // A copied versioned ID must name this repository. Bare tags like release/v1 stay whole.
+        const target = sourceTarget(value);
+        if (target.libraryId !== args.repo || !target.version)
+          issue(key, "Pass a version of the requested repository.");
+        else value = target.version;
+      } else if (field === pathKey && typeof value === "string") {
+        value = value.trim().replace(/^(?:\.\/)+(?=.)/, "");
+      } else if (
+        ["-A", "-B", "-C", "head_limit"].includes(field) &&
+        typeof value === "string" &&
+        value.trim()
+      ) {
+        value = Number(value);
       }
       if (typeof value === "string" && !value.trim() && field !== "pattern")
         issue(key, `Supply a nonempty ${field}.`);
@@ -275,9 +304,16 @@ function sourceArgs(raw: unknown, ctx: z.core.$RefinementCtx, tool: keyof typeof
       if (key !== field) delete args[key];
     }
   }
+  for (const key of [pathKey, "at", "scope"]) {
+    const value = args[key];
+    if (typeof value !== "string") continue;
+    const location = sourceLocation(value.trim());
+    if (location && !location[1].split("/").some((part) => part.trim() && part.trim() !== "."))
+      issue(key, "Supply a file before the line range.");
+  }
   if (ref) {
     if ("version" in args && args.version !== ref)
-      issue("version", "Conflicting repository URL and version. Pass one revision.");
+      issue("version", "Conflicting repository revision and version. Pass one revision.");
     else args.version = ref;
   }
   return args;
@@ -291,7 +327,7 @@ const grepSchema = z.strictObject({
     .max(500)
     .optional()
     .describe(
-      "A folder or file of the library to search in, relative to its repository root (not a path in the user's project). Default: the whole repository."
+      "A folder or file relative to the repository root. A line anchor selects the whole file. Use read-code for ranges. Default: the whole repository."
     ),
   glob: z
     .string()
@@ -623,15 +659,19 @@ export function globRequest(input: z.infer<typeof globSchema>): CodeRequest {
   };
 }
 
-// The API reads whole lines. Parse a pasted location once, then combine it with numeric fields.
+function sourceLocation(path: string) {
+  const anchor = /^(.*)#L(\d+)(?:C(\d+))?(?:-L?(\d+)(?:C(\d+))?)?$/.exec(path);
+  return anchor ?? /^(.*?):(\d+)(?::(\d+))?(?:-(\d+)(?::(\d+))?)?$/.exec(path);
+}
+
+// Reads select whole lines. Grep only accepts a file or folder, never a range.
 function sourcePath(
   raw: string,
   read?: { offset?: number; limit?: number }
 ): { path: string; notice: string } | string {
   const { offset, limit } = read ?? {};
   const path = raw.trim();
-  const anchor = /^(.*)#L(\d+)(?:C(\d+))?(?:-L?(\d+)(?:C(\d+))?)?$/.exec(path);
-  const location = anchor ?? /^(.*?):(\d+)(?::(\d+))?(?:-(\d+)(?::(\d+))?)?$/.exec(path);
+  const location = sourceLocation(path);
   // A repository filename can contain a hash. Only a trailing line selector is special.
   if (!location && /#L-?\d[\dCL:-]*$/.test(path))
     return "Use a file and a valid line range such as src/a.ts#L10-L20.";
@@ -639,8 +679,6 @@ function sourcePath(
     return "Use a file and a valid line range such as src/a.ts:10-20.";
   if (!location && offset === undefined && limit === undefined) return { path, notice: "" };
   const file = location?.[1] ?? path;
-  if (location && !file.split("/").some((part) => part.trim() && part.trim() !== "."))
-    return "Supply a file before the line range.";
 
   const start = location ? Number(location[2]) : (offset ?? 1);
   const end = location?.[4] ? Number(location[4]) : undefined;
@@ -654,6 +692,14 @@ function sourcePath(
     (end === start && fromColumn && toColumn && toColumn < fromColumn)
   )
     return "Use positive line and column numbers in ascending order.";
+  if (!read) {
+    if (end !== undefined)
+      return `${GREP_CODE_TOOL} searches whole files. Use ${READ_CODE_TOOL} with file_path ${JSON.stringify(path)} for this range.`;
+    return {
+      path: file,
+      notice: `${GREP_CODE_TOOL} searches the whole file. The anchor ${path.slice(file.length)} does not restrict matches.`,
+    };
+  }
   if (location && offset !== undefined && offset !== 1 && offset !== start)
     return "Conflicting file_path and offset. Pass one starting line.";
   if (end !== undefined && limit !== undefined && limit !== end - start + 1)
@@ -667,7 +713,7 @@ function sourcePath(
     notices.push(`Using whole lines for column selection ${path.slice(file.length)}.`);
   if (location && offset === 1 && start !== 1)
     notices.push(`Using the pasted start line ${start} instead of offset 1.`);
-  if (read && last !== undefined && last - start + 1 > MAX_READ_LINES)
+  if (last !== undefined && last - start + 1 > MAX_READ_LINES)
     notices.push(`Read limit: ${MAX_READ_LINES} lines per request.`);
   return {
     path: last === undefined ? `${file}#L${start}` : `${file}#L${start}-L${last}`,

@@ -1529,17 +1529,23 @@ describe("experimental tools", () => {
         const input = { repo, commit, file: path, ...args };
         const { query } = await sent(client, tool, {
           ...input,
-          libraryId: `/${repo}`,
+          libraryId: `/${repo.toUpperCase()}/${commit}`,
           repoUrl: `https://github.com/${repo}/blob/${commit}/${path}#L40`,
           version: "",
-          path: "",
+          path: `./${path}`,
           file_path: "",
         });
+        expect(query?.get("libraryId"), tool).toBe(`/${repo}`);
         expect(query?.get("version"), tool).toBe(commit);
         expect(query?.get("path"), tool).toBe(tool === "read-code" ? `${path}#L201` : path);
 
         for (const conflict of [
           { libraryId: "/other/repo" },
+          { repo: `/${repo}/v1.0.0` },
+          { repo: `https://context7.com/${repo}/v1.0.0` },
+          { repoUrl: `https://context7.com/${repo}@v1.0.0?tab=code` },
+          { file: "#L40" },
+          { file: "./:40-50" },
           { version: "v2" },
           { tag: "v2" },
           { repoUrl: `https://github.com/${repo}/tree/v2` },
@@ -3587,15 +3593,29 @@ describe("code tools", () => {
         expect(query?.get("path")).toBe(expected);
         expect(JSON.stringify(result.content)).toContain(notice);
       }
-      const exact = await sent(client, "grep-code", {
-        repo,
-        path: "lib/context.js:10:5",
-        pattern: "koa",
-        "-C": 10,
-      });
-      expect(exact.query?.get("path")).toBe("lib/context.js#L10");
-      expect(JSON.stringify(exact.result.content)).toContain(":10:5");
-      expect(JSON.stringify(exact.result.content)).toContain("Maximum context for -C is 10 lines");
+      for (const anchor of ["#L10", ":10:5"]) {
+        const exact = await sent(client, "grep-code", {
+          repo,
+          path: "lib/context.js" + anchor,
+          pattern: "koa",
+          "-C": 10,
+        });
+        expect(exact.query?.get("path")).toBe("lib/context.js");
+        const text = JSON.stringify(exact.result.content);
+        expect(text).toContain(anchor);
+        expect(text).toContain("whole file");
+        expect(text).toContain("Maximum context for -C is 10 lines");
+      }
+      for (const range of ["#L10-L20", ":10-20", "#L10C2-L10C5"]) {
+        const { query, result } = await sent(client, "grep-code", {
+          repo,
+          file_path: "lib/context.js" + range,
+          pattern: "koa",
+        });
+        expect(query).toBeUndefined();
+        expect(result.isError).toBe(true);
+        expect(JSON.stringify(result.content)).toContain("read-code");
+      }
     } finally {
       await client.close();
     }
@@ -3606,6 +3626,30 @@ describe("code tools", () => {
     const target = { repo: "koajs/koa", commit: "77cbf2e47ea7", file_path: "lib/context.js" };
     const grep = { ...target, pattern: "util.format", F: true, whole_word: true };
     try {
+      const aliases = await sent(client, "grep-code", {
+        ...grep,
+        "-C": 2,
+        context: "2",
+        head_limit: 10,
+        limit: "10",
+      });
+      expect(Object.fromEntries(aliases.query!)).toMatchObject({ context: "2", head_limit: "10" });
+      for (const repo of [
+        "/KoaJS/Koa@Release/v1",
+        "https://context7.com/koajs/koa/Release/v1?tab=code",
+      ]) {
+        const { query } = await sent(client, "read-code", { repo, file_path: target.file_path });
+        expect(Object.fromEntries(query!)).toMatchObject({
+          libraryId: "/koajs/koa",
+          version: "Release/v1",
+        });
+      }
+      const scoped = await sent(client, "read-code", {
+        repo: "/biomejs/biome@@biomejs/biome@2.6.10",
+        version: "https://context7.com/BiomeJS/Biome/@biomejs/biome@2.6.10",
+        file_path: "README.md",
+      });
+      expect(scoped.query?.get("version")).toBe("@biomejs/biome@2.6.10");
       const hit = await sent(client, "grep-code", { ...grep, context: 30, pcre2: false });
       expect(Object.fromEntries(hit.query!)).toMatchObject({
         version: target.commit,
@@ -3633,6 +3677,8 @@ describe("code tools", () => {
 
       for (const extra of [
         { tag: "v2" },
+        { "-C": 2, context: "3" },
+        { head_limit: 10, limit: "11" },
         { path: "other.js" },
         { file_path: " " },
         { file_path: "#L10" },

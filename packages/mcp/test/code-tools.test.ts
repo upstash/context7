@@ -108,13 +108,22 @@ describe("rewriteCodeHints", () => {
     );
   });
 
+  test("keeps the full selector when a read needs another page", () => {
+    expect(rewriteCodeHints("Next: read: a.ts#L10-L209")).toBe(
+      'Next: read-code with file_path "a.ts", offset 10, limit 200'
+    );
+    expect(rewriteCodeHints("Next: read: a.ts#L10-L210 | more: offset 20")).toBe(
+      'Next: read-code with file_path "a.ts#L10-L210" | more: offset 20'
+    );
+  });
+
   test("turns the diff API's hints into code tool calls", () => {
     expect(
       rewriteCodeHints(
         'One hunk of src/a.ts is larger than max_patch_bytes and was cut. Read the rest with query-code operation "read" and path "src/a.ts#L10-L400".'
       )
     ).toBe(
-      'One hunk of src/a.ts is larger than max_patch_bytes and was cut. Read the rest with read-code with file_path "src/a.ts", offset 10, limit 391.'
+      'One hunk of src/a.ts is larger than max_patch_bytes and was cut. Read the rest with read-code with file_path "src/a.ts#L10-L400".'
     );
     expect(rewriteCodeHints("Source code diff failed. Use query-code for now.")).toBe(
       "Source code diff failed. Use grep-code or read-code for now."
