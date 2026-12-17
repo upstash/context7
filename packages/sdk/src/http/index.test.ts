@@ -546,6 +546,35 @@ describe("HttpClient error handling", () => {
     expect(() => new HttpClient({ baseUrl: "ftp://example.com" })).toThrow(Context7UrlError);
     expect(() => new HttpClient({ baseUrl: " https://example.com" })).toThrow(Context7UrlError);
     expect(() => new HttpClient({ baseUrl: "https://example.com\n" })).toThrow(Context7UrlError);
+    expect(() => new HttpClient({ baseUrl: "https://proxy.example.com/api?tenant=acme" })).toThrow(
+      Context7UrlError
+    );
+    expect(() => new HttpClient({ baseUrl: "https://proxy.example.com/api?" })).toThrow(
+      Context7UrlError
+    );
+    expect(() => new HttpClient({ baseUrl: "https://proxy.example.com/api#section" })).toThrow(
+      Context7UrlError
+    );
+    expect(() => new HttpClient({ baseUrl: "https://proxy.example.com/api#" })).toThrow(
+      Context7UrlError
+    );
+    expect(() => new HttpClient({ baseUrl: "https://proxy.example.com/api?a=1#top" })).toThrow(
+      Context7UrlError
+    );
+    expect(() => new HttpClient({ baseUrl: "https:///" })).toThrow(Context7UrlError);
+  });
+
+  test.each([
+    ["https://proxy.example.com/api/", "https://proxy.example.com/api/v2/context?query=x"],
+    ["https://proxy.example.com/api///", "https://proxy.example.com/api/v2/context?query=x"],
+    ["https://proxy.example.com///", "https://proxy.example.com/v2/context?query=x"],
+  ])("strips trailing slashes from baseUrl %j", async (baseUrl, expectedUrl) => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("ok"));
+    const client = new HttpClient({ baseUrl, fetch: fetchMock, retry: false });
+
+    await client.request({ method: "GET", path: ["v2", "context"], query: { query: "x" } });
+
+    expect(fetchMock).toHaveBeenCalledWith(expectedUrl, expect.any(Object));
   });
 
   test("falls back to statusText on empty error body", async () => {

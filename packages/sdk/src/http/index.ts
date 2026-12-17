@@ -56,8 +56,8 @@ export class HttpClient implements Requester {
     };
     validateTimeout(this.options.timeout);
 
-    this.baseUrl = config.baseUrl.replace(/\/$/, "");
-    if (!isHttpUrl(this.baseUrl)) throw new Context7UrlError(this.baseUrl);
+    if (!isHttpUrl(config.baseUrl)) throw new Context7UrlError(config.baseUrl);
+    this.baseUrl = config.baseUrl.replace(/\/+$/, "");
 
     this.headers = { "Content-Type": "application/json", ...config.headers };
     this.authToken = config.authToken;
@@ -192,10 +192,14 @@ function buildUrl(baseUrl: string, method: "GET" | "POST", request: Context7Requ
 }
 
 function isHttpUrl(url: string): boolean {
-  if (url !== url.trim() || /[\r\n]/.test(url)) return false;
+  if (url !== url.trim() || /[\r\n?#]/.test(url)) return false;
   try {
     const parsed = new URL(url);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      parsed.search === "" &&
+      parsed.hash === ""
+    );
   } catch {
     return false;
   }
