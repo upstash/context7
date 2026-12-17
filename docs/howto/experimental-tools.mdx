@@ -208,6 +208,8 @@ With `search-code`, set `include_targets: true` to link declarations and callers
 
 For `find-calls`, continue each direction separately with `find-callers` or `find-callees`. Pass the returned target ID and the offset for that direction. Omit `path`.
 
+While a version's semantic index is still being built, `search-code` does not hold the agent. It returns lexical source candidates now, with a `partial` result whose reason says `The semantic index is being built. Showing lexical source candidates. Run the query again in about 30 seconds for semantic ranking.` Only if the semantic ranking is still wanted, call again after that wait.
+
 To read another page, reuse the returned commit as `version` and pass the next `offset`. Use the target ID for callers, callees and impact, or the returned `generation` for search and maps. These tools accept `head_limit` from 1 to 50. Call paths use `max_paths` instead.
 
 ## Source code diff
