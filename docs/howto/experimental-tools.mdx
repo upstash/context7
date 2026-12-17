@@ -5,7 +5,7 @@ description: Turn on experimental Context7 MCP tools, such as documentation feed
 
 Experimental tools are Context7 MCP tools that are still in development. They are off by default. They can change or be removed without notice.
 
-The dashboard's **Tools** tab lets you turn on [documentation feedback](#documentation-feedback), [upgrade guides](#upgrade-guides), [source code search](#source-code-search) and [code navigation](#code-navigation) as they become available. [Source code diff](#source-code-diff) comes with **All experimental tools** or a [flag](#for-every-tool-at-once).
+The dashboard's **Tools** tab lets you turn on [documentation feedback](#documentation-feedback), [upgrade guides](#upgrade-guides), [source code search](#source-code-search), [code navigation](#code-navigation) and [source code diff](#source-code-diff) as they become available. A [flag](#for-every-tool-at-once) turns them all on at once.
 
 ## Turn them on
 
@@ -212,7 +212,7 @@ To read another page, reuse the returned commit as `version` and pass the next `
 
 ## Source code diff
 
-With source code diff on, the server lists a `diff-code` tool, and also the [source code search](#source-code-search) tools, because its results point to `read-code`. The agent calls it for the exact changes in a library's source between two versions, such as whether a function, type or option was renamed, removed or changed its signature, or what changed in one file. For the migration steps of an upgrade, it uses [`get-upgrade-guide`](#upgrade-guides) when that tool is on. It compares the library's source between two git tags, like `git diff` on two checkouts. By default it lists the exported functions, classes and types that were added, removed or changed, with the possibly breaking ones first.
+With source code diff on, the server lists a `diff-code` tool, and also the [source code search](#source-code-search) tools, because its results point to `read-code`. In the dashboard, turning on **Compare source versions** turns on the source search switch too. The agent calls it for the exact changes in a library's source between two versions, such as whether a function, type or option was renamed, removed or changed its signature, or what changed in one file. For the migration steps of an upgrade, it uses [`get-upgrade-guide`](#upgrade-guides) when that tool is on. It compares the library's source between two git tags, like `git diff` on two checkouts. By default it lists the exported functions, classes and types that were added, removed or changed, with the possibly breaking ones first.
 
 | Field | Description |
 | --- | --- |
