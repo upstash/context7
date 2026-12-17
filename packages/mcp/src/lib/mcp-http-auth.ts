@@ -252,11 +252,29 @@ function cliSignIn(command: string, knownServer = false) {
 // Modern clients identify themselves per call. Older, stateless HTTP calls
 // only have the User-Agent and sometimes client-specific session metadata.
 function quotaSignIn(meta: unknown, ctx: ClientContext, userAgent: string | null) {
-  // Claude web sends an unversioned Claude-User header but can identify as
-  // Claude Code in the protocol envelope. Only the terminal supports /mcp.
-  if (userAgent && /^Claude-User(?:[\s/]|$)/i.test(userAgent)) return { useHttpChallenge: true };
-
   const info = envelopeClientInfo(meta);
+  if (userAgent && /^Claude-User(?:[\s/]|$)/i.test(userAgent)) {
+    // Desktop Cloud cannot open a 401 prompt. Web also reports claude-code
+    // but sends a session key; Local omits the per-call claude-code name.
+    if (
+      info?.ide === "claude-code" &&
+      meta &&
+      typeof meta === "object" &&
+      !("com.anthropic/session" in meta)
+    ) {
+      return {
+        message: `**Context7 anonymous limit reached.** Sign in for 1,000 free calls/month.
+
+1. **Plugins → Add → Add custom connector**
+2. Paste \`https://mcp.context7.com/mcp/oauth\`
+3. Click **Continue** and sign in.
+
+Reply \`retry\` when done.`,
+      };
+    }
+    return { useHttpChallenge: true };
+  }
+
   const { ide, version } =
     typeof info?.ide === "string" && info.ide.trim() ? info : (ctx.clientInfo ?? {});
   const client = ide?.trim();

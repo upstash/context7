@@ -2699,6 +2699,7 @@ describe("hosted monthly quota sign-in", () => {
   test.each([
     ["claude-code", "codex-mcp-client/1", "/mcp", "Authenticate"],
     ["codex-mcp-client", "claude-code/1", "codex mcp login context7", "retry"],
+    ["claude-code", "Claude-User", "Plugins → Add → Add custom connector", "retry"],
     ["opencode", "node/1", "!ctx7 login --opencode", "retry"],
     ["", "opencode/1.19.6", "!ctx7 login --opencode", "retry"],
     ["Claude Code", "node/1", "/mcp", "Authenticate"],
@@ -2760,8 +2761,12 @@ describe("hosted monthly quota sign-in", () => {
             }
             expect(text).toContain("Approve in your browser, then reply “retry”.");
           }
-          expect(text).toContain("Sign in free for 1,000 API calls/month.");
-          expect(text).toContain("No paid subscription required.");
+          if (ua === "Claude-User") {
+            expect(text).toContain("Sign in for 1,000 free calls/month.");
+          } else {
+            expect(text).toContain("Sign in free for 1,000 API calls/month.");
+            expect(text).toContain("No paid subscription required.");
+          }
           const challenge = result._meta?.["mcp/www_authenticate"];
           if (command === "codex mcp login context7") {
             expect(challenge).toEqual([expect.stringContaining('error="insufficient_scope"')]);
@@ -2783,6 +2788,10 @@ describe("hosted monthly quota sign-in", () => {
           const aliasHint = "Use your configured server name";
           if (action === "Authenticate" || command === "codex mcp login context7") {
             expect(result.content).toMatchObject([{ text: expect.stringContaining(aliasHint) }]);
+          } else if (ua === "Claude-User") {
+            expect(text).toContain("Paste `https://mcp.context7.com/mcp/oauth`");
+            expect(text).toContain("Click **Continue** and sign in");
+            expect(text).not.toContain("claude mcp login");
           } else if (command === "!ctx7 login --opencode") {
             expect(text).toContain("Sign in with `!ctx7 login --opencode` in this chat");
             expect(text).toContain(
@@ -2918,17 +2927,17 @@ describe("hosted monthly quota sign-in", () => {
     expect(text).toContain("monthly-block");
   });
 
-  const nativeClients = [
+  const nativeClients: [string, string, string, Record<string, string>?][] = [
     ["legacy", "vscode", "Visual Studio Code/1.150.0"],
     ["legacy", "Claude-User", "Claude-User"],
-    ["modern", "claude-code", "Claude-User"],
+    ["modern", "claude-code", "Claude-User", { "com.anthropic/session": "example" }],
     ["modern", "claude-ai", "codex-mcp-client/1"],
     ["modern", "claude-desktop", "node/1"],
     ["modern", "Visual Studio Code - Insiders", "codex-mcp-client/1"],
   ];
   test.each(nativeClients)(
     "%s %s can sign in and retry the blocked lookup with OAuth",
-    async (era, name, ua) => {
+    async (era, name, ua, meta) => {
       const client = new Client(
         { name, version: "1" },
         { versionNegotiation: { mode: era === "modern" ? { pin: "2026-07-28" } : "legacy" } }
@@ -2957,6 +2966,7 @@ describe("hosted monthly quota sign-in", () => {
           client.callTool({
             name: QUERY_DOCS_TOOL,
             arguments: { libraryId: "/vercel/next.js", query },
+            _meta: meta,
           });
         expect(await docs("ordinary")).toMatchObject({ content: [{ text: STUB_DOCS }] });
         expect(await docs("short-limit")).toMatchObject({
