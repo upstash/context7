@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { indexingAnswer, isEmptyCodeResult, retryMinutes } from "../src/lib/api.js";
 import { repoTarget } from "../src/lib/code-tool-args.js";
-import { diffRequest, grepRequest, rewriteCodeHints } from "../src/lib/code-tools.js";
+import { diffRequest, grepRequest, readRequest, rewriteCodeHints } from "../src/lib/code-tools.js";
 
 const HEADER =
   "Library: /colinhacks/zod at v3.24.2 (commit 0123456789ab, the commit the docs were built from) | License: MIT";
@@ -99,6 +99,20 @@ describe("rewriteCodeHints", () => {
     );
   });
 
+  test("distinguishes a starting line from a one-line range", () => {
+    expect(rewriteCodeHints("Next: read: a.ts#L10 | more: offset 20")).toBe(
+      'Next: read-code with file_path "a.ts", offset 10 | more: offset 20'
+    );
+    expect(rewriteCodeHints("Next: read: a.ts#L10-L10")).toBe(
+      'Next: read-code with file_path "a.ts", offset 10, limit 1'
+    );
+    const input = { repo: "koajs/koa", file_path: "a.ts", offset: 10 };
+    expect(readRequest(input)).toMatchObject({ request: { path: "a.ts#L10" } });
+    expect(readRequest({ ...input, limit: 1 })).toMatchObject({
+      request: { path: "a.ts#L10-L10" },
+    });
+  });
+
   test("turns a Next: read hint into a read-code call", () => {
     expect(rewriteCodeHints("Next: read: src/client.ts#L40-L80 | more: offset 20")).toBe(
       'Next: read-code with file_path "src/client.ts", offset 40, limit 41 | more: offset 20'
@@ -108,13 +122,22 @@ describe("rewriteCodeHints", () => {
     );
   });
 
+  test("keeps the full selector when a read needs another page", () => {
+    expect(rewriteCodeHints("Next: read: a.ts#L10-L209")).toBe(
+      'Next: read-code with file_path "a.ts", offset 10, limit 200'
+    );
+    expect(rewriteCodeHints("Next: read: a.ts#L10-L210 | more: offset 20")).toBe(
+      'Next: read-code with file_path "a.ts#L10-L210" | more: offset 20'
+    );
+  });
+
   test("turns the diff API's hints into code tool calls", () => {
     expect(
       rewriteCodeHints(
         'One hunk of src/a.ts is larger than max_patch_bytes and was cut. Read the rest with query-code operation "read" and path "src/a.ts#L10-L400".'
       )
     ).toBe(
-      'One hunk of src/a.ts is larger than max_patch_bytes and was cut. Read the rest with read-code with file_path "src/a.ts", offset 10, limit 391.'
+      'One hunk of src/a.ts is larger than max_patch_bytes and was cut. Read the rest with read-code with file_path "src/a.ts#L10-L400".'
     );
     expect(rewriteCodeHints("Source code diff failed. Use query-code for now.")).toBe(
       "Source code diff failed. Use grep-code or read-code for now."

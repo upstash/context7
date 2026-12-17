@@ -3,16 +3,14 @@ import { z } from "zod";
 import {
   ANNOTATIONS,
   THIRD_PARTY,
-  LIBRARY_ALIASES,
-  VERSION_KEYS,
-  withoutEmptyStrings,
+  codeArgs,
   HEAD_LIMIT_ALIASES,
   libraryFields,
   repoTarget,
   clampNumbers,
   bounded,
 } from "./code-tool-args.js";
-import { aliasArgs, type AliasMap } from "./tool-args.js";
+import type { AliasMap } from "./tool-args.js";
 import { NAVIGATION_TOOLS, type CodeTool, type NavigationOperation } from "./tool-names.js";
 import type { CodeRequest } from "./types.js";
 
@@ -148,14 +146,10 @@ function navigationTool<S extends z.ZodObject>(options: {
   limits: Parameters<typeof clampNumbers>[0];
   toRequest: (input: z.output<S>) => CodeRequest;
 }): Register {
-  const aliases = aliasArgs({
-    ...LIBRARY_ALIASES,
-    head_limit: HEAD_LIMIT_ALIASES,
-    ...options.aliases,
-  });
+  const aliases = { head_limit: HEAD_LIMIT_ALIASES, ...options.aliases };
   const clamp = clampNumbers(options.limits);
   const inputSchema = z.preprocess(
-    (args) => clamp(aliases(withoutEmptyStrings(args, VERSION_KEYS))),
+    (args, ctx) => clamp(codeArgs(args, ctx, aliases)),
     options.schema
   );
   return (server, run, operation) => {
