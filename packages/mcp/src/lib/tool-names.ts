@@ -18,6 +18,7 @@ export const CODE_TOOL_NAMES = [
 /** Supported operations in the experimental code navigation group. */
 export const CODE_NAVIGATION = "code-navigation" as const;
 export const NAVIGATION_TOOLS = {
+  calls: "find-calls",
   callers: "find-callers",
   callees: "find-callees",
   trace: "trace-call-path",
@@ -31,9 +32,14 @@ export const SOURCE_MODES = ["behavior", "implementations"] as const;
 export type SourceMode = (typeof SOURCE_MODES)[number];
 export const CODE_TASK_TOOLS = [...CODE_TOOL_NAMES, ...Object.values(NAVIGATION_TOOLS)] as const;
 export type CodeTool = (typeof CODE_TASK_TOOLS)[number];
-export const NAVIGATION_OPERATION_BY_TOOL = Object.fromEntries(
+const NAVIGATION_OPERATION_BY_TOOL = Object.fromEntries(
   Object.entries(NAVIGATION_TOOLS).map(([operation, tool]) => [tool, operation])
 ) as Partial<Record<CodeTool, NavigationOperation>>;
+
+/** The operation carried by both the task request and its metric. */
+export function codeTaskOperation(tool: CodeTool, mode?: SourceMode) {
+  return mode ?? NAVIGATION_OPERATION_BY_TOOL[tool] ?? "legacy";
+}
 
 /** The experimental tool that lists the source code tools. */
 export const CODE_TOOLS = "code-tools" as const;

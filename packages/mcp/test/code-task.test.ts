@@ -10,10 +10,11 @@ vi.mock("../src/lib/auth-lifecycle-telemetry.js", () => ({ recordToolCallTelemet
 vi.mock("../src/lib/telemetry-runtime.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/telemetry-runtime.js")>()),
   recordToolCallOutcome: vi.fn(),
+  recordCodeRequest: vi.fn(),
 }));
 
 import { recordToolCallTelemetry } from "../src/lib/auth-lifecycle-telemetry.js";
-import { recordToolCallOutcome } from "../src/lib/telemetry-runtime.js";
+import { recordCodeRequest, recordToolCallOutcome } from "../src/lib/telemetry-runtime.js";
 import {
   CODE_TASK_TTL_MS,
   CODE_TASK_WAIT_MS,
@@ -61,6 +62,7 @@ let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
 beforeEach(() => {
   vi.mocked(recordToolCallTelemetry).mockClear();
   vi.mocked(recordToolCallOutcome).mockClear();
+  vi.mocked(recordCodeRequest).mockClear();
   fetchMock = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", fetchMock);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -102,6 +104,65 @@ test.each([
   const { fetchCodeTask } = await import("../src/lib/api.js");
   fetchMock.mockResolvedValueOnce(result200(created({ "X-Context7-Code-Outcome": status })));
   expect((await fetchCodeTask(API_TASK, CALLER, "find-callers")).outcome).toBe(outcome);
+});
+
+test.each([
+  [409, "stale_target", "invalid"],
+  [409, "stale_page", "invalid"],
+  [404, "operation_unavailable", "unavailable"],
+] as const)(
+  "classifies %s %s on both a direct call and a replay",
+  async (status, error, outcome) => {
+    const { fetchCodeTask, fetchLibraryCode } = await import("../src/lib/api.js");
+    const message = "Use the API's recovery instructions.";
+    const reply = () => Response.json({ error, message }, { status, headers: created() });
+    fetchMock.mockResolvedValueOnce(reply()).mockResolvedValueOnce(reply());
+    const direct = await fetchLibraryCode(
+      { libraryId: "/honojs/hono", operation: "callers", pattern: "serve" },
+      CALLER,
+      "find-callers"
+    );
+    const replay = await fetchCodeTask(API_TASK, CALLER, "find-callers");
+    expect(direct).toMatchObject({ data: message, outcome });
+    expect(replay).toMatchObject({ data: message, outcome, createdAt: T0 });
+    expect(replay.ended).toBeUndefined();
+    expect(console.error).not.toHaveBeenCalled();
+  }
+);
+
+test.each([
+  [409, "stale_target", "invalid", "Resolve the target again"],
+  [409, "stale_page", "invalid", "Restart at offset zero"],
+  [404, "operation_unavailable", "unavailable", "Use query-docs"],
+] as const)(
+  "gives recovery guidance for %s %s without a message",
+  async (status, error, outcome, hint) => {
+    const { fetchCodeTask } = await import("../src/lib/api.js");
+    fetchMock.mockResolvedValueOnce(Response.json({ error }, { status }));
+    const answer = await fetchCodeTask(API_TASK, CALLER, "find-callers");
+    expect(answer).toMatchObject({ outcome, data: expect.stringContaining(hint) });
+    expect(answer.ended).toBeUndefined();
+    expect(console.error).not.toHaveBeenCalled();
+  }
+);
+
+test("cancellation keeps all 404 responses opaque because DELETE never replays the operation", async () => {
+  fetchMock.mockResolvedValueOnce(
+    Response.json({ error: "operation_unavailable", message: "Private details" }, { status: 404 })
+  );
+  await expect(cancelCodeTask(parseCodeTaskId(TASK, available), CALLER)).rejects.toThrow(
+    "Unknown task"
+  );
+});
+
+test("a replay keeps unrelated 404s indistinguishable from an unknown task", async () => {
+  const { fetchCodeTask } = await import("../src/lib/api.js");
+  fetchMock.mockResolvedValueOnce(Response.json({ error: "library_not_found" }, { status: 404 }));
+  expect(await fetchCodeTask(API_TASK, CALLER, "find-callers")).toEqual({
+    data: "",
+    outcome: "not_found",
+    ended: "unknown",
+  });
 });
 
 describe("clientDeclaresTasks", () => {
@@ -190,6 +251,10 @@ describe("getCodeTask", () => {
     expect(view.result).toEqual({ content: [{ type: "text", text: RESULT_TEXT }] });
     fetchMock.mockResolvedValueOnce(result200(created({ "X-Context7-Task-Stored": "1" })));
     expect((await poll(1200)).result).toEqual(view.result);
+    expect(vi.mocked(recordCodeRequest).mock.calls.map(([, observation]) => observation)).toEqual([
+      { tool: "grep-code", operation: "legacy", phase: "poll", result: "success", waitSeconds: 60 },
+      { tool: "grep-code", operation: "legacy", phase: "stored", result: "success" },
+    ]);
     expect(vi.mocked(recordToolCallOutcome).mock.calls).toEqual([["success"]]);
     expect(recordToolCallTelemetry).not.toHaveBeenCalled();
   });
@@ -215,6 +280,10 @@ describe("getCodeTask", () => {
     const view = await poll(60);
     expect(view.status).toBe("completed");
     expect(view.result).toEqual({ content: [{ type: "text", text: message }] });
+    expect(recordCodeRequest).toHaveBeenCalledWith(
+      expect.any(Number),
+      expect.objectContaining({ phase: "poll", result: "index_pending" })
+    );
   });
 
   test("waits on after the API's per-caller rate limit", async () => {
@@ -241,6 +310,22 @@ describe("getCodeTask", () => {
     expect((await poll(180)).status).toBe("working");
   });
 
+  test("keeps a live 503 index_failed poll working until the API stores a result", async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { error: "index_failed", message: "The source could not be indexed." },
+        { status: 503, headers: created() }
+      )
+    );
+    expect((await poll(60)).status).toBe("working");
+    expect(recordCodeRequest).toHaveBeenCalledWith(expect.any(Number), {
+      tool: "grep-code",
+      operation: "legacy",
+      phase: "poll",
+      result: "index_failed",
+    });
+  });
+
   test("completes with a stored final answer, such as a failed index, instead of waiting", async () => {
     fetchMock.mockResolvedValue(
       Response.json(
@@ -256,6 +341,14 @@ describe("getCodeTask", () => {
   test("ends after the 30 minute wait and asks for no more calls", async () => {
     fetchMock.mockResolvedValue(indexing202());
     const view = await poll(CODE_TASK_WAIT_MS / 1000);
+    expect(recordCodeRequest).toHaveBeenCalledWith(
+      expect.any(Number),
+      expect.objectContaining({
+        phase: "poll",
+        result: "expired",
+        waitSeconds: CODE_TASK_WAIT_MS / 1000,
+      })
+    );
     expect(view.status).toBe("completed");
     expect(JSON.stringify(view.result)).toContain(MESSAGE);
     expect(JSON.stringify(view.result)).toContain("answer from query-docs");

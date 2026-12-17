@@ -9,7 +9,7 @@ import {
 import type { DocsFeedback, UpgradeGuideRequest } from "./experimental-tools.js";
 import {
   DIFF_CODE_TOOL,
-  NAVIGATION_OPERATION_BY_TOOL,
+  codeTaskOperation,
   experimentalToolsFromChoice,
   GET_UPGRADE_GUIDE_TOOL,
   type CodeTool,
@@ -24,8 +24,8 @@ import { Agent, ProxyAgent, setGlobalDispatcher } from "undici";
 import { CONTEXT7_API_BASE_URL } from "./constants.js";
 import { readFileSync } from "fs";
 import tls from "tls";
-import { observeUpstreamRequest } from "./telemetry-runtime.js";
-import type { UpstreamOperation } from "./telemetry-contracts.js";
+import { observeUpstreamRequest, recordCodeRequest } from "./telemetry-runtime.js";
+import type { CodeRequestObservation, UpstreamOperation } from "./telemetry-contracts.js";
 import {
   INVALID_OAUTH_TOKEN_ERROR_CODE,
   isOpaqueOAuthToken,
@@ -64,10 +64,14 @@ async function readJson<T>(response: Response): Promise<T | undefined> {
  * @returns Error message string
  */
 async function parseErrorResponse(response: Response, context: ClientContext): Promise<string> {
-  const { apiKey } = context;
-  const json = await readJson<{ error?: string; message?: string }>(response);
+  return errorMessage(response, context, await readJson<ApiError>(response));
+}
 
-  const status = response.status;
+type ApiError = { error?: string; message?: string };
+
+function errorMessage(response: Response, context: ClientContext, json?: ApiError): string {
+  const { status } = response;
+  const { apiKey } = context;
   if (status === 401 && json?.error === "invalid_api_key") context.invalidApiKey = true;
   // On the hosted transport the auth gate answers the next request with an HTTP
   // 401 so the client refreshes its sign-in; the tool text should say so rather
@@ -327,6 +331,46 @@ export function isEmptyCodeResult(text: string): boolean {
   return EMPTY_CODE_SUMMARY.test(first.startsWith("Library: ") ? second : first);
 }
 
+// Successful responses use the outcome header. Only the listed HTTP error
+// statuses can carry the same recovery guidance in their JSON body.
+const NAVIGATION_ANSWERS: Record<
+  string,
+  { outcome: ToolCallOutcome; status?: number; fallback?: string }
+> = {
+  empty: { outcome: "not_found" },
+  ambiguous: { outcome: "invalid" },
+  unsupported: { outcome: "unavailable" },
+  inconclusive: { outcome: "unavailable" },
+  stale_target: {
+    outcome: "invalid",
+    status: 409,
+    fallback: "Resolve the target again for this snapshot.",
+  },
+  stale_page: {
+    outcome: "invalid",
+    status: 409,
+    fallback: "Restart at offset zero without the previous generation.",
+  },
+  operation_unavailable: {
+    outcome: "unavailable",
+    status: 404,
+    fallback: "This code operation is unavailable. Use query-docs instead.",
+  },
+};
+
+function navigationAnswer(code?: string | null) {
+  return code && Object.hasOwn(NAVIGATION_ANSWERS, code) ? NAVIGATION_ANSWERS[code] : undefined;
+}
+
+// Preserve the MCP outcome while distinguishing index waits from genuine empty searches.
+type CodeAnswer = ContextResponse & { indexStatus?: "index_pending" | "index_failed" };
+
+export function codeResult(answer: CodeAnswer): CodeRequestObservation["result"] {
+  if (answer.indexStatus) return answer.indexStatus;
+  if (answer.indexing) return "indexing";
+  return answer.outcome === "not_found" ? "empty" : answer.outcome;
+}
+
 /**
  * The answer for a failed /v2/code call. The next step comes from the HTTP status and the error
  * code in the JSON body, not from the message text.
@@ -335,17 +379,20 @@ async function codeErrorAnswer(
   response: Response,
   context: ClientContext,
   indexFailedHint?: string
-): Promise<ContextResponse> {
-  const body = (await response
-    .clone()
-    .json()
-    .catch(() => undefined)) as { error?: string; message?: string } | undefined;
+): Promise<CodeAnswer> {
+  const body = await readJson<ApiError>(response);
   const code = typeof body?.error === "string" ? body.error : undefined;
+  const navigation = navigationAnswer(code);
+  if (navigation?.status === response.status && navigation.fallback) {
+    const data =
+      typeof body?.message === "string" && body.message.trim() ? body.message : navigation.fallback;
+    return { data, outcome: navigation.outcome };
+  }
+  const message = errorMessage(response, context, body);
   // `index_pending` ends the wait for an index that is not coming soon (the API counts it as
   // pending, not as a failure). Any other 5xx, such as a busy code store or a gateway error, can
   // pass, so a task waits on through it.
-  if (code === "index_pending")
-    return { data: await parseErrorResponse(response, context), outcome: "not_found" };
+  if (code === "index_pending") return { data: message, outcome: "not_found", indexStatus: code };
   // A per-caller rate limit (429 `rate_limited`) also passes: a task polls again later.
   const passes = response.status >= 500 || (response.status === 429 && code === "rate_limited");
   const transient = passes ? { transient: true as const } : {};
@@ -356,11 +403,15 @@ async function codeErrorAnswer(
       outcome: "error",
       ...transient,
     };
-  const message = await parseErrorResponse(response, context);
   // For a git tag, index_failed means that the tag may not exist; the message lists the docs
   // versions, and the caller's hint says how to call again with one.
-  if (code === "index_failed" && indexFailedHint)
-    return { data: `${message} ${indexFailedHint}`, outcome: "error" };
+  if (code === "index_failed")
+    return {
+      data: indexFailedHint ? `${message} ${indexFailedHint}` : message,
+      outcome: "error",
+      indexStatus: code,
+      ...(!indexFailedHint && transient),
+    };
   if (code === "code_search_unavailable")
     return { data: `${message} Answer from query-docs.`, outcome: "error", ...transient };
   return { data: message, outcome: "error", ...transient };
@@ -392,10 +443,14 @@ export async function fetchLibraryCode(
   if (version) params.set("version", version);
   if (request.operation) params.set("operation", request.operation);
   for (const field of [
+    "scope",
+    "target",
     "to",
     "to_path",
     "max_depth",
     "max_paths",
+    "include_targets",
+    "view",
     "include_tests",
     "generation",
   ] as const) {
@@ -423,6 +478,7 @@ export async function fetchLibraryCode(
   // A task's replay does not repeat its request: its message names the docs versions anyway.
   const hasVersion = !!request.version || request.libraryId.split("/").filter(Boolean).length > 2;
   return fetchCodeApi("/v2/code", params, context, "fetch_code", tool, {
+    mode: request.operation ?? "legacy",
     indexFailedHint: hasVersion
       ? `Call ${tool} again with one of the docs versions in this message, or without version.`
       : undefined,
@@ -454,6 +510,7 @@ export function fetchLibraryDiff(
   if (request.head_limit !== undefined) params.set("head_limit", String(request.head_limit));
   if (request.offset) params.set("offset", String(request.offset));
   return fetchCodeApi("/v2/code/diff", params, context, "fetch_code_diff", DIFF_CODE_TOOL, {
+    mode: request.view ?? "api",
     indexFailedHint: `Call ${DIFF_CODE_TOOL} again with base and version set to tags of the repository, such as the docs versions in this message.`,
   });
 }
@@ -464,22 +521,31 @@ async function fetchCodeApi(
   params: URLSearchParams,
   context: ClientContext,
   operation: UpstreamOperation,
-  tool: McpTool,
-  options: { indexFailedHint?: string }
+  tool: CodeRequestObservation["tool"],
+  options: { mode: CodeRequestObservation["operation"]; indexFailedHint?: string }
 ): Promise<ContextResponse> {
+  const startedAt = performance.now();
+  let answer: CodeAnswer;
   try {
     const url = new URL(`${CONTEXT7_API_BASE_URL}${path}?${params}`);
     const headers = generateHeaders(context);
     const abortSignal = AbortSignal.timeout(API_TIMEOUT_MS);
-    return await observeUpstreamRequest(
+    answer = await observeUpstreamRequest(
       operation,
       () => fetch(url, { headers, signal: abortSignal }),
       (response) => codeAnswer(response, context, tool, options.indexFailedHint),
       { abortSignal }
     );
   } catch (error) {
-    return codeRequestFailed(error);
+    answer = codeRequestFailed(error);
   }
+  recordCodeRequest(startedAt, {
+    tool,
+    operation: options.mode,
+    phase: "call",
+    result: codeResult(answer),
+  });
+  return answer;
 }
 
 /** A request to the code API that got no answer: a timeout or a network error. */
@@ -495,7 +561,7 @@ async function codeAnswer(
   context: ClientContext,
   tool: McpTool,
   indexFailedHint?: string
-): Promise<ContextResponse> {
+): Promise<CodeAnswer> {
   readPromptSignal(response, context);
   if (response.status === 202) {
     const body = (await response.json().catch(() => ({}))) as {
@@ -507,7 +573,7 @@ async function codeAnswer(
     const retryAfter = typeof body.retryAfter === "number" ? body.retryAfter : undefined;
     return {
       data: indexingAnswer(body.message, tool, retryAfter, retryMinutes(body)),
-      // No "indexing" outcome exists: telemetry counts it with the empty results.
+      // Keep the existing MCP outcome. The code request metric separates index waits.
       outcome: "not_found",
       indexing: {
         retryAfter,
@@ -523,21 +589,13 @@ async function codeAnswer(
   }
   const text = await response.text();
   if (!text) return { data: "No source results for this query.", outcome: "not_found" };
-  switch (response.headers.get("X-Context7-Code-Outcome")) {
-    case "empty":
-      return { data: text, outcome: "not_found" };
-    case "stale_target":
-    case "ambiguous":
-      return { data: text, outcome: "invalid" };
-    case "unsupported":
-    case "inconclusive":
-      return { data: text, outcome: "unavailable" };
-  }
+  const navigation = navigationAnswer(response.headers.get("X-Context7-Code-Outcome"));
+  if (navigation) return { data: text, outcome: navigation.outcome };
   return { data: text, outcome: isEmptyCodeResult(text) ? "not_found" : "success" };
 }
 
 /** What the API answered for a task (GET or DELETE /v2/code/tasks/{id}). */
-export type CodeTaskAnswer = ContextResponse & {
+export type CodeTaskAnswer = CodeAnswer & {
   /** When the task was created, Unix milliseconds (`X-Context7-Task-Created`). */
   createdAt?: number;
   /** The answer was read from the task, not from a new run of its request. */
@@ -560,7 +618,7 @@ export async function fetchCodeTask(
   try {
     const url = new URL(`${CONTEXT7_API_BASE_URL}/v2/code/tasks/${encodeURIComponent(taskId)}`);
     const headers = generateHeaders(context);
-    headers["X-Context7-Code-Operation"] = mode ?? NAVIGATION_OPERATION_BY_TOOL[tool] ?? "legacy";
+    headers["X-Context7-Code-Operation"] = codeTaskOperation(tool, mode);
     const abortSignal = AbortSignal.timeout(API_TIMEOUT_MS);
     return await observeUpstreamRequest(
       "fetch_code",
@@ -568,11 +626,22 @@ export async function fetchCodeTask(
       async (response): Promise<CodeTaskAnswer> => {
         const created = Number(response.headers.get("X-Context7-Task-Created"));
         const createdAt = Number.isFinite(created) && created > 0 ? created : undefined;
-        if (response.status === 404) return { data: "", outcome: "not_found", ended: "unknown" };
+        const stored = response.headers.get("X-Context7-Task-Stored") === "1";
+        if (response.status === 404) {
+          // DELETE checks ownership and cancels without replaying the operation.
+          // Only a live GET can return the operation's own 404.
+          if (method === "GET") {
+            const answer = await codeErrorAnswer(response, context);
+            if (answer.outcome === "unavailable") {
+              readPromptSignal(response, context);
+              return { ...answer, createdAt, stored };
+            }
+          }
+          return { data: "", outcome: "not_found", ended: "unknown" };
+        }
         if (response.status === 410)
           return { data: "", outcome: "not_found", ended: "cancelled", createdAt };
         if (method === "DELETE") return { data: "", outcome: "success" };
-        const stored = response.headers.get("X-Context7-Task-Stored") === "1";
         return { ...(await codeAnswer(response, context, tool)), createdAt, stored };
       },
       { abortSignal }

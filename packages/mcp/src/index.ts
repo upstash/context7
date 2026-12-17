@@ -18,6 +18,7 @@ import {
   extractClientInfoFromUserAgent,
   envelopeClientInfo,
   clientConversationId,
+  userAgentLabel,
 } from "./lib/utils.js";
 import express from "express";
 import { Command, InvalidArgumentError, Option } from "commander";
@@ -39,7 +40,6 @@ import {
   CODE_TOOLS,
   QUERY_DOCS_TOOL,
   RESOLVE_LIBRARY_ID_TOOL,
-  SUBMIT_DOCS_FEEDBACK_TOOL,
   type ResolvedExperimentalTools,
 } from "./lib/tool-names.js";
 import {
@@ -47,9 +47,9 @@ import {
   loadInstructionsExperiment,
 } from "./lib/instructions-experiment.js";
 import { aliasArgs, GLOBAL_ALIASES, QUERY_DOCS_ALIASES } from "./lib/tool-args.js";
-import { resolveExperimentalTools, navigationInstructions } from "./lib/code-navigation.js";
+import { resolveExperimentalTools } from "./lib/code-navigation.js";
 import { registerExperimentalTools } from "./lib/experimental-tools.js";
-import { serverInstructions } from "./lib/server-instructions.js";
+import { sessionInstructions } from "./lib/server-instructions.js";
 import { queryDocsDescription, resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
 import { TASKS_EXTENSION } from "./lib/code-task.js";
 import { installProcessShutdown } from "./lib/process-shutdown.js";
@@ -334,7 +334,7 @@ function createMcpServer(
   signedIn: boolean,
   teamMember?: TeamMember
 ) {
-  const { enabled, navigation } = experimentalTools;
+  const { enabled } = experimentalTools;
   const session = instructionsExperiment.sessionConfig(requestContext.getStore()?.instructionsArm);
   // The lists also differ by arm while the instructions A/B test runs.
   const callerHint =
@@ -374,12 +374,7 @@ function createMcpServer(
       "resources/templates/list": STATIC_CACHE_HINT,
       "server/discover": callerHint,
     },
-    instructions: serverInstructions({
-      base: session.instructions,
-      codeTools: enabled.has(CODE_TOOLS),
-      feedbackRequest: enabled.has(SUBMIT_DOCS_FEEDBACK_TOOL),
-      navigation: navigationInstructions(navigation, experimentalTools.sourceModes),
-    }),
+    instructions: sessionInstructions(experimentalTools, session),
   };
   const server = mcpInstrumentation
     ? mcpInstrumentation.createServer(serverInfo, serverOptions, mcpContext)
@@ -643,13 +638,19 @@ async function main() {
         // The SDK reports each 4xx answer to a malformed client request as a new
         // Error whose stack only names SDK internals, so those log
         // their message alone. If the SDK rewords them, the stacks come back.
-        onerror: (error) =>
-          console.error(
-            "MCP handler error:",
-            error instanceof Error && /^(Rejected |Unsupported Media Type)/.test(error.message)
-              ? error.message
-              : error
-          ),
+        // The message names the missing header but not who sent it, so the request's
+        // User-Agent is added, as the same label the metrics use.
+        onerror: (error) => {
+          if (error instanceof Error && /^(Rejected |Unsupported Media Type)/.test(error.message)) {
+            console.error(
+              "MCP handler error:",
+              error.message,
+              `userAgent=${userAgentLabel(requestContext.getStore()?.clientInfo)}`
+            );
+            return;
+          }
+          console.error("MCP handler error:", error);
+        },
       }
     );
     const mcpHandler = mcpInstrumentation
