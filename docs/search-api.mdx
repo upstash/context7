@@ -76,7 +76,11 @@ curl -G "https://context7.com/api/v3/search" \
 | `language` | A programming language to prefer, such as `TypeScript`. It is a preference, so language-neutral documentation can still appear.                                 |
 | `type`     | `txt` (default) or `json`.                                                                                                                                      |
 
+A `library` name that matches a known package — an npm or PyPI name such as `@tanstack/react-table` or `python-dotenv` — is resolved to its indexed documentation. The `X-Context7-Search-Hint` response header is `exact` when a hint was routed this way and `fuzzy` when it went through a plain name search instead. The header is absent when no hint was given.
+
 With one `library`, Search serves the requested version. If no indexed tag matches it, Search serves the newest stable release of the same line when that release is newer than the request, or the current documentation. The `X-Context7-Search-Version` response header is then `unverified` (with `type=json`, also `version.status`).
+
+With `type=json`, each entry in `version.libraries` also carries `servedFrom`, which says how the served documentation was chosen: `tag` for a matching or fallback release, `latest` for the default indexed release, `source` when the source identifies its own version, and `current` for untagged documentation.
 
 If nothing matches, the API returns `404 no_documentation_found`. Treat it as an empty result.
 
