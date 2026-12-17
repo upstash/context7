@@ -85,7 +85,7 @@ If you reach the monthly anonymous limit on `https://mcp.context7.com/mcp`, foll
 - **Codex CLI:** Type `/mcp login context7` in the current chat.
 - **T3 Code with Codex:** Run `codex mcp login context7` in a terminal on the machine running Codex, not in chat. If Codex runs remotely, use `codex mcp login context7 --no-browser` and follow the terminal prompts. After approval, retry in the same thread. If the limit still appears, open the T3 Code command palette, select **Restart agent session**, and reply “retry”. This keeps the conversation.
 - **Gemini CLI:** Type `/mcp auth context7`.
-- **OpenCode:** For the hosted `/mcp` connection, type `!ctx7 login --opencode` in the OpenCode chat (or `!npx -y ctx7@latest login --opencode` without the CLI). The leading `!` switches to shell mode. Approve in your browser and reply `retry`. For a custom name, type `!ctx7 login --opencode my-server`. The plain `opencode mcp auth` command can report success without asking for approval on an anonymous connection.
+- **OpenCode:** For the hosted `/mcp` connection, type `!ctx7 login --opencode` in the OpenCode chat. If `ctx7` is missing or reports `unknown option '--opencode'`, type `!npx -y ctx7@latest login --opencode` instead. The leading `!` switches to shell mode. Approve in your browser and reply `retry`. For a custom name, type `!ctx7 login --opencode my-server`. The plain `opencode mcp auth` command can report success without asking for approval on an anonymous connection.
 
 Use your configured server name if it differs from `context7`. Approve in your browser, then ask the agent to retry if it doesn't resume. If your client doesn't support sign-in, configure a [free API key](https://context7.com/dashboard).
 

@@ -292,7 +292,7 @@ function quotaSignIn(meta: unknown, ctx: ClientContext, userAgent: string | null
       return cliSignIn("Type `/mcp auth context7` in Gemini CLI.");
     case "opencode":
       return {
-        message: `${limit} Sign in with \`!ctx7 login --opencode\` in this chat (or \`!npx -y ctx7@latest login --opencode\` if ctx7 is not installed). Approve in your browser, then reply “retry” in this chat. If the server is named differently, append its name after --opencode.`,
+        message: `${limit} Sign in with \`!ctx7 login --opencode\` in this chat. If ctx7 is missing or reports an unknown --opencode option, use \`!npx -y ctx7@latest login --opencode\` instead. Approve in your browser, then reply “retry” in this chat. If the server is named differently, append its name after --opencode.`,
       };
     case "claude":
     case "claude-ai":

@@ -2785,7 +2785,9 @@ describe("hosted monthly quota sign-in", () => {
             expect(result.content).toMatchObject([{ text: expect.stringContaining(aliasHint) }]);
           } else if (command === "!ctx7 login --opencode") {
             expect(text).toContain("Sign in with `!ctx7 login --opencode` in this chat");
-            expect(text).toContain("`!npx -y ctx7@latest login --opencode`");
+            expect(text).toContain(
+              "If ctx7 is missing or reports an unknown --opencode option, use `!npx -y ctx7@latest login --opencode` instead."
+            );
             expect(text).toContain("Approve in your browser");
             expect(text).not.toContain("opencode mcp auth context7");
           } else if (command === "/mcp auth docs") {
