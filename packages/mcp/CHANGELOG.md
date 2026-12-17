@@ -1,5 +1,12 @@
 # @upstash/context7-mcp
 
+## 4.9.14
+
+### Patch Changes
+
+- 42c2d12: Measure MCP code request latency with finer Prometheus buckets between 50 ms and 2.5 seconds.
+- c2b859d: Guide agents to the right tool for each question when the full experimental catalog is enabled.
+
 ## 4.9.13
 
 ### Patch Changes
