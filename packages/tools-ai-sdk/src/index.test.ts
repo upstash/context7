@@ -1,5 +1,6 @@
-import { describe, test, expect } from "vitest";
+import { describe, test, expect, vi } from "vitest";
 import { generateText, stepCountIs, tool } from "ai";
+import { MockLanguageModelV3 } from "ai/test";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { z } from "zod";
 import {
@@ -141,6 +142,59 @@ describe("@upstash/context7-tools-ai-sdk", () => {
       expect(toolNames).toContain("resolveLibraryId");
       expect(toolNames).toContain("queryDocs");
     }, 60000);
+
+    test("should leave a step for the answer after three calls to each tool", async () => {
+      vi.stubGlobal("fetch", async (url: string) =>
+        String(url).includes("libs/search")
+          ? Response.json({ results: [{ id: "/vercel/next.js", title: "Next.js" }] })
+          : new Response("stub documentation", { headers: { "content-type": "text/plain" } })
+      );
+      const resolve = ["resolveLibraryId", { query: "routing", libraryName: "Next.js" }] as const;
+      const docs = ["queryDocs", { libraryId: "/vercel/next.js", query: "routing" }] as const;
+      const calls = [resolve, resolve, resolve, docs, docs, docs];
+      let i = 0;
+      const mockModel = new MockLanguageModelV3({
+        doGenerate: async () => {
+          const call = calls[i++];
+          return {
+            content: call
+              ? [
+                  {
+                    type: "tool-call" as const,
+                    toolCallId: `c${i}`,
+                    toolName: call[0],
+                    input: JSON.stringify(call[1]),
+                  },
+                ]
+              : [{ type: "text" as const, text: "ANSWER" }],
+            finishReason: {
+              unified: call ? ("tool-calls" as const) : ("stop" as const),
+              raw: undefined,
+            },
+            usage: {
+              inputTokens: {
+                total: 1,
+                noCache: undefined,
+                cacheRead: undefined,
+                cacheWrite: undefined,
+              },
+              outputTokens: { total: 1, text: undefined, reasoning: undefined },
+            },
+            warnings: [],
+          };
+        },
+      });
+
+      try {
+        const agent = new Context7Agent({ model: mockModel, apiKey: "ctx7sk-test" });
+        const result = await agent.generate({ prompt: "question" });
+
+        expect(result.finishReason).toBe("stop");
+        expect(result.text).toBe("ANSWER");
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
   });
 
   describe("Prompt exports", () => {
