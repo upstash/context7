@@ -464,6 +464,16 @@ test("library ids are accepted as /owner/repo, owner/repo or a context7.com URL"
   expect(() => normalizeLibraryId("acme")).toThrow(/not a library id/);
 });
 
+test("a copied context7.com library URL drops its query, fragment and trailing slash", () => {
+  for (const value of [
+    "https://context7.com/acme/docs?tab=code",
+    "https://context7.com/acme/docs#readme",
+    "https://context7.com/acme/docs/?tab=code",
+  ]) {
+    expect(normalizeLibraryId(value)).toBe("/acme/docs");
+  }
+});
+
 test("poll stops at a final state or at the deadline", async () => {
   const states = ["processing", "processing", "complete"];
   let calls = 0;
