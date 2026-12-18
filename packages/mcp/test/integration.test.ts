@@ -3561,7 +3561,11 @@ describe("code tools", () => {
     const file = "src/types.ts";
     try {
       for (const [file_path, args, expected] of [
-        [file, { offset: "3245" }, "#L3245"],
+        [file, { offset: 0 }, "#L1"],
+        [file, { offset: "0", limit: 2 }, "#L1-L2"],
+        [file, { offset: "", limit: "" }, ""],
+        [file, { offset: "", limit: 2 }, "#L1-L2"],
+        [file, { offset: "3245", limit: "" }, "#L3245"],
         [file, { limit: 199 }, "#L1-L199"],
         [file, { limit: 10_000 }, "#L1-L10000"],
         [file, { offset: 3245, limit: 200 }, "#L3245-L3444"],
@@ -3575,10 +3579,11 @@ describe("code tools", () => {
         expect(query?.get("path")).toBe(file + expected);
       }
       for (const extra of [
-        { offset: 0 },
+        { offset: -1 },
         { offset: 1.5 },
         { offset: "1e2" },
         { offset: 10_000_001 },
+        { limit: 0 },
         { limit: -1 },
         { limit: "2.5" },
         { limit: "0x10" },
@@ -3591,7 +3596,7 @@ describe("code tools", () => {
       ]) {
         const invalid = await sent(client, "read-code", { repo, file_path: file, ...extra });
         expect(invalid.result.isError, JSON.stringify(extra)).toBe(true);
-        if ("offset" in extra && extra.offset === 0)
+        if ("offset" in extra && extra.offset === -1)
           expect(JSON.stringify(invalid.result.content)).toContain("1-based");
         expect(invalid.query).toBeUndefined();
       }
@@ -3605,7 +3610,8 @@ describe("code tools", () => {
     const repo = "koajs/koa";
     try {
       const url = `https://github.com/${repo}/blob/main/lib/context.js`;
-      for (const file_path of ["src/a#b.ts", "src/a#b.ts#L10-L20"]) {
+      // Check what the client forwards. The server resolves filenames and fragments.
+      for (const file_path of ["src/a#b.ts", "src/a#b.ts#L10-L20", "README.md#installation"]) {
         const { query } = await sent(client, "read-code", { repo, file_path });
         expect(query?.get("path")).toBe(file_path);
       }

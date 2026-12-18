@@ -73,15 +73,24 @@ function codeRevision(raw: string, repo: unknown) {
   return target && target.libraryId === repo ? target.version : undefined;
 }
 
+export function numericArg(value: string) {
+  return value.trim() ? Number(value) : value;
+}
+
+export const PAGE_NORMALIZERS = { head_limit: numericArg };
+
+interface CodeArgOptions {
+  allowBlank?: readonly string[];
+  normalize?: Record<string, (value: string) => string | number>;
+  commitFallback?: boolean;
+}
+
 /** Resolve every supplied spelling before validation. A secondary repository URL can also pin a revision. */
 export function codeArgs(
   raw: unknown,
   ctx: z.core.$RefinementCtx,
   aliases: AliasMap,
-  {
-    keepEmpty = [],
-    commitFallback = false,
-  }: { keepEmpty?: readonly string[]; commitFallback?: boolean } = {}
+  { allowBlank = [], normalize = PAGE_NORMALIZERS, commitFallback = false }: CodeArgOptions = {}
 ) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const args: Record<string, unknown> = { ...raw };
@@ -90,7 +99,7 @@ export function codeArgs(
 
   // Some clients send empty placeholders. Never let one mask a supplied alias.
   for (const key of Object.keys(args)) {
-    if (args[key] === "" && !keepEmpty.includes(key)) delete args[key];
+    if (args[key] === "") delete args[key];
   }
   const fields: AliasMap = {
     ...LIBRARY_ALIASES,
@@ -105,6 +114,7 @@ export function codeArgs(
     delete args.commit;
   let ref: string | undefined;
   for (const [field, alternatives] of Object.entries(fields)) {
+    const convert = normalize[field];
     const keys = [field, ...alternatives].filter((key) => Object.hasOwn(args, key));
     for (const key of keys) {
       let value = args[key];
@@ -122,16 +132,9 @@ export function codeArgs(
         const revision = codeRevision(value, args.repo);
         if (!revision) issue(key, "Pass a version of the requested repository.");
         else value = revision;
-      } else if ((field === "path" || field === "file_path") && typeof value === "string") {
-        value = value.trim().replace(/^(?:\.\/)+(?=.)/, "");
-      } else if (
-        ["-A", "-B", "-C", "head_limit"].includes(field) &&
-        typeof value === "string" &&
-        value.trim()
-      ) {
-        value = Number(value);
       }
-      if (typeof value === "string" && !value.trim() && field !== "pattern")
+      if (typeof value === "string" && convert) value = convert(value);
+      if (typeof value === "string" && !value.trim() && !allowBlank.includes(field))
         issue(key, `Supply a nonempty ${field}.`);
       if (key === keys[0]) args[field] = value;
       else if (value !== args[field])
@@ -157,7 +160,7 @@ export function clampNumbers(limits: Record<string, readonly [number, number]>) 
     const out: Record<string, unknown> = { ...(args as Record<string, unknown>) };
     for (const [key, [min, max]] of Object.entries(limits)) {
       const raw = out[key];
-      const value = typeof raw === "string" && raw.trim() !== "" ? Number(raw) : raw;
+      const value = typeof raw === "string" ? numericArg(raw) : raw;
       if (typeof value !== "number" || !Number.isFinite(value)) continue;
       out[key] = Math.min(max, Math.max(min, Math.trunc(value)));
     }
