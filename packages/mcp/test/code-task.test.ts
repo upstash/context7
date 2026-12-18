@@ -528,6 +528,26 @@ describe("over MCP", () => {
     expect(vi.mocked(recordToolCallTelemetry).mock.calls).toEqual([[CALLER, "not_found"]]);
   });
 
+  test.each([
+    [{ "-C": 30 }, "-C"],
+    [{ context_lines: "10" }, ""],
+    [{ after_context: "11", before_context: 10, context: 12 }, "-A, -C"],
+  ] as const)("only reports reduced context in a deferred grep for %j", async (args, capped) => {
+    fetchMock.mockResolvedValueOnce(indexing202(45, API_TASK));
+    const name = "grep-code";
+    const { result } = await rpc(
+      "tools/call",
+      { name, arguments: { repo: "example/retry-kit", pattern: "send", ...args } },
+      { name, tasks: true }
+    );
+    expect(result?.taskId).toBe(TASK);
+    expect(calledUrl().searchParams.get("context")).toBe("10");
+    if (capped)
+      expect(result?.statusMessage).toContain(`Maximum context for ${capped} is 10 lines`);
+    else expect(result?.statusMessage).not.toContain("Maximum context");
+    expect(result?.statusMessage).toContain(MESSAGE);
+  });
+
   test("an API that names no task gives the text, also to a client that declared tasks", async () => {
     fetchMock.mockResolvedValue(indexing202());
     const { result } = await grep(true);

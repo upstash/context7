@@ -138,12 +138,14 @@ Without the MCP server, the `ctx7 get-upgrade-guide` command returns the same gu
 
 With source code search on, the server lists 4 tools: `grep-code`, `glob-code`, `read-code` and `find-symbol`. `resolve-library-id` marks the libraries whose source they can search with `Source code: searchable with grep-code, glob-code, read-code and find-symbol`. The agent uses them when the docs do not answer an exact question, such as a signature, a default value, an option name, or where an error message comes from. They search and read the library's source at the commit its docs describe. They also read any public GitHub repository that has no Context7 library, at its default branch head.
 
-The first three take the parameters of the Grep, Glob and Read tools that coding agents already have, so agents use them like their own tools. Each also takes `repo` and `version`:
+All four tools accept `repo` and `version`. They reject unsupported fields and conflicting selectors before sending a request. For example, use `glob` instead of `include` with `grep-code`.
 
 | Field | Description |
 | --- | --- |
 | `repo` | A public GitHub repository as `owner/repo` or its URL, such as `colinhacks/zod` or `https://github.com/colinhacks/zod`, or a Context7 library ID built from a Git repository. `/websites/...` and `/llmstxt/...` libraries have no source. A library ID that was redirected is followed to the library it now points to. The older name `libraryId` still works |
 | `version` | A git tag, such as `v3.24.2`, optional. Without it, or with `latest`, the library's newest release, or the commit the docs were built from when the library has no such release; for a repository with no Context7 library, its default branch head. A `/tree/<ref>` URL in `repo` gives its ref as the version. A tag that is not a docs version is indexed on first use. A scoped package's release tag starts with `@`, such as `@biomejs/biome@2.6.10`. On a public GitHub repository, 7 to 11 digits of a commit hash, such as `5616c73`, are resolved to the full commit; a hash GitHub does not resolve, or one that names more than one commit, answers `404 version_not_found`, and when GitHub cannot be asked the tools answer `503 code_search_unavailable` |
+
+Use one revision per request. You can also specify `version` as `tag`, `libraryVersion`, `commit`, `revision`, `ref` or `sha`. These values must agree with each other and with any revision in the repository URL. For example, a GitHub URL ending in `/tree/main` conflicts with `version: "v2"`.
 
 Each tool also accepts the following fields.
 
@@ -151,8 +153,12 @@ Each tool also accepts the following fields.
 | --- | --- | --- |
 | `grep-code` | Searches file contents, like ripgrep | `pattern` (a regex or a question when `behavior: true`), `behavior`, `path`, `glob`, `type` (such as `ts` or `py`), `output_mode` (`content`, `files_with_matches` or `count`), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `multiline`, `head_limit`, `offset` |
 | `glob-code` | Finds files by name. With `path` and no `pattern`, lists the files and folders of that folder | `pattern` (a glob such as `**/*client*.ts`), `path`, `head_limit`, `offset` |
-| `read-code` | Reads numbered lines of a file | `file_path`, `offset` (the first line), `limit` (at most 200 lines) |
+| `read-code` | Reads numbered lines of a file | `file_path`, `offset` (the first line, starting at 1), `limit` (the number of lines, up to 200 per page) |
 | `find-symbol` | Finds where a symbol is defined (`definition`), where it is used (`references`), which symbols implement it (`implementations`), or the symbols of a file or the library's exported API (`outline`) | `operation`, `symbol`, `path`, `at`, `scope`, `target`, `glob`, `output_mode`, `head_limit`, `offset` |
+
+For `read-code`, paste a location such as `src/client.ts:10-20` or `src/client.ts#L10C2-L20C5` into `file_path`. Both select whole lines 10 through 20. A single anchor such as `src/client.ts#L10` starts a page at line 10. Use `limit: 1` to read only that line.
+
+Use positive whole numbers for `offset` and `limit` in `read-code`. Decimal strings such as `"10"` also work. For compatibility, `offset: 0` starts at line 1 and empty strings count as omitted fields. The tool rejects negative numbers, fractions, `limit: 0` and conflicting ranges. For longer reads, follow the next page hint to keep the original end line.
 
 A library's source follows its docs, so when the docs stop updating, the indexed commit stops too. When the answer is the default branch's code (the library has no release, or you name the branch) and both that commit and the docs are over 30 days old, the answer says so, with a note after the header such as `Note: this code is 425 days old (docs last updated 2025-09-12). Newer commits on main are not indexed, so recent changes are missing. Check the repository or query-docs for anything newer.` A release, a pinned commit, or a version whose docs are unknown or recent gets no note. With `ctx7 code --json`, the same case adds a `stale` object with `commitAgeDays`, `docsUpdatedAt` and, when known, `branch`.
 
@@ -218,7 +224,7 @@ With source code diff on, the server lists a `diff-code` tool, and also the [sou
 | --- | --- |
 | `repo` | The repository, as for the [source code search](#source-code-search) tools |
 | `base` | The older version: a git tag, such as `v3.22.0`. A tag is indexed on first use |
-| `version` | The newer version: a git tag, such as `v3.23.0`, optional. Without it, the version the latest docs describe |
+| `version` | The newer version, such as `v3.23.0`. An explicit target takes precedence over a copied `commit`. If you omit both, the tool uses the version the latest docs describe |
 | `view` | `api` lists the changed symbols (default). `name-status` and `stat` list the changed files, like `git diff --name-status` and `--stat`. `patch` shows the unified diff |
 | `only_breaking` | With `api`, only the possibly breaking changes. "Possibly breaking" comes from signatures only, so it does not prove compatibility |
 | `symbol` | Only this symbol and its members, such as `ZodString.email`, with `api` or `patch` |

@@ -3,9 +3,9 @@ import { QUERY_DOCS_ALIASES, type AliasMap } from "./tool-args.js";
 import { safeDecode } from "./skill-uri.js";
 
 /** `libraryId` was the field's name before `repo`; agents still send it and its docs-tool spellings. */
-export const LIBRARY_ALIASES: AliasMap = {
+const LIBRARY_ALIASES: AliasMap = {
   repo: ["libraryId", ...QUERY_DOCS_ALIASES.libraryId, "repository", "gitRepo", "repoUrl"],
-  version: ["tag", "libraryVersion"],
+  version: ["tag", "libraryVersion", "commit", "revision", "ref", "sha"],
 };
 
 export const libraryFields = {
@@ -50,6 +50,105 @@ export function repoTarget(
   return { libraryId: input, version };
 }
 
+// Match /v2/code's splitLibraryVersion before comparing aliases. Only the repository
+// is case-insensitive. A tag can contain slashes or start with @ (scoped packages).
+function sourceTarget(raw: string) {
+  const target = repoTarget(raw, undefined);
+  const [owner, second, ...rest] = target.libraryId.split("/").filter(Boolean);
+  if (!owner || !second || !/^[\w.-]+$/.test(owner) || owner === "." || owner === "..")
+    return target;
+  const at = second.indexOf("@");
+  // Only a Context7 ID or URL has a version segment. In another host's path such as
+  // gitlab.com/acme/widgets, the third segment is part of the repository.
+  if (at < 0 && rest.length && !target.libraryId.startsWith("/")) return target;
+  const repo = at < 0 ? second : second.slice(0, at);
+  const tag = (at < 0 ? rest : [second.slice(at + 1), ...rest]).join("/");
+  if (!repo || (at >= 0 && !tag)) return target;
+  return {
+    libraryId: `/${owner}/${repo}`.toLowerCase(),
+    version: target.version ?? (tag || undefined),
+  };
+}
+
+export function numericArg(value: string) {
+  return value.trim() ? Number(value) : value;
+}
+
+export const PAGE_NORMALIZERS = { head_limit: numericArg };
+
+interface CodeArgOptions {
+  allowBlank?: readonly string[];
+  normalize?: Record<string, (value: string) => string | number>;
+  commitFallback?: boolean;
+}
+
+/** Resolve every supplied spelling before validation. A secondary repository URL can also pin a revision. */
+export function codeArgs(
+  raw: unknown,
+  ctx: z.core.$RefinementCtx,
+  aliases: AliasMap,
+  { allowBlank = [], normalize = PAGE_NORMALIZERS, commitFallback = false }: CodeArgOptions = {}
+) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const args: Record<string, unknown> = { ...raw };
+  const issue = (key: string, message: string) =>
+    ctx.addIssue({ code: "custom", path: [key], message });
+
+  // Some clients send empty placeholders. Never let one mask a supplied alias.
+  for (const key of Object.keys(args)) {
+    if (args[key] === "") delete args[key];
+  }
+  const fields: AliasMap = {
+    ...LIBRARY_ALIASES,
+    ...aliases,
+    version: [...LIBRARY_ALIASES.version, ...(aliases.version ?? [])],
+  };
+  // A diff may pair a copied result's commit with an explicit target version.
+  if (
+    commitFallback &&
+    ["version", ...fields.version].some((key) => key !== "commit" && Object.hasOwn(args, key))
+  )
+    delete args.commit;
+  let ref: string | undefined;
+  for (const [field, alternatives] of Object.entries(fields)) {
+    const convert = normalize[field];
+    const keys = [field, ...alternatives].filter((key) => Object.hasOwn(args, key));
+    for (const key of keys) {
+      let value = args[key];
+      if (field === "repo" && typeof value === "string") {
+        const target = sourceTarget(value);
+        value = target.libraryId;
+        if (ref && target.version && ref !== target.version)
+          issue(key, "Conflicting repository revisions. Pass one version.");
+        ref ??= target.version;
+      } else if (
+        (field === "version" || field === "base") &&
+        typeof value === "string" &&
+        /^(?:\/|(?:https?:\/\/)?(?:www\.)?context7\.com\/)/i.test(value.trim())
+      ) {
+        // A copied versioned ID must name this repository. Bare tags like release/v1 stay whole.
+        const target = sourceTarget(value);
+        if (target.libraryId !== args.repo || !target.version)
+          issue(key, "Pass a version of the requested repository.");
+        else value = target.version;
+      }
+      if (typeof value === "string" && convert) value = convert(value);
+      if (typeof value === "string" && !value.trim() && !allowBlank.includes(field))
+        issue(key, `Supply a nonempty ${field}.`);
+      if (key === keys[0]) args[field] = value;
+      else if (value !== args[field])
+        issue(key, `Conflicting ${keys[0]} and ${key}. Pass only ${field}.`);
+      if (key !== field) delete args[key];
+    }
+  }
+  if (ref) {
+    if ("version" in args && args.version !== ref)
+      issue("version", "Conflicting repository revision and version. Pass one revision.");
+    else args.version = ref;
+  }
+  return args;
+}
+
 /**
  * Agents often send a number as a string or out of range. The API rejects that with a 400, so
  * the tools move it into the range instead.
@@ -60,7 +159,7 @@ export function clampNumbers(limits: Record<string, readonly [number, number]>) 
     const out: Record<string, unknown> = { ...(args as Record<string, unknown>) };
     for (const [key, [min, max]] of Object.entries(limits)) {
       const raw = out[key];
-      const value = typeof raw === "string" && raw.trim() !== "" ? Number(raw) : raw;
+      const value = typeof raw === "string" ? numericArg(raw) : raw;
       if (typeof value !== "number" || !Number.isFinite(value)) continue;
       out[key] = Math.min(max, Math.max(min, Math.trunc(value)));
     }

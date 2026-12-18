@@ -406,15 +406,6 @@ async function codeErrorAnswer(
   return { data: message, outcome: "error", ...transient };
 }
 
-/** The `version` sent to /v2/code. An agent may copy a full versioned ID ("/vercel/next.js/v15.1.8") into it. */
-export function codeVersion(
-  request: Pick<CodeRequest, "libraryId" | "version">
-): string | undefined {
-  return request.version?.startsWith(`${request.libraryId}/`)
-    ? request.version.slice(request.libraryId.length + 1)
-    : request.version;
-}
-
 /**
  * Queries a library's source code at the version its docs were built from.
  * A 202 means the source is still being indexed: that is a normal answer, and the agent goes on
@@ -428,8 +419,7 @@ export async function fetchLibraryCode(
   options: { task?: boolean } = {}
 ): Promise<ContextResponse> {
   const params = new URLSearchParams({ libraryId: request.libraryId });
-  const version = codeVersion(request);
-  if (version) params.set("version", version);
+  if (request.version) params.set("version", request.version);
   if (request.operation) params.set("operation", request.operation);
   for (const field of [
     "scope",
@@ -485,10 +475,9 @@ export function fetchLibraryDiff(
 ): Promise<ContextResponse> {
   const params = new URLSearchParams({
     libraryId: request.libraryId,
-    base: codeVersion({ libraryId: request.libraryId, version: request.base }) ?? request.base,
+    base: request.base,
   });
-  const version = codeVersion(request);
-  if (version) params.set("version", version);
+  if (request.version) params.set("version", request.version);
   if (request.view) params.set("view", request.view);
   if (request.symbol) params.set("symbol", request.symbol);
   if (request.grep) params.set("grep", request.grep);
