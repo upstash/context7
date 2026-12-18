@@ -7,7 +7,8 @@ vi.mock("../utils/api.js", () => ({ isHostedDeployment: () => true }));
 
 const url = "https://mcp.context7.com/mcp";
 function status(state: string, name = "context7", endpoint = url) {
-  return { status: 0, stdout: `●  ✓ \x1b[32m${name}\x1b[0m ${state}\n│      ${endpoint}\n` };
+  const icon = state === "authenticated" ? "✓" : state === "expired" ? "⚠" : "✗";
+  return { status: 0, stdout: `●  ${icon} \x1b[32m${name}\x1b[0m ${state}\n│      ${endpoint}\n` };
 }
 
 beforeEach(() => {
@@ -116,5 +117,11 @@ describe("OpenCode login", () => {
     expect(JSON.parse(run.mock.calls[1][2].env.OPENCODE_CONFIG_CONTENT).mcp.context7.url).toBe(
       url + "?experimental=1"
     );
+  });
+  test("disambiguates an authenticated name ending in not", () => {
+    const other = status("authenticated", "context7 not");
+    run.mockReturnValueOnce({ status: 0, stdout: other.stdout + status("authenticated").stdout });
+    loginOpenCode("context7");
+    expect(run).toHaveBeenCalledOnce();
   });
 });

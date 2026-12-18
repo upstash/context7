@@ -25,17 +25,23 @@ function serverStatus(name: string) {
   let server: { url: string; authenticated: boolean } | undefined;
   for (const [i, line] of lines.entries()) {
     // OpenCode 1.19 prints a row marker, status icon, full name and state.
-    const match = line.match(
-      /^\s*(?:[●▲◆■]\s+\S+\s+)?(\S+) (not authenticated|authenticated|expired)\s*$/
-    );
-    if (match?.[1] !== name) continue;
+    const row = line.match(/^\s*[●▲◆■]\s+(\S+)\s+(.*?)\s*$/);
+    if (!row) continue;
+    const [, icon, label] = row;
+    const authenticated = icon === "✓" && label === `${name} authenticated`;
+    if (
+      !authenticated &&
+      !(icon === "✗" && label === `${name} not authenticated`) &&
+      label !== `${name} expired`
+    )
+      continue;
     const url = lines[i + 1]?.match(/^\s*│?\s*(https:\/\/\S+)\s*$/)?.[1];
     if (server || !url || !isHostedMcpUrl(url)) {
       throw new Error(
         `Could not find a unique hosted Context7 /mcp URL for ${name}. Check 'opencode mcp auth list'.`
       );
     }
-    server = { url, authenticated: match[2] === "authenticated" };
+    server = { url, authenticated };
   }
   if (server) return server;
   throw new Error(
