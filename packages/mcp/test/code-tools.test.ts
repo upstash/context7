@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { indexingAnswer, isEmptyCodeResult, retryMinutes } from "../src/lib/api.js";
-import { repoTarget } from "../src/lib/code-tool-args.js";
+import { codeArgs, repoTarget } from "../src/lib/code-tool-args.js";
 import { diffRequest, grepRequest, readRequest, rewriteCodeHints } from "../src/lib/code-tools.js";
 
 const HEADER =
@@ -232,5 +232,23 @@ describe("diffRequest", () => {
     expect(diffRequest({ repo: "expressjs/express", base: "4.18.2", version: "5.0.0" })).toEqual(
       expect.objectContaining({ libraryId: "/expressjs/express", base: "4.18.2", version: "5.0.0" })
     );
+  });
+});
+
+describe("codeArgs repository revisions", () => {
+  const parse = (repo: string, version?: string) => {
+    const issues: string[] = [];
+    const ctx = { addIssue: (i: { message: string }) => issues.push(i.message) };
+    const args = codeArgs({ repo, ...(version ? { version } : {}) }, ctx as never, { repo: [] });
+    return { version: args?.version, issues };
+  };
+
+  test("reads a revision only from Context7 IDs, Context7 URLs and owner/repo@tag", () => {
+    const other = parse("gitlab.com/acme/widgets");
+    expect(other.version).toBeUndefined();
+    expect(other.issues.join(" ")).toContain("Pass owner/repo");
+    expect(parse("/vercel/next.js/v15.1.0")).toEqual({ version: "v15.1.0", issues: [] });
+    expect(parse("https://context7.com/vercel/next.js/v15.1.0").version).toBe("v15.1.0");
+    expect(parse("colinhacks/zod@v3")).toEqual({ version: "v3", issues: [] });
   });
 });
