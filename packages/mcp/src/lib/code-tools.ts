@@ -200,7 +200,6 @@ const PATH_ALIASES = ["file_path", ...FILE_ALIASES];
 interface SourceOptions {
   aliases: AliasMap;
   pathKey?: string;
-  keepEmpty?: string[];
   unsupportedFlags?: Record<string, string>;
 }
 
@@ -218,7 +217,6 @@ const SOURCE_ALIASES = {
   [READ_CODE_TOOL]: {
     aliases: { file_path: ["path", ...FILE_ALIASES] },
     pathKey: "file_path",
-    keepEmpty: ["offset", "limit"],
   },
   [GLOB_CODE_TOOL]: {
     aliases: { path: PATH_ALIASES, pattern: ["glob"], head_limit: HEAD_LIMIT_ALIASES },
@@ -252,14 +250,8 @@ const SOURCE_ALIASES = {
 };
 
 function sourceArgs(raw: unknown, ctx: z.core.$RefinementCtx, tool: keyof typeof SOURCE_ALIASES) {
-  const {
-    aliases,
-    pathKey = "path",
-    keepEmpty,
-    unsupportedFlags,
-  }: SourceOptions = SOURCE_ALIASES[tool];
+  const { aliases, pathKey = "path", unsupportedFlags }: SourceOptions = SOURCE_ALIASES[tool];
   const args = codeArgs(raw, ctx, aliases, {
-    keepEmpty,
     allowBlank: ["pattern"],
     normalize: SOURCE_NORMALIZERS,
   });
@@ -367,11 +359,24 @@ const globSchema = z.strictObject({
   offset: bounded(0, 10_000).describe("Skip the first N paths, for the next page."),
 });
 
-// Accept decimal strings from older clients. Rounding or clamping changes the requested lines.
-const readNumber = (max: number, minimumMessage: string) =>
+// Older clients send decimal strings and use offset 0 for the first line.
+const readNumber = (field: "offset" | "limit", max: number) =>
   z.preprocess(
-    (value) => (typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : value),
-    z.number().int().min(1, minimumMessage).max(max).optional()
+    (value) => {
+      const n = typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : value;
+      return field === "offset" && n === 0 ? 1 : n;
+    },
+    z
+      .number()
+      .int()
+      .min(
+        1,
+        field === "offset"
+          ? "Line numbers are 1-based. Use offset 1 to read from the start."
+          : "Use a positive line count."
+      )
+      .max(max)
+      .optional()
   );
 
 const readSchema = z.strictObject({
@@ -382,14 +387,13 @@ const readSchema = z.strictObject({
     .describe(
       'The file to read, relative to the repository root, e.g. "src/client.ts" (not a path in the user\'s project)'
     ),
-  offset: readNumber(
-    10_000_000,
-    "Line numbers are 1-based. Use offset 1 to read from the start."
-  ).describe("The line number to start reading from (1-based)"),
+  offset: readNumber("offset", 10_000_000).describe(
+    "The line number to start reading from (1-based)"
+  ),
   // Keep accepting older clients' larger ranges while advertising the actual page size.
-  limit: readNumber(10_000, "Use a positive line count.")
+  limit: readNumber("limit", 10_000)
     .meta({ maximum: MAX_READ_LINES })
-    .describe(`The number of lines to read (at most ${MAX_READ_LINES} per response)`),
+    .describe(`The number of lines to read (at most ${MAX_READ_LINES})`),
 });
 
 const SYMBOL_OPERATIONS = ["definition", "references", "outline"] as const;
@@ -655,7 +659,7 @@ function sourcePath(
   const path = raw.trim();
   const anchor = /^(.*)#L(\d+)(?:C(\d+))?(?:-L?(\d+)(?:C(\d+))?)?$/.exec(path);
   const location = anchor ?? /^(.*?):(\d+)(?::(\d+))?(?:-(\d+)(?::(\d+))?)?$/.exec(path);
-  // A repository filename can contain a hash. Only a trailing line selector is special.
+  // Forward other hash fragments unchanged. Only the API can check for a literal filename.
   if (!location && /#L-?\d[\dCL:-]*$/.test(path))
     return "Use a file and a valid line range such as src/a.ts#L10-L20.";
   if (!location && /:-?\d[\d.:-]*$/.test(path))

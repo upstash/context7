@@ -158,7 +158,7 @@ Each tool also accepts the following fields.
 
 For `read-code`, paste a location such as `src/client.ts:10-20` or `src/client.ts#L10C2-L20C5` into `file_path`. Both select whole lines 10 through 20. A single anchor such as `src/client.ts#L10` starts a page at line 10. Use `limit: 1` to read only that line.
 
-Use positive whole numbers for `offset` and `limit` in `read-code`. Decimal strings such as `"10"` also work. The tool rejects zero, fractions and conflicting ranges. For longer reads, follow the next page hint to keep the original end line.
+Use positive whole numbers for `offset` and `limit` in `read-code`. Decimal strings such as `"10"` also work. For compatibility, `offset: 0` starts at line 1 and empty strings count as omitted fields. The tool rejects negative numbers, fractions, `limit: 0` and conflicting ranges. For longer reads, follow the next page hint to keep the original end line.
 
 A library's source follows its docs, so when the docs stop updating, the indexed commit stops too. When the answer is the default branch's code (the library has no release, or you name the branch) and both that commit and the docs are over 30 days old, the answer says so, with a note after the header such as `Note: this code is 425 days old (docs last updated 2025-09-12). Newer commits on main are not indexed, so recent changes are missing. Check the repository or query-docs for anything newer.` A release, a pinned commit, or a version whose docs are unknown or recent gets no note. With `ctx7 code --json`, the same case adds a `stale` object with `commitAgeDays`, `docsUpdatedAt` and, when known, `branch`.
 

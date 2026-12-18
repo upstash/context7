@@ -74,7 +74,6 @@ export function numericArg(value: string) {
 export const PAGE_NORMALIZERS = { head_limit: numericArg };
 
 interface CodeArgOptions {
-  keepEmpty?: readonly string[];
   allowBlank?: readonly string[];
   normalize?: Record<string, (value: string) => string | number>;
   commitFallback?: boolean;
@@ -85,12 +84,7 @@ export function codeArgs(
   raw: unknown,
   ctx: z.core.$RefinementCtx,
   aliases: AliasMap,
-  {
-    keepEmpty = [],
-    allowBlank = [],
-    normalize = PAGE_NORMALIZERS,
-    commitFallback = false,
-  }: CodeArgOptions = {}
+  { allowBlank = [], normalize = PAGE_NORMALIZERS, commitFallback = false }: CodeArgOptions = {}
 ) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const args: Record<string, unknown> = { ...raw };
@@ -99,7 +93,7 @@ export function codeArgs(
 
   // Some clients send empty placeholders. Never let one mask a supplied alias.
   for (const key of Object.keys(args)) {
-    if (args[key] === "" && !keepEmpty.includes(key)) delete args[key];
+    if (args[key] === "") delete args[key];
   }
   const fields: AliasMap = {
     ...LIBRARY_ALIASES,
