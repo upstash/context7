@@ -651,11 +651,11 @@ export function registerDocsCommands(program: Command): void {
     .argument("<libraryId>", "Context7 library ID (e.g., /vercel/next.js)")
     .argument(
       "<fromVersion>",
-      "The version the project uses now (e.g., 14.2.35 or 14); a bare major means the oldest release of that line"
+      "The version the project uses now (e.g., 14.2.35 or 14); a bare major or major.minor means the newest release of that line, so pass the installed version for a guide from an earlier release"
     )
     .argument(
       "[toVersion]",
-      "The version to upgrade to (e.g., 16); a bare major means the newest release of that line (default: the latest major)"
+      "The version to upgrade to (e.g., 16); a bare major or major.minor means the newest release of that line (default: the latest major)"
     )
     .option("--page <n>", "Page of a long guide, from 1 (default: 1); each page names the next")
     .option("--json", "Output as JSON")

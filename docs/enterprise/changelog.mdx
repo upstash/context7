@@ -3,6 +3,49 @@ title: "Changelog"
 description: "Release notes for the Context7 On-Premise image."
 ---
 
+<Update label="2026-12-10" description="v2.1.1">
+
+### Changed
+
+- Context7 now keeps all usage data by default. To delete older usage data, set `CONTEXT7_USAGE_RETENTION_DAYS` to the number of days to keep. See [Export usage](/enterprise/api/usage/export-usage).
+
+</Update>
+
+<Update label="2026-12-10" description="v2.1.0">
+
+### Upgrade notes
+
+- On an offline license, 2.1.0 deletes usage data older than about 90 days. To keep your usage history, upgrade to 2.1.1 or later.
+- **Workspace Settings › Authorization** replaces the **Non-admin permissions** switches with a choice of **Admins**, **Members** or **Anyone** for each action. See [Who can do what](/enterprise/api/authentication#who-can-do-what).
+
+### Added
+
+- Added [OpenTelemetry metrics](/enterprise/deployment/metrics) over OTLP, including MCP tool calls per user. Metrics are off until you set `OTEL_EXPORTER_OTLP_ENDPOINT`.
+- Added an admin endpoint that [exports daily usage](/enterprise/api/usage/export-usage) per user and endpoint as JSON or CSV.
+- Added support for [MCP gateways](/enterprise/security/mcp-oauth#behind-an-mcp-gateway). Set `CONTEXT7_MCP_RESOURCE_ALIASES` to the gateway URL, and MCP clients can sign in with OAuth through the gateway.
+- Added OIDC sign-in without a client secret, for [public clients](/enterprise/security/oidc-sso#public-clients) such as an AD FS Native application.
+- Added an opt-in form POST response mode to OIDC, so that [AD FS groups map to roles](/enterprise/security/oidc-sso#group-claims-for-role-mapping).
+- Admins can now make members read-only, by limiting who may add and refresh libraries to admins.
+
+### Changed
+
+- AsciiDoc files are converted to Markdown before they are indexed, which gives cleaner snippets for repositories that write their docs in AsciiDoc.
+- When a website crawl finds no content, for example on a JavaScript single-page app, Context7 indexes the pages listed in the site's `llms.txt`.
+
+</Update>
+
+<Update label="2026-12-04" description="v2.0.6">
+
+### Added
+
+- Added [encryption key rotation](/enterprise/deployment/scaling#rotate-the-encryption-key). Set `ENCRYPTION_KEY` to the new key and `ENCRYPTION_KEY_PREVIOUS` to the old one, and Context7 re-encrypts the stored credentials on startup.
+
+### Changed
+
+- Documentation generated from source code asks for the project's own package manager and install command, instead of assuming npm.
+
+</Update>
+
 <Update label="2026-11-25" description="v2.0.5">
 
 ### Changed
