@@ -318,6 +318,10 @@ const grepSchema = z.strictObject({
     .optional()
     .describe("Treat the pattern as plain text (rg -F), e.g. for error messages"),
   "-w": z.boolean().optional().describe("Match whole words only (rg -w)"),
+  include_owner: z
+    .boolean()
+    .optional()
+    .describe("Show the enclosing declaration when available. Grep content mode only."),
   multiline: z
     .boolean()
     .optional()
@@ -567,6 +571,11 @@ export function diffRequest(input: z.infer<typeof diffSchema>): DiffRequest {
 
 /** Maps grep-code's arguments to a /v2/code request, or a usage error for the agent. */
 export function grepRequest(input: z.infer<typeof behaviorSchema>): CodeRequest | string {
+  if (
+    input.include_owner &&
+    (input.behavior || (input.output_mode && input.output_mode !== "content"))
+  )
+    return 'Use include_owner only for grep with output_mode "content".';
   const typeName = input.type
     ? (TYPE_ALIASES[input.type.toLowerCase()] ?? input.type.toLowerCase())
     : undefined;
@@ -606,6 +615,7 @@ export function grepRequest(input: z.infer<typeof behaviorSchema>): CodeRequest 
     ...scope,
     operation: "grep",
     output_mode: input.output_mode,
+    ...(input.include_owner ? { include_owner: true } : {}),
     after_context: input["-A"],
     before_context: input["-B"],
     context: input["-C"],

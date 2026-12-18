@@ -92,6 +92,7 @@ export type CodeRequest = {
   word_regexp?: boolean;
   multiline?: boolean;
   multiline_dotall?: boolean;
+  include_owner?: boolean;
   output_mode?: (typeof CODE_OUTPUT_MODES)[number];
   head_limit?: number;
   offset?: number;

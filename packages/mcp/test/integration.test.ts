@@ -3264,6 +3264,7 @@ describe("code tools", () => {
         "behavior",
         "glob",
         "head_limit",
+        "include_owner",
         "multiline",
         "offset",
         "output_mode",
@@ -3304,6 +3305,32 @@ describe("code tools", () => {
       ]);
       for (const name of CODE_TOOLS) {
         expect(tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint).toBe(true);
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("requests enclosing declarations only for opted-in content searches", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    const args = { repo: "vercel/next.js", pattern: "useRouter" };
+    try {
+      for (const options of [{}, { include_owner: false }]) {
+        const { query } = await sent(client, "grep-code", { ...args, ...options });
+        expect(query?.has("include_owner")).toBe(false);
+      }
+      const withOwner = { ...args, include_owner: true };
+      const { query } = await sent(client, "grep-code", withOwner);
+      expect(query?.get("include_owner")).toBe("true");
+
+      for (const options of [
+        { output_mode: "files_with_matches" },
+        { output_mode: "count" },
+        { behavior: true },
+      ]) {
+        const call = await sent(client, "grep-code", { ...withOwner, ...options });
+        expect(call.result.isError).toBe(true);
+        expect(call.query).toBeUndefined();
       }
     } finally {
       await client.close();
