@@ -43,9 +43,7 @@ export const EXPERIMENTAL_TOOL_NAMES = [
 export type ExperimentalTool = (typeof EXPERIMENTAL_TOOL_NAMES)[number];
 
 /** The experimental tools of a session: the dashboard choice or the flag. */
-export interface ResolvedExperimentalTools {
-  enabled: ReadonlySet<ExperimentalTool>;
-}
+export type ExperimentalToolSet = ReadonlySet<ExperimentalTool>;
 
 /**
  * Known experimental tool names in catalog order, without duplicates. diff-code turns on the code

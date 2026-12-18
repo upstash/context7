@@ -48,13 +48,13 @@ describe("generateHeaders", () => {
     expect(off["X-Context7-Code-Tools"]).toBeUndefined();
 
     const guide = generateHeaders({
-      experimentalTools: { enabled: new Set(["get-upgrade-guide"] as const) },
+      experimentalTools: new Set(["get-upgrade-guide"] as const),
     });
     expect(guide["X-Context7-Experimental"]).toBe("1");
     expect(guide["X-Context7-Code-Tools"]).toBeUndefined();
 
     const code = generateHeaders({
-      experimentalTools: { enabled: new Set(["code-tools"] as const) },
+      experimentalTools: new Set(["code-tools"] as const),
     });
     expect(code["X-Context7-Code-Tools"]).toBe("1");
   });

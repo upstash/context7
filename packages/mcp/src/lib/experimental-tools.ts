@@ -11,7 +11,7 @@ import {
   CODE_TOOLS,
   DIFF_CODE_TOOL,
   SUBMIT_DOCS_FEEDBACK_TOOL,
-  type ResolvedExperimentalTools,
+  type ExperimentalToolSet,
 } from "./tool-names.js";
 import type { ClientContext } from "./types.js";
 
@@ -85,7 +85,7 @@ export type UpgradeGuideRequest = z.infer<typeof upgradeGuideSchema>;
 export function registerExperimentalTools(
   server: McpServer,
   getClientContext: (toolCtx: ServerContext) => ClientContext,
-  { enabled }: ResolvedExperimentalTools,
+  enabled: ExperimentalToolSet,
   /** The up-front loading hint of the session's A/B arm, also given to resolve-library-id and query-docs. */
   toolMeta?: typeof ALWAYS_LOAD_META
 ): void {

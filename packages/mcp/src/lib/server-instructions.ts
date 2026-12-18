@@ -3,7 +3,7 @@ import {
   CODE_TOOLS,
   EXPERIMENTAL_TOOL_NAMES,
   SUBMIT_DOCS_FEEDBACK_TOOL,
-  type ResolvedExperimentalTools,
+  type ExperimentalToolSet,
 } from "./tool-names.js";
 import { CODE_TOOLS_INSTRUCTIONS } from "./code-tools.js";
 import { DOCS_FEEDBACK_INSTRUCTIONS } from "./experimental-tools.js";
@@ -114,7 +114,7 @@ export function serverInstructions(
 
 /** The full catalog gets its own guide. Other sessions get the sections of their tools only. */
 export function sessionInstructions(
-  { enabled }: ResolvedExperimentalTools,
+  enabled: ExperimentalToolSet,
   {
     instructions: base,
     allowExperimentalGuide,

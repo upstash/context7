@@ -1,4 +1,4 @@
-import type { ResolvedExperimentalTools, ToolCallOutcome } from "./tool-names.js";
+import type { ExperimentalToolSet, ToolCallOutcome } from "./tool-names.js";
 import type { TeamMember } from "./team-skills-snapshot.js";
 
 export interface SearchResult {
@@ -142,7 +142,7 @@ export interface ClientContext {
    * `X-Context7-Experimental: 1` so the app counts experimental use. With the code tools on,
    * `X-Context7-Code-Tools: 1` too.
    */
-  experimentalTools?: ResolvedExperimentalTools;
+  experimentalTools?: ExperimentalToolSet;
   /** The caller's arm in the server instructions A/B test; sent on API calls (see encryption.ts). */
   instructionsArm?: InstructionsArm;
   /** The caller in its teamspace (`teamMemberOf`), whose skills are served next to context7-mcp. */

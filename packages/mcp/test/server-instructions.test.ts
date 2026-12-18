@@ -15,7 +15,7 @@ import { EXPERIMENTAL_TOOL_NAMES, MCP_TOOL_NAMES } from "../src/lib/tool-names.j
 
 describe("sessionInstructions", () => {
   const production = { instructions: SERVER_INSTRUCTIONS, allowExperimentalGuide: true };
-  const full = { enabled: new Set(EXPERIMENTAL_TOOL_NAMES) };
+  const full = new Set(EXPERIMENTAL_TOOL_NAMES);
 
   test("keeps every available route visible with the production first line", () => {
     const text = sessionInstructions(full, production);
@@ -26,7 +26,7 @@ describe("sessionInstructions", () => {
   });
 
   test("uses the sections of the tools that are on for a partial catalog", () => {
-    const partial = { enabled: new Set(["code-tools"] as const) };
+    const partial = new Set(["code-tools"] as const);
     expect(sessionInstructions(partial, production)).toBe(serverInstructions({ codeTools: true }));
   });
 
