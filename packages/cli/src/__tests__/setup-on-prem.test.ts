@@ -178,6 +178,36 @@ describe("on-premise setup network boundary", () => {
     expect(updated.split("<!-- context7 -->")).toHaveLength(3);
   });
 
+  test("installs a complete AGENTS.md section when only a lone marker is present", async () => {
+    const agentsPath = join(tempDir, "AGENTS.md");
+    await writeFile(agentsPath, "# Before\n\n<!-- context7 -->\n\n# After\n", "utf-8");
+
+    const runSetup = async () => {
+      const program = new Command();
+      program.exitOverride();
+      registerSetupCommand(program);
+      await program.parseAsync([
+        "node",
+        "ctx7",
+        "setup",
+        "--mcp",
+        "--base-url",
+        "https://context7.internal.example",
+        "--codex",
+        "--project",
+        "--yes",
+      ]);
+      return readFile(agentsPath, "utf-8");
+    };
+
+    const first = await runSetup();
+    expect(first).toContain("query-docs");
+    expect(first.startsWith("# Before\n\n<!-- context7 -->\n")).toBe(true);
+    expect(first.endsWith("<!-- context7 -->\n\n# After\n")).toBe(true);
+    expect(first.split("<!-- context7 -->")).toHaveLength(3);
+    expect(await runSetup()).toBe(first);
+  });
+
   test("selects MCP mode automatically for a custom deployment", async () => {
     const program = new Command();
     program.exitOverride();
