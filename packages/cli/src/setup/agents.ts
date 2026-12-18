@@ -260,6 +260,17 @@ function withHeaders(base: Record<string, unknown>, auth: AuthOptions): Record<s
   return base;
 }
 
+/** Codex reads HTTP headers from an `http_headers` table. */
+function codexHttpEntry(mcpUrl: string, auth: AuthOptions): Record<string, unknown> {
+  const { headers, ...entry } = withHeaders({ type: "http", url: mcpUrl }, auth);
+  return headers ? { ...entry, http_headers: headers } : entry;
+}
+
+/** Grok Build's config folder: `GROK_HOME`, or `~/.grok`. */
+export function resolveGrokHome(env: { GROK_HOME?: string } = process.env): string {
+  return env.GROK_HOME || join(homedir(), ".grok");
+}
+
 function vscodeAgent(
   displayName: string,
   appFolder: VscodeAppFolder,
@@ -468,7 +479,7 @@ const agents = {
       globalPaths: [join(homedir(), ".codex", "config.toml")],
       configKey: "mcp_servers",
       buildEntry: (auth, transport, mcpUrl) =>
-        transport === "stdio" ? stdioEntry(auth) : withHeaders({ type: "http", url: mcpUrl }, auth),
+        transport === "stdio" ? stdioEntry(auth) : codexHttpEntry(mcpUrl, auth),
     },
     rule: {
       kind: "append",
@@ -483,6 +494,41 @@ const agents = {
     detect: {
       projectPaths: [".codex"],
       globalPaths: [join(homedir(), ".codex")],
+    },
+  },
+
+  // Grok Build lists MCP tools only through its search_tool, so the rule and skill are what
+  // tell its model to look Context7 up. By default it also reads ~/.cursor and ~/.claude rules
+  // and AGENTS.md / CLAUDE.md, so a user who also set up Cursor or Claude Code sees the rule
+  // twice. We accept that: those files belong to the other agents.
+  grok: {
+    displayName: "Grok Build",
+    mcp: {
+      projectPaths: [join(".grok", "config.toml")],
+      get globalPaths() {
+        return [join(resolveGrokHome(), "config.toml")];
+      },
+      configKey: "mcp_servers",
+      buildEntry: (auth, transport, mcpUrl) =>
+        transport === "stdio" ? stdioEntry(auth) : withHeaders({ url: mcpUrl }, auth),
+      oauthSignInCommand: "grok mcp login context7",
+    },
+    rule: {
+      kind: "file",
+      dir: (scope) =>
+        scope === "global" ? join(resolveGrokHome(), "rules") : join(".grok", "rules"),
+      filename: "context7.md",
+    },
+    skill: {
+      name: "context7-mcp",
+      dir: (scope) =>
+        scope === "global" ? join(resolveGrokHome(), "skills") : join(".grok", "skills"),
+    },
+    detect: {
+      projectPaths: [".grok"],
+      get globalPaths() {
+        return [resolveGrokHome()];
+      },
     },
   },
 
