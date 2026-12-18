@@ -512,6 +512,40 @@ describe("TOML config", () => {
     expect(content).not.toContain("[mcp_servers.context7.http_headers]");
   });
 
+  test("removeTomlServer keeps a following table whose header is indented", async () => {
+    const path = join(tempDir, "config.toml");
+    await writeFile(
+      path,
+      '[mcp_servers]\n  [mcp_servers.context7]\n  url = "https://mcp.context7.com/mcp"\n\n  [mcp_servers.other]\n  url = "https://other.com"\n',
+      "utf-8"
+    );
+
+    const { removed } = await removeTomlServer(writable(path), "context7");
+    const content = await readFile(path, "utf-8");
+
+    expect(removed).toBe(true);
+    expect(content).toContain("[mcp_servers.other]");
+    expect(content).toContain('url = "https://other.com"');
+    expect(content).not.toContain("[mcp_servers.context7]");
+  });
+
+  test("appendTomlServer keeps a following table whose header is indented", async () => {
+    const path = join(tempDir, "config.toml");
+    await writeFile(
+      path,
+      '[mcp_servers.context7]\nurl = "https://old.com"\n\n  [mcp_servers.other]\n  url = "https://other.com"\n',
+      "utf-8"
+    );
+
+    await appendTomlServer(writable(path), "context7", { url: "https://new.com" });
+    const content = await readFile(path, "utf-8");
+
+    expect(content).toContain('url = "https://new.com"');
+    expect(content).not.toContain("https://old.com");
+    expect(content).toContain("[mcp_servers.other]");
+    expect(content).toContain('url = "https://other.com"');
+  });
+
   test("removeTomlServer returns false when server is missing", async () => {
     const path = join(tempDir, "config.toml");
     await writeFile(path, '[mcp_servers.other]\nurl = "https://other.com"\n', "utf-8");

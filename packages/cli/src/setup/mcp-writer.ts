@@ -257,12 +257,13 @@ export async function appendTomlServer(
     const rest = existing.slice(startIdx + sectionHeader.length);
 
     let endOffset = rest.length;
-    const re = /^\[/gm;
+    // TOML allows indented table headers.
+    const re = /^[\t ]*\[/gm;
     let m;
     while ((m = re.exec(rest)) !== null) {
       const lineEnd = rest.indexOf("\n", m.index);
       const line = rest.slice(m.index, lineEnd === -1 ? undefined : lineEnd);
-      if (!line.startsWith(subPrefix)) {
+      if (!line.trimStart().startsWith(subPrefix)) {
         endOffset = m.index;
         break;
       }
@@ -306,12 +307,13 @@ export async function removeTomlServer(
   const rest = existing.slice(startIdx + sectionHeader.length);
 
   let endOffset = rest.length;
-  const re = /^\[/gm;
+  // TOML allows indented table headers.
+  const re = /^[\t ]*\[/gm;
   let match: RegExpExecArray | null;
   while ((match = re.exec(rest)) !== null) {
     const lineEnd = rest.indexOf("\n", match.index);
     const line = rest.slice(match.index, lineEnd === -1 ? undefined : lineEnd);
-    if (!line.startsWith(subPrefix)) {
+    if (!line.trimStart().startsWith(subPrefix)) {
       endOffset = match.index;
       break;
     }
