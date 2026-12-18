@@ -16,7 +16,7 @@ export interface SearchResult {
   source?: string;
 }
 
-export type SignInSignal = "nudge" | "quota";
+export type SignInSignal = "nudge" | "quota" | "invalid-key";
 
 export interface SearchResponse {
   signIn?: SignInSignal;

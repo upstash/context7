@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 
 import { toNodeHandler } from "@modelcontextprotocol/node";
-import { StdioServerTransport, serveStdio } from "@modelcontextprotocol/server/stdio";
+import { Context7StdioTransport } from "./lib/stdio-transport.js";
+import { localDeviceLogin } from "./lib/auth/device-login.js";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import {
   McpServer,
   PROTOCOL_VERSION_META_KEY,
@@ -185,7 +187,10 @@ const requestContext = new AsyncLocalStorage<ClientContext>();
 let instructionsExperiment = createInstructionsExperiment(undefined);
 
 // Global state for stdio mode only
-let stdioApiKey: string | undefined;
+let stdio: { key?: string; login?: ReturnType<typeof localDeviceLogin> } = {};
+function stdioKey() {
+  return stdio.key ?? stdio.login?.key;
+}
 let stdioClientInfo: { ide?: string; version?: string } | undefined;
 // One session ID per stdio process.
 let stdioSessionId: string | undefined;
@@ -206,7 +211,7 @@ function getClientContext(toolCtx: ServerContext): ClientContext {
 
   // stdio mode: envelope (modern clients) or globals (legacy initialize)
   return {
-    apiKey: stdioApiKey,
+    apiKey: stdioKey(),
     clientInfo: requestClientInfo ?? stdioClientInfo,
     transport: "stdio",
     sessionId: stdioSessionId,
@@ -390,7 +395,8 @@ function createMcpServer(
       server,
       getClientContext,
       async ({ query, libraryName }: { query: string; libraryName: string }, ctx) =>
-        searchAnswer(await searchLibraries(query, libraryName, ctx), enabled.has(CODE_TOOLS))
+        searchAnswer(await searchLibraries(query, libraryName, ctx), enabled.has(CODE_TOOLS)),
+      stdio.login
     )
   );
 
@@ -435,7 +441,7 @@ function createMcpServer(
         idempotentHint: true,
       },
     },
-    withQuotaSignIn(server, getClientContext, fetchLibraryContext)
+    withQuotaSignIn(server, getClientContext, fetchLibraryContext, stdio.login)
   );
 
   registerExperimentalTools(server, getClientContext, enabled, session.toolMeta);
@@ -871,12 +877,13 @@ async function main() {
     startServer(initialPort);
   } else {
     const keySources = [cliOptions.apiKey, process.env.CONTEXT7_API_KEY];
-    stdioApiKey = keySources.map(usableApiKey).find((key) => key !== undefined);
+    const stdioApiKey = keySources.map(usableApiKey).find((key) => key !== undefined);
     if (!stdioApiKey && keySources.some((value) => value?.trim())) {
       console.error(
         "The API key is an unset variable placeholder such as ${CONTEXT7_API_KEY}. Running without an API key."
       );
     }
+    stdio = stdioApiKey ? { key: stdioApiKey } : { login: localDeviceLogin() };
     const stdioExperimental =
       experimentalFlag ||
       isEnabledFlag(process.env.CONTEXT7_EXPERIMENTAL) ||
@@ -886,21 +893,21 @@ async function main() {
     const choice = stdioExperimental
       ? EXPERIMENTAL_TOOL_NAMES
       : await fetchExperimentalTools(
-          { apiKey: stdioApiKey, transport: "stdio", sessionId: stdioSessionId },
+          { apiKey: stdioKey(), transport: "stdio", sessionId: stdioSessionId },
           (cause) =>
             console.error(
               `Could not read your experimental tools choice: ${cause}. The server lists no experimental tools until it restarts.`
             )
         );
     stdioExperimentalTools = new Set(choice);
-    const rawStdioTransport = new StdioServerTransport();
+    const rawStdioTransport = new Context7StdioTransport();
     const stdioTransport = mcpInstrumentation
       ? mcpInstrumentation.instrumentStdioTransport(rawStdioTransport)
       : rawStdioTransport;
 
     const stdioHandle = serveStdio(
       (mcpContext) => {
-        const server = createMcpServer(mcpContext, stdioExperimentalTools, !!stdioApiKey);
+        const server = createMcpServer(mcpContext, stdioExperimentalTools, !!stdioKey());
 
         // Capture client info from MCP initialize handshake (stdio only — HTTP
         // mode plumbs client info through requestContext per request).

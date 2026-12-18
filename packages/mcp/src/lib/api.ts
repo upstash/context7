@@ -164,6 +164,7 @@ function readPromptSignal(
   context: ClientContext,
   json?: ApiError
 ): SignInSignal | undefined {
+  if (response.status === 401 && json?.error === "invalid_api_key") return "invalid-key";
   if (
     response.status === 429 &&
     !context.apiKey &&
