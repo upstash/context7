@@ -149,7 +149,7 @@ Each tool also accepts the following fields.
 
 | Tool | What it does | Fields |
 | --- | --- | --- |
-| `grep-code` | Searches file contents, like ripgrep | `pattern` (a regex or a question when `behavior: true`), `behavior`, `path`, `glob`, `type` (such as `ts` or `py`), `output_mode` (`content`, `files_with_matches` or `count`), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `multiline`, `head_limit`, `offset` |
+| `grep-code` | Searches file contents, like ripgrep | `pattern` (a regex or a question when `behavior: true`), `behavior`, `path`, `glob`, `type` (such as `ts` or `py`), `output_mode` (`content`, `files_with_matches` or `count`), `include_owner` (`true` shows the enclosing declaration when available. Use only in `content` mode without `behavior: true`.), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `multiline`, `head_limit`, `offset` |
 | `glob-code` | Finds files by name. With `path` and no `pattern`, lists the files and folders of that folder | `pattern` (a glob such as `**/*client*.ts`), `path`, `head_limit`, `offset` |
 | `read-code` | Reads numbered lines of a file | `file_path`, `offset` (the first line), `limit` (at most 200 lines) |
 | `find-symbol` | Finds where a symbol is defined (`definition`), where it is used (`references`), which symbols implement it (`implementations`), or the symbols of a file or the library's exported API (`outline`) | `operation`, `symbol`, `path`, `at`, `scope`, `target`, `glob`, `output_mode`, `head_limit`, `offset` |
