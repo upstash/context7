@@ -156,6 +156,14 @@ describe("@upstash/context7-tools-ai-sdk", () => {
       expect(AGENT_PROMPT).toContain("Context7");
     });
 
+    test("AGENT_PROMPT should match the tool definitions", () => {
+      // Same exception as the resolveLibraryId and queryDocs tool descriptions
+      expect(AGENT_PROMPT).toContain("'/org/project' or '/org/project/version'");
+      // resolveLibraryId requires both query and libraryName
+      expect(AGENT_PROMPT).not.toContain("with just the library name");
+      expect(AGENT_PROMPT).toContain("as the query parameter, so results are ranked");
+    });
+
     test("should export RESOLVE_LIBRARY_ID_DESCRIPTION", () => {
       expect(RESOLVE_LIBRARY_ID_DESCRIPTION).toBeDefined();
       expect(typeof RESOLVE_LIBRARY_ID_DESCRIPTION).toBe("string");
