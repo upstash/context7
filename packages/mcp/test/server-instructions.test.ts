@@ -11,19 +11,11 @@ import {
   serverInstructions,
 } from "../src/lib/server-instructions.js";
 
-import {
-  EXPERIMENTAL_TOOL_NAMES,
-  MCP_TOOL_NAMES,
-  NAVIGATION_TOOLS,
-  type NavigationOperation,
-} from "../src/lib/tool-names.js";
+import { EXPERIMENTAL_TOOL_NAMES, MCP_TOOL_NAMES } from "../src/lib/tool-names.js";
 
 describe("sessionInstructions", () => {
   const production = { instructions: SERVER_INSTRUCTIONS, allowExperimentalGuide: true };
-  const full = {
-    enabled: new Set(EXPERIMENTAL_TOOL_NAMES),
-    navigation: Object.keys(NAVIGATION_TOOLS) as NavigationOperation[],
-  };
+  const full = { enabled: new Set(EXPERIMENTAL_TOOL_NAMES) };
 
   test("keeps every available route visible with the production first line", () => {
     const text = sessionInstructions(full, production);
@@ -31,14 +23,11 @@ describe("sessionInstructions", () => {
     expect(text.split("\n")[0]).toBe(CODEX_FIRST_LINE);
     expect(text.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
     for (const name of MCP_TOOL_NAMES) expect(text).toContain(name);
-    expect(text).not.toContain("behavior: true");
   });
 
-  test("omits a navigation tool disabled by the API even when all groups are enabled", () => {
-    const partial = { ...full, navigation: full.navigation.filter((op) => op !== "trace") };
-    const text = sessionInstructions(partial, production);
-    expect(text).not.toContain("trace-call-path");
-    expect(text).toContain("find-callers");
+  test("uses the sections of the tools that are on for a partial catalog", () => {
+    const partial = { enabled: new Set(["code-tools"] as const) };
+    expect(sessionInstructions(partial, production)).toBe(serverInstructions({ codeTools: true }));
   });
 
   test("preserves assigned arms and a custom default outside an experiment", () => {

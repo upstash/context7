@@ -1,8 +1,4 @@
-import type {
-  ResolvedExperimentalTools,
-  NavigationOperation,
-  ToolCallOutcome,
-} from "./tool-names.js";
+import type { ResolvedExperimentalTools, ToolCallOutcome } from "./tool-names.js";
 import type { TeamMember } from "./team-skills-snapshot.js";
 
 export interface SearchResult {
@@ -54,10 +50,8 @@ export type ContextResponse = {
 
 export const CODE_OPERATIONS = [
   "grep",
-  "behavior",
   "definition",
   "references",
-  "implementations",
   "outline",
   "read",
   "list",
@@ -70,17 +64,9 @@ export type CodeRequest = {
   libraryId: string;
   /** A git tag, or a commit from a result header. A version suffix on libraryId also works. */
   version?: string;
-  operation?: CodeOperation | NavigationOperation;
+  operation?: CodeOperation;
   scope?: string;
   target?: string;
-  to?: string;
-  to_path?: string;
-  max_depth?: number;
-  max_paths?: number;
-  include_targets?: boolean;
-  view?: "sites";
-  include_tests?: boolean;
-  generation?: string;
   pattern?: string;
   fixed_strings?: boolean;
   ignore_case?: boolean;

@@ -15,36 +15,16 @@ export const CODE_TOOL_NAMES = [
   READ_CODE_TOOL,
   FIND_SYMBOL_TOOL,
 ] as const;
-/** Supported operations in the experimental code navigation group. */
-export const CODE_NAVIGATION = "code-navigation" as const;
-export const NAVIGATION_TOOLS = {
-  calls: "find-calls",
-  callers: "find-callers",
-  callees: "find-callees",
-  trace: "trace-call-path",
-  discover: "search-code",
-  impact: "analyze-impact",
-  map: "get-repo-map",
-} as const;
-export type NavigationOperation = keyof typeof NAVIGATION_TOOLS;
-/** These capabilities add arguments to existing tools and do not register new tools. */
-export const SOURCE_MODES = ["behavior", "implementations"] as const;
-export type SourceMode = (typeof SOURCE_MODES)[number];
-export const CODE_TASK_TOOLS = [...CODE_TOOL_NAMES, ...Object.values(NAVIGATION_TOOLS)] as const;
-export type CodeTool = (typeof CODE_TASK_TOOLS)[number];
-const NAVIGATION_OPERATION_BY_TOOL = Object.fromEntries(
-  Object.entries(NAVIGATION_TOOLS).map(([operation, tool]) => [tool, operation])
-) as Partial<Record<CodeTool, NavigationOperation>>;
-
-/** The operation carried by both the task request and its metric. */
-export function codeTaskOperation(tool: CodeTool, mode?: SourceMode) {
-  return mode ?? NAVIGATION_OPERATION_BY_TOOL[tool] ?? "legacy";
-}
+export type CodeTool = (typeof CODE_TOOL_NAMES)[number];
 
 /** The experimental tool that lists the source code tools. */
 export const CODE_TOOLS = "code-tools" as const;
-/** Its name while one `query-code` tool did all of it. A stored dashboard choice may still use it. */
-const LEGACY_CODE_TOOLS = "query-code";
+/**
+ * Old experimental names that turn on the code tools: `query-code`, the name while one tool did
+ * all of it, and `code-navigation`, a removed group that included the code tools. A stored
+ * dashboard choice or an older app may still send them.
+ */
+const LEGACY_CODE_TOOLS = ["query-code", "code-navigation"];
 
 /**
  * Experimental tools (see experimental-tools.ts). Each is listed only when it is turned on: all
@@ -55,7 +35,6 @@ const LEGACY_CODE_TOOLS = "query-code";
  */
 export const EXPERIMENTAL_TOOL_NAMES = [
   CODE_TOOLS,
-  CODE_NAVIGATION,
   DIFF_CODE_TOOL,
   GET_UPGRADE_GUIDE_TOOL,
   SUBMIT_DOCS_FEEDBACK_TOOL,
@@ -63,11 +42,9 @@ export const EXPERIMENTAL_TOOL_NAMES = [
 
 export type ExperimentalTool = (typeof EXPERIMENTAL_TOOL_NAMES)[number];
 
-/** The dashboard choice or flag after checking the API's supported operations. */
+/** The experimental tools of a session: the dashboard choice or the flag. */
 export interface ResolvedExperimentalTools {
   enabled: ReadonlySet<ExperimentalTool>;
-  navigation: readonly NavigationOperation[];
-  sourceModes?: readonly SourceMode[];
 }
 
 /**
@@ -81,7 +58,8 @@ export function experimentalToolsFrom(values: unknown): ExperimentalTool[] {
     (name) =>
       values.includes(name) ||
       (name === CODE_TOOLS &&
-        (values.includes(LEGACY_CODE_TOOLS) || values.includes(DIFF_CODE_TOOL)))
+        (LEGACY_CODE_TOOLS.some((legacy) => values.includes(legacy)) ||
+          values.includes(DIFF_CODE_TOOL)))
   );
 }
 
@@ -91,7 +69,7 @@ export const MCP_TOOL_NAMES = [
   RESOLVE_LIBRARY_ID_TOOL,
   GET_UPGRADE_GUIDE_TOOL,
   SUBMIT_DOCS_FEEDBACK_TOOL,
-  ...CODE_TASK_TOOLS,
+  ...CODE_TOOL_NAMES,
   DIFF_CODE_TOOL,
 ] as const;
 

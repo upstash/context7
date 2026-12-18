@@ -45,7 +45,6 @@ import {
   loadInstructionsExperiment,
 } from "./lib/instructions-experiment.js";
 import { aliasArgs, GLOBAL_ALIASES, QUERY_DOCS_ALIASES } from "./lib/tool-args.js";
-import { resolveExperimentalTools } from "./lib/code-navigation.js";
 import { registerExperimentalTools } from "./lib/experimental-tools.js";
 import { sessionInstructions } from "./lib/server-instructions.js";
 import { queryDocsDescription, resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
@@ -588,7 +587,7 @@ async function main() {
         const context = requestContext.getStore();
         return createMcpServer(
           mcpContext,
-          context?.experimentalTools ?? { enabled: new Set(), navigation: [] },
+          context?.experimentalTools ?? { enabled: new Set() },
           !!context?.apiKey,
           context?.teamMember
         );
@@ -706,7 +705,7 @@ async function main() {
             : isSnapshotEnabled()
               ? snapshotExperimentalTools(apiKey)
               : await fetchExperimentalTools(context);
-        context.experimentalTools = await resolveExperimentalTools(choice);
+        context.experimentalTools = { enabled: new Set(choice) };
         // The caller's teamspace, from the in-memory snapshot: its skills are listed next to
         // context7-mcp. Over stdio, or without the snapshot, there is none.
         context.teamMember = req.method === "POST" ? teamMemberOf(apiKey) : undefined;
@@ -942,7 +941,7 @@ async function main() {
               `Could not read your experimental tools choice: ${cause}. The server lists no experimental tools until it restarts.`
             )
         );
-    stdioExperimentalTools = await resolveExperimentalTools(choice);
+    stdioExperimentalTools = { enabled: new Set(choice) };
     const rawStdioTransport = new StdioServerTransport();
     const stdioTransport = mcpInstrumentation
       ? mcpInstrumentation.instrumentStdioTransport(rawStdioTransport)
