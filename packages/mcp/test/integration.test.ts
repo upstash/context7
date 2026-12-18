@@ -3184,7 +3184,28 @@ describe("code tools", () => {
         pattern: "send",
         path: args.path,
       });
+      for (const key of ["revision", "ref", "sha"]) {
+        const { query } = await sent(client, "find-callers", {
+          repo: "",
+          libraryId: "/Example/Retry-Kit",
+          target: "",
+          symbol: "send",
+          [key]: "v1",
+          head_limit: 5,
+          limit: "5",
+        });
+        expect(Object.fromEntries(query!)).toMatchObject({
+          libraryId: "/example/retry-kit",
+          version: "v1",
+          pattern: "send",
+          head_limit: "5",
+        });
+      }
       for (const invalid of [
+        { libraryId: "/another/project" },
+        { version: "v2" },
+        { ref: "v2" },
+        { symbol: "receive" },
         { path: "../outside" },
         { path: "/root" },
         { path: "a#L0" },
@@ -3227,6 +3248,11 @@ describe("code tools", () => {
         expect(guidance).toContain("search-code for ranked implementation candidates");
         expect(guidance).toContain("grep-code with behavior: true for short source excerpts");
       }
+      expect(grep.inputSchema.properties?.["-C"]).toMatchObject({
+        type: "integer",
+        minimum: 0,
+        maximum: 10,
+      });
       expect(fields("grep-code")).toEqual([
         "-A",
         "-B",
@@ -3559,6 +3585,8 @@ describe("code tools", () => {
       ]) {
         const invalid = await sent(client, "read-code", { repo, file_path: file, ...extra });
         expect(invalid.result.isError, JSON.stringify(extra)).toBe(true);
+        if ("offset" in extra && extra.offset === 0)
+          expect(JSON.stringify(invalid.result.content)).toContain("1-based");
         expect(invalid.query).toBeUndefined();
       }
     } finally {
@@ -3595,7 +3623,7 @@ describe("code tools", () => {
       });
       expect(exact.query?.get("path")).toBe("lib/context.js#L10");
       expect(JSON.stringify(exact.result.content)).toContain(":10:5");
-      expect(JSON.stringify(exact.result.content)).toContain("Maximum context for -C is 10 lines");
+      expect(JSON.stringify(exact.result.content)).not.toContain("Maximum context");
     } finally {
       await client.close();
     }
@@ -3614,7 +3642,7 @@ describe("code tools", () => {
         word_regexp: "true",
         context: "10",
       });
-      expect(JSON.stringify(hit.result.content)).toContain("10 lines");
+      expect(JSON.stringify(hit.result.content)).toContain("Maximum context for -C is 10 lines");
       const read = await sent(client, "read-code", {
         ...target,
         file_path: "lib/context.js:119",
@@ -3908,6 +3936,25 @@ describe("diff-code", () => {
       expect(habit.query?.get("only_breaking")).toBe("true");
       expect(habit.query?.get("head_limit")).toBe("500");
       expect(habit.query?.has("task")).toBe(false);
+
+      const aliases = { repo: "", libraryId: "/colinhacks/zod", base: "", from: "v1", ref: "v2" };
+      const { query } = await diff(client, aliases);
+      expect(Object.fromEntries(query!)).toMatchObject({
+        libraryId: "/colinhacks/zod",
+        base: "v1",
+        version: "v2",
+      });
+      for (const extra of [
+        { repo: "other/project" },
+        { repo: "https://github.com/colinhacks/zod/tree/v3" },
+        { libraryId: "/colinhacks/zod@v3" },
+        { base: "v0" },
+        { to: "v3" },
+      ]) {
+        const invalid = await diff(client, { ...aliases, ...extra });
+        expect(invalid.result.isError).toBe(true);
+        expect(invalid.query).toBeUndefined();
+      }
     } finally {
       await client.close();
     }

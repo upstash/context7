@@ -2,17 +2,15 @@ import type { CallToolResult, McpServer, ServerContext } from "@modelcontextprot
 import { z } from "zod";
 import { behaviorGuidance } from "./code-navigation.js";
 import { registerNavigationTools } from "./code-navigation-tools.js";
-import { codeVersion, fetchLibraryCode, fetchLibraryDiff } from "./api.js";
+import { fetchLibraryCode, fetchLibraryDiff } from "./api.js";
 import { clientDeclaresTasks, createCodeTask, registerCodeTaskHandlers } from "./code-task.js";
 import { maybeElicitAuthSignIn } from "./auth/auth-prompt.js";
 import { recordToolCallTelemetry } from "./auth-lifecycle-telemetry.js";
-import { aliasArgs } from "./tool-args.js";
+import type { AliasMap } from "./tool-args.js";
 import {
   ANNOTATIONS,
   THIRD_PARTY,
-  LIBRARY_ALIASES,
-  versionAliases,
-  withoutEmptyStrings,
+  codeArgs,
   HEAD_LIMIT_ALIASES,
   libraryFields,
   repoTarget,
@@ -131,8 +129,12 @@ function readCall(target: string): string {
   const m = /^(.*?)#L(\d+)(?:-L?(\d+))?$/.exec(target);
   if (!m) return `${READ_CODE_TOOL} with file_path ${JSON.stringify(target)}`;
   const start = Number(m[2]);
-  const end = m[3] ? Number(m[3]) : start;
-  return `${READ_CODE_TOOL} with file_path ${JSON.stringify(m[1])}, offset ${start}, limit ${end - start + 1}`;
+  const call = `${READ_CODE_TOOL} with file_path ${JSON.stringify(m[1])}, offset ${start}`;
+  if (!m[3]) return call;
+  const limit = Number(m[3]) - start + 1;
+  return limit > MAX_READ_LINES
+    ? `${READ_CODE_TOOL} with file_path ${JSON.stringify(target)}`
+    : `${call}, limit ${limit}`;
 }
 
 /** `name` as a word of its own, not inside a path, file name or quoted string. */
@@ -193,95 +195,80 @@ export function rewriteCodeHints(text: string): string {
 
 const FILE_ALIASES = ["filePath", "file", "filename"];
 const PATH_ALIASES = ["file_path", ...FILE_ALIASES];
+interface SourceOptions {
+  aliases: AliasMap;
+  pathKey?: string;
+  keepEmpty?: string[];
+  unsupportedFlags?: Record<string, string>;
+}
+
 const SOURCE_ALIASES = {
-  [READ_CODE_TOOL]: { file_path: ["path", ...FILE_ALIASES] },
-  [GLOB_CODE_TOOL]: { path: PATH_ALIASES, pattern: ["glob"], head_limit: HEAD_LIMIT_ALIASES },
+  [READ_CODE_TOOL]: {
+    aliases: { file_path: ["path", ...FILE_ALIASES] },
+    pathKey: "file_path",
+    keepEmpty: ["offset", "limit"],
+  },
+  [GLOB_CODE_TOOL]: {
+    aliases: { path: PATH_ALIASES, pattern: ["glob"], head_limit: HEAD_LIMIT_ALIASES },
+  },
   [FIND_SYMBOL_TOOL]: {
-    operation: ["op"],
-    symbol: ["pattern", "name", "query"],
-    path: PATH_ALIASES,
-    head_limit: HEAD_LIMIT_ALIASES,
+    aliases: {
+      operation: ["op"],
+      symbol: ["pattern", "name", "query"],
+      path: PATH_ALIASES,
+      head_limit: HEAD_LIMIT_ALIASES,
+    },
   },
   [GREP_CODE_TOOL]: {
-    path: PATH_ALIASES,
-    // A plain-language query needs separate handling in queryAsPattern.
-    pattern: ["regex", "symbol"],
-    "-i": ["ignore_case", "ignoreCase", "case_insensitive"],
-    "-F": ["fixed_strings", "fixedStrings", "literal", "F"],
-    "-C": ["context", "context_lines"],
-    "-A": ["after_context"],
-    "-B": ["before_context"],
-    "-w": ["word_regexp", "whole_word"],
-    output_mode: ["outputMode"],
-    head_limit: HEAD_LIMIT_ALIASES,
+    aliases: {
+      path: PATH_ALIASES,
+      // A plain-language query needs separate handling in queryAsPattern.
+      pattern: ["regex", "symbol"],
+      "-i": ["ignore_case", "ignoreCase", "case_insensitive"],
+      "-F": ["fixed_strings", "fixedStrings", "literal", "F"],
+      "-C": ["context", "context_lines"],
+      "-A": ["after_context"],
+      "-B": ["before_context"],
+      "-w": ["word_regexp", "whole_word"],
+      output_mode: ["outputMode"],
+      head_limit: HEAD_LIMIT_ALIASES,
+    },
+    unsupportedFlags: {
+      pcre2: "PCRE2 is unavailable. Use an RE2 pattern without lookaround or backreferences.",
+    },
   },
 };
 
-// Remove empty placeholders, then resolve all aliases before strict schema validation.
 function sourceArgs(raw: unknown, ctx: z.core.$RefinementCtx, tool: keyof typeof SOURCE_ALIASES) {
-  if (!raw || typeof raw !== "object") return raw;
-  const args: Record<string, unknown> = { ...raw };
+  const {
+    aliases,
+    pathKey = "path",
+    keepEmpty,
+    unsupportedFlags,
+  }: SourceOptions = SOURCE_ALIASES[tool];
+  const args = codeArgs(raw, ctx, aliases, { keepEmpty });
+  if (!args) return args;
   const issue = (key: string, message: string) =>
     ctx.addIssue({ code: "custom", path: [key], message });
 
-  for (const key of Object.keys(args)) {
-    if (tool === READ_CODE_TOOL && (key === "offset" || key === "limit")) continue;
-    if (args[key] === "") delete args[key];
-  }
-  const pathKey = tool === READ_CODE_TOOL ? "file_path" : "path";
   for (const key of ["paths", "files", "file_paths", "filePaths"]) {
     if (key in args) issue(key, `Unsupported ${key}. Pass one ${pathKey}.`);
   }
-  if ("line" in args && tool !== GLOB_CODE_TOOL)
-    issue("line", `Include the line in ${pathKey}, e.g. src/a.ts#L40.`);
-  if (tool === GREP_CODE_TOOL && "pcre2" in args) {
-    if (args.pcre2 !== false)
-      issue(
-        "pcre2",
-        "PCRE2 is unavailable. Use an RE2 pattern without lookaround or backreferences."
-      );
-    delete args.pcre2;
-  }
-
-  const aliases = {
-    ...LIBRARY_ALIASES,
-    version: [...LIBRARY_ALIASES.version, "revision", "ref", "sha"],
-    ...SOURCE_ALIASES[tool],
-  };
-  // A secondary repository URL can supply a ref even when repo is a bare owner/name.
-  let ref: string | undefined;
-  for (const [field, alternatives] of Object.entries(aliases)) {
-    const keys = [field, ...alternatives].filter((key) => Object.hasOwn(args, key));
-    for (const key of keys) {
-      let value = args[key];
-      if (field === "repo" && typeof value === "string") {
-        const target = repoTarget(value, undefined);
-        value = target.libraryId;
-        if (ref && target.version && ref !== target.version)
-          issue(key, "Conflicting repository URL revisions. Pass one version.");
-        ref ??= target.version;
-      } else if (
-        field === "version" &&
-        typeof args.repo === "string" &&
-        typeof value === "string"
-      ) {
-        value = codeVersion({ libraryId: args.repo, version: value });
-      }
-      if (typeof value === "string" && !value.trim() && field !== "pattern")
-        issue(key, `Supply a nonempty ${field}.`);
-      if (key === keys[0]) args[field] = value;
-      else if (value !== args[field])
-        issue(key, `Conflicting ${keys[0]} and ${key}. Pass only ${field}.`);
-      if (key !== field) delete args[key];
-    }
-  }
-  if (ref) {
-    if ("version" in args && args.version !== ref)
-      issue("version", "Conflicting repository URL and version. Pass one revision.");
-    else args.version = ref;
+  if ("line" in args) issue("line", `Include the line in ${pathKey}, e.g. src/a.ts#L40.`);
+  for (const [key, message] of Object.entries(unsupportedFlags ?? {})) {
+    if (!Object.hasOwn(args, key)) continue;
+    if (args[key] !== false) issue(key, message);
+    delete args[key];
   }
   return args;
 }
+
+// Advertise the API limit, but retain the requested count until grepCall can report reductions.
+const MAX_CONTEXT_LINES = 10;
+const grepContext = z
+  .number()
+  .optional()
+  .meta({ type: "integer", minimum: 0, maximum: MAX_CONTEXT_LINES });
 
 const grepSchema = z.strictObject({
   ...libraryFields,
@@ -311,9 +298,9 @@ const grepSchema = z.strictObject({
     .describe(
       'Output mode: "content" shows matching lines (default), "files_with_matches" shows file paths, "count" shows match counts.'
     ),
-  "-A": bounded(0, 10).describe("Lines to show after each match (rg -A). Content mode only."),
-  "-B": bounded(0, 10).describe("Lines to show before each match (rg -B). Content mode only."),
-  "-C": bounded(0, 10).describe(
+  "-A": grepContext.describe("Lines to show after each match (rg -A). Content mode only."),
+  "-B": grepContext.describe("Lines to show before each match (rg -B). Content mode only."),
+  "-C": grepContext.describe(
     "Lines to show before and after each match (rg -C). Content mode only."
   ),
   "-i": z.boolean().optional().describe("Case-insensitive search (rg -i)"),
@@ -369,10 +356,10 @@ const globSchema = z.strictObject({
 });
 
 // Accept decimal strings from older clients. Rounding or clamping changes the requested lines.
-const readNumber = (max: number) =>
+const readNumber = (max: number, minimumMessage: string) =>
   z.preprocess(
     (value) => (typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : value),
-    bounded(1, max)
+    z.number().int().min(1, minimumMessage).max(max).optional()
   );
 
 const readSchema = z.strictObject({
@@ -383,9 +370,12 @@ const readSchema = z.strictObject({
     .describe(
       'The file to read, relative to the repository root, e.g. "src/client.ts" (not a path in the user\'s project)'
     ),
-  offset: readNumber(10_000_000).describe("The line number to start reading from (1-based)"),
+  offset: readNumber(
+    10_000_000,
+    "Line numbers are 1-based. Use offset 1 to read from the start."
+  ).describe("The line number to start reading from (1-based)"),
   // Keep accepting older clients' larger ranges while advertising the actual page size.
-  limit: readNumber(10_000)
+  limit: readNumber(10_000, "Use a positive line count.")
     .meta({ maximum: MAX_READ_LINES })
     .describe(`The number of lines to read (at most ${MAX_READ_LINES} per response)`),
 });
@@ -470,7 +460,12 @@ const implementationsSchema = symbolSchema.extend({
 /** diff-code's number ranges, as the diff API takes them. */
 const DIFF_LIMITS = { head_limit: [1, 500], offset: [0, 100_000] } as const;
 
-const DIFF_VERSIONS = versionAliases("to", "toVersion", "newVersion");
+const DIFF_ALIASES = {
+  base: ["from", "fromVersion", "baseVersion", "oldVersion"],
+  version: ["to", "toVersion", "newVersion"],
+  only_breaking: ["onlyBreaking", "breaking"],
+  head_limit: HEAD_LIMIT_ALIASES,
+};
 
 const diffSchema = z.object({
   repo: libraryFields.repo,
@@ -612,6 +607,28 @@ export function grepRequest(input: z.infer<typeof behaviorSchema>): CodeRequest 
   };
 }
 
+type CodeCall = { request: CodeRequest; notice: string };
+
+export function grepCall(input: z.infer<typeof behaviorSchema>): CodeCall | string {
+  const scope = input.path ? sourcePath(input.path) : undefined;
+  if (typeof scope === "string") return scope;
+  const args = { ...input, path: scope?.path };
+  const capped: string[] = [];
+  for (const key of ["-A", "-B", "-C"] as const) {
+    const lines = input[key];
+    if (lines === undefined) continue;
+    if (lines > MAX_CONTEXT_LINES) capped.push(key);
+    args[key] = Math.min(MAX_CONTEXT_LINES, Math.max(0, Math.trunc(lines)));
+  }
+  const request = grepRequest(args);
+  if (typeof request === "string") return request;
+  const notice =
+    capped.length && (!input.output_mode || input.output_mode === "content")
+      ? `Maximum context for ${capped.join(", ")} is ${MAX_CONTEXT_LINES} lines. Use read-code for a larger range.`
+      : "";
+  return { request, notice: [scope?.notice, notice].filter(Boolean).join(" ") };
+}
+
 export function globRequest(input: z.infer<typeof globSchema>): CodeRequest {
   return {
     ...repoTarget(input.repo, input.version),
@@ -672,6 +689,15 @@ function sourcePath(
   return {
     path: last === undefined ? `${file}#L${start}` : `${file}#L${start}-L${last}`,
     notice: notices.join(" "),
+  };
+}
+
+export function readRequest(input: z.infer<typeof readSchema>): CodeCall | string {
+  const read = sourcePath(input.file_path, input);
+  if (typeof read === "string") return read;
+  return {
+    request: { ...repoTarget(input.repo, input.version), operation: "read", path: read.path },
+    notice: read.notice,
   };
 }
 
@@ -747,15 +773,15 @@ export function registerCodeTools(
   const implementations = sourceModes.includes("implementations");
   const run = async (
     tool: CodeTool,
-    request: CodeRequest | string,
-    toolCtx: ServerContext,
-    notice = ""
+    call: CodeRequest | CodeCall | string,
+    toolCtx: ServerContext
   ) => {
     const ctx = getClientContext(toolCtx);
-    if (typeof request === "string") {
+    if (typeof call === "string") {
       recordToolCallTelemetry(ctx, "invalid");
-      return { content: [{ type: "text" as const, text: request }], isError: true };
+      return { content: [{ type: "text" as const, text: call }], isError: true };
     }
+    const { request, notice } = "request" in call ? call : { request: call, notice: "" };
     // A client that declared the Tasks extension waits for the index itself, and the agent gets
     // the real result: the API then names a task in its 202. Any other client gets the
     // "still indexing" text.
@@ -805,9 +831,6 @@ ${
       inputSchema: z.preprocess(
         (args, ctx) =>
           clampNumbers({
-            "-A": [0, 10],
-            "-B": [0, 10],
-            "-C": [0, 10],
             head_limit: [1, 500],
             offset: [0, 10_000],
           })(queryAsPattern(sourceArgs(args, ctx, GREP_CODE_TOOL), ctx, behavior)),
@@ -815,21 +838,8 @@ ${
       ),
       annotations: ANNOTATIONS,
     },
-    (input: z.infer<typeof behaviorSchema>, toolCtx) => {
-      const capped = (["-A", "-B", "-C"] as const).filter((key) => input[key] === 10);
-      const notice =
-        capped.length && (!input.output_mode || input.output_mode === "content")
-          ? `Maximum context for ${capped.join(", ")} is 10 lines. Use read-code for a larger range.`
-          : "";
-      const scope = input.path ? sourcePath(input.path) : undefined;
-      if (typeof scope === "string") return run(GREP_CODE_TOOL, scope, toolCtx);
-      return run(
-        GREP_CODE_TOOL,
-        grepRequest(scope ? { ...input, path: scope.path } : input),
-        toolCtx,
-        [scope && scope.notice, notice].filter(Boolean).join(" ")
-      );
-    }
+    (input: z.infer<typeof behaviorSchema>, toolCtx) =>
+      run(GREP_CODE_TOOL, grepCall(input), toolCtx)
   );
 
   server.registerTool(
@@ -867,16 +877,7 @@ ${
       inputSchema: z.preprocess((args, ctx) => sourceArgs(args, ctx, READ_CODE_TOOL), readSchema),
       annotations: ANNOTATIONS,
     },
-    (input: z.infer<typeof readSchema>, toolCtx) => {
-      const read = sourcePath(input.file_path, input);
-      if (typeof read === "string") return run(READ_CODE_TOOL, read, toolCtx);
-      return run(
-        READ_CODE_TOOL,
-        { ...repoTarget(input.repo, input.version), operation: "read", path: read.path },
-        toolCtx,
-        read.notice
-      );
-    }
+    (input: z.infer<typeof readSchema>, toolCtx) => run(READ_CODE_TOOL, readRequest(input), toolCtx)
   );
 
   registerNavigationTools(server, run, navigation);
@@ -933,16 +934,8 @@ export function registerDiffCodeTool(
 - A result marked PARTIAL is not complete: follow its "Next:" line, page with offset, or narrow it
 - ${THIRD_PARTY}`,
       inputSchema: z.preprocess(
-        (args) =>
-          clampNumbers(DIFF_LIMITS)(
-            aliasArgs({
-              ...LIBRARY_ALIASES,
-              base: ["from", "fromVersion", "baseVersion", "oldVersion"],
-              version: DIFF_VERSIONS,
-              only_breaking: ["onlyBreaking", "breaking"],
-              head_limit: HEAD_LIMIT_ALIASES,
-            })(withoutEmptyStrings(args, ["version", ...DIFF_VERSIONS]))
-          ),
+        (args, ctx) =>
+          clampNumbers(DIFF_LIMITS)(codeArgs(args, ctx, DIFF_ALIASES, { commitFallback: true })),
         diffSchema
       ),
       annotations: ANNOTATIONS,
