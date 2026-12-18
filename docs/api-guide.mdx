@@ -171,6 +171,8 @@ Call [Get Usage](/api-reference/usage/get-api-usage) (`GET /api/v2/usage`) to re
 
 The `days` query parameter sets how many days `teamspace.daily` covers, ending today in UTC. It defaults to `30`, accepts `1` to `90`, and on the Free plan returns at most the last 10 days. The `member` numbers match the `RateLimit-*` headers on search and docs responses. Calling this endpoint does not count as a request.
 
+If support has given your account a personal Pro API gift, `plan` reports `pro` and `member.includedInPlan` is the gift's monthly limit until the gift ends. The gift does not change your billing plan; requests stop at the gift's limit with no overage charges.
+
 When you exceed rate limits, the API returns a `429` status code with these headers:
 
 | Header | Description |
