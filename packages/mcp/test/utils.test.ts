@@ -100,6 +100,39 @@ describe("hasSourceCode", () => {
 });
 
 describe("extractClientInfoFromUserAgent", () => {
+  test("reads a product name with spaces, as VS Code sends its long name", () => {
+    expect(extractClientInfoFromUserAgent("Visual Studio Code/1.107.0")).toEqual({
+      ide: "Visual Studio Code",
+      version: "1.107.0",
+    });
+    expect(extractClientInfoFromUserAgent("Visual Studio Code - Insiders/1.108.0-insider")).toEqual(
+      { ide: "Visual Studio Code - Insiders", version: "1.108.0-insider" }
+    );
+  });
+
+  test("reads single-word names as before", () => {
+    expect(extractClientInfoFromUserAgent("Cursor/2.2.44 (darwin arm64)")).toEqual({
+      ide: "Cursor",
+      version: "2.2.44",
+    });
+    expect(extractClientInfoFromUserAgent("claude-code/2.0.71")).toEqual({
+      ide: "claude-code",
+      version: "2.0.71",
+    });
+  });
+
+  test("returns undefined without a name and version", () => {
+    expect(extractClientInfoFromUserAgent(undefined)).toBeUndefined();
+    expect(extractClientInfoFromUserAgent("node")).toBeUndefined();
+    expect(extractClientInfoFromUserAgent("/1.0")).toBeUndefined();
+    expect(extractClientInfoFromUserAgent("Evil\r\nX-Injected: 1/1.0")).toBeUndefined();
+    // A comment before the first slash is not a name.
+    expect(
+      extractClientInfoFromUserAgent("Claude-User (claude-code/2.0.14; +https://example.com)")
+    ).toBeUndefined();
+    expect(extractClientInfoFromUserAgent("Go (darwin/arm64) x/1")).toBeUndefined();
+  });
+
   test("reads the leading product token and its version", () => {
     expect(extractClientInfoFromUserAgent("claude-code/2.1.0 (cli)")).toEqual({
       ide: "claude-code",
@@ -122,6 +155,9 @@ describe("userAgentLabel", () => {
   test("lowercases the name, as the metric label does", () => {
     expect(userAgentLabel({ ide: "Claude-Code", version: "2.10" })).toBe("claude-code/2.10");
     expect(clientNameLabel("Claude-Code/2.10")).toBe("claude-code");
+    expect(userAgentLabel({ ide: "Visual Studio Code", version: "1.107.0" })).toBe(
+      "visual-studio-code/1.107.0"
+    );
   });
 
   test("says unknown for a missing client, name or version", () => {
