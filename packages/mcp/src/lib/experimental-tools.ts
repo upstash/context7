@@ -54,13 +54,13 @@ const upgradeGuideSchema = z.object({
   fromVersion: z
     .string()
     .describe(
-      "The version the project uses now (e.g., '14.2.35' or '14'). A bare major means the oldest release of that line."
+      "The version the project uses now (e.g., '14.2.35' or '14'). A bare major or major.minor means the newest release of that line; pass the installed version for a guide from an earlier release."
     ),
   toVersion: z
     .string()
     .optional()
     .describe(
-      "The version to upgrade to (e.g., '16'). A bare major means the newest release of that line. Omit for the latest major."
+      "The version to upgrade to (e.g., '16'). A bare major or major.minor means the newest release of that line. Omit for the latest major."
     ),
   // Agents often send a number as a string ("2"); a numeric string becomes a number,
   // anything else is left for the integer check to reject.
