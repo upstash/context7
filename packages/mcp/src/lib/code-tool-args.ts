@@ -58,6 +58,9 @@ function sourceTarget(raw: string) {
   if (!owner || !second || !/^[\w.-]+$/.test(owner) || owner === "." || owner === "..")
     return target;
   const at = second.indexOf("@");
+  // Only a Context7 ID or URL has a version segment. In another host's path such as
+  // gitlab.com/acme/widgets, the third segment is part of the repository.
+  if (at < 0 && rest.length && !target.libraryId.startsWith("/")) return target;
   const repo = at < 0 ? second : second.slice(0, at);
   const tag = (at < 0 ? rest : [second.slice(at + 1), ...rest]).join("/");
   if (!repo || (at >= 0 && !tag)) return target;
