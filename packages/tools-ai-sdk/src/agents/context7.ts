@@ -39,7 +39,7 @@ export class Context7Agent extends ToolLoopAgent<never, ToolSet> {
   constructor(config: Context7AgentConfig) {
     const {
       model,
-      stopWhen = stepCountIs(5),
+      stopWhen = stepCountIs(7),
       instructions,
       apiKey,
 
