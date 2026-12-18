@@ -224,7 +224,7 @@ With source code diff on, the server lists a `diff-code` tool, and also the [sou
 | --- | --- |
 | `repo` | The repository, as for the [source code search](#source-code-search) tools |
 | `base` | The older version: a git tag, such as `v3.22.0`. A tag is indexed on first use |
-| `version` | The newer version, such as `v3.23.0`. An explicit target takes precedence over a copied `commit`. If you omit both, the tool uses the version the latest docs describe. |
+| `version` | The newer version, such as `v3.23.0`. An explicit target takes precedence over a copied `commit`. If you omit both, the tool uses the version the latest docs describe |
 | `view` | `api` lists the changed symbols (default). `name-status` and `stat` list the changed files, like `git diff --name-status` and `--stat`. `patch` shows the unified diff |
 | `only_breaking` | With `api`, only the possibly breaking changes. "Possibly breaking" comes from signatures only, so it does not prove compatibility |
 | `symbol` | Only this symbol and its members, such as `ZodString.email`, with `api` or `patch` |
