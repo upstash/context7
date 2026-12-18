@@ -66,6 +66,8 @@ You can pin a specific version with either `/owner/repo/<version>` or `/owner/re
   Don't know the ID for a library? Find it on [context7.com](https://context7.com) — the URL path of the library page **is** the ID. Or call [Search Library](/api-reference/search/search-for-libraries) and use the `id` from the response.
 </Tip>
 
+A path on your own machine is not a library ID. Inputs such as `.`, `~/code/app`, `file:///tmp/x`, `C:\Users\me\app` and `/home/me/dev/app` are refused with `400 invalid_library_id`. Context7 reads public repositories and Context7 libraries, not local files. A `libraryId` that names a missing library under a common local folder (`/home/…`, `/Users/…`, `/tmp/…`) still returns `404 library_not_found`, with a message that says it reads as a local path.
+
 ### Search Context7 documentation
 
 The Search API is the simplest way to retrieve documentation. You provide a question, and Context7 selects relevant libraries before searching and reranking their snippets.
