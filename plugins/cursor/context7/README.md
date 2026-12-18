@@ -7,7 +7,7 @@ Context7 solves a common problem with AI coding agents: outdated training data a
 This plugin provides:
 
 - **MCP Server** — Connects Cursor to Context7's documentation service over OAuth (`https://mcp.context7.com/mcp/oauth`)
-- **Rules** — An always-on `use-context7` rule that nudges the agent to fetch docs when unsure about library APIs
+- **Rules** — An always-on `use-context7` rule that tells the agent to fetch docs whenever a task involves a library, framework, SDK, API, CLI tool, or cloud service
 - **Skills** — A `context7-mcp` skill with detailed instructions on resolving libraries and fetching documentation
 - **Agents** — A dedicated `docs-researcher` agent for focused lookups
 
