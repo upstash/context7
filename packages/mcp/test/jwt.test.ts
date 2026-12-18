@@ -252,6 +252,54 @@ describe("validateJWT - Entra path", () => {
     expect(second.valid).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  test("times out a stalled audience config lookup", async () => {
+    const controller = new AbortController();
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+    let rejectFetch!: (reason?: unknown) => void;
+    let fetchStarted!: () => void;
+    const started = new Promise<void>((resolve) => (fetchStarted = resolve));
+    vi.mocked(fetch).mockImplementation(
+      (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          rejectFetch = reject;
+          fetchStarted();
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), {
+            once: true,
+          });
+        })
+    );
+
+    try {
+      const { validateJWT } = await loadModule();
+      const pending = validateJWT(await signEntraToken(AUDIENCE));
+      void pending.catch(() => undefined);
+      await started;
+
+      const configCall = vi
+        .mocked(fetch)
+        .mock.calls.find(([, init]) => init?.signal === controller.signal);
+      expect(configCall).toBeDefined();
+      expect(configCall?.[1]?.signal).toBe(controller.signal);
+      controller.abort(new DOMException("timed out", "TimeoutError"));
+
+      await expect(pending).resolves.toEqual({ valid: false, error: "Unknown audience" });
+      expect(timeoutSpy).toHaveBeenCalledWith(5_000);
+
+      vi.mocked(fetch).mockResolvedValueOnce(
+        makeFetchResponse({
+          jsonData: { teamspaceId: "team-1", tenantId: TENANT_ID, requiredScope: null },
+        })
+      );
+      await expect(validateJWT(await signEntraToken(AUDIENCE))).resolves.toEqual({ valid: true });
+      expect(
+        vi.mocked(fetch).mock.calls.filter(([, init]) => init?.signal === controller.signal)
+      ).toHaveLength(2);
+    } finally {
+      timeoutSpy.mockRestore();
+      rejectFetch?.(new Error("test cleanup"));
+    }
+  });
 });
 
 describe("validateJWT - Clerk path", () => {
