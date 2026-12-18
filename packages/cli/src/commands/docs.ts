@@ -19,6 +19,7 @@ import {
   type DiffView,
   type RetryableResult,
 } from "../utils/api.js";
+import { rewriteCodeHints } from "../utils/code-hints.js";
 import { recoverLibraryId } from "../utils/library-id.js";
 import { log } from "../utils/logger.js";
 import { trackEvent } from "../utils/tracking.js";
@@ -304,6 +305,8 @@ async function runRetryable(
     retryHint: (retryAfter: number, message: string) => string;
     /** Printed as a warning (exit 1) when the answer is empty. Without it, the body is printed. */
     emptyMessage?: string;
+    /** Rewrites the text shown to the user (a text body or an error message), never JSON. */
+    text?: (text: string) => string;
   }
 ): Promise<void> {
   const spinner = isTTY ? ora(spinnerText).start() : null;
@@ -318,6 +321,7 @@ async function runRetryable(
     return;
   }
   spinner?.stop();
+  const shown = options.text ?? ((text: string) => text);
 
   if (result.kind === "pending") {
     if (options.json) {
@@ -338,7 +342,7 @@ async function runRetryable(
   if (result.kind === "error") {
     if (options.json)
       console.log(JSON.stringify({ error: result.error, message: result.message || result.error }));
-    else log.error(result.message || result.error);
+    else log.error(shown(result.message || result.error));
     process.exitCode = 1;
     return;
   }
@@ -347,7 +351,7 @@ async function runRetryable(
     process.exitCode = 1;
     return;
   }
-  console.log(result.body);
+  console.log(options.json ? result.body : shown(result.body));
 }
 
 async function codeCommand(
@@ -419,6 +423,7 @@ async function codeCommand(
       ),
     {
       json: options.json,
+      text: (text) => rewriteCodeHints(text, libraryId, options.tag),
       pendingError: "indexing",
       // Newer servers already say how long to keep calling; then only map the
       // MCP tool names in that text to their CLI commands.
