@@ -64,11 +64,13 @@ describe("MCP telemetry cardinality", () => {
     expect(normalizeMcpToolName("attacker-controlled-tool")).toBe("unknown");
   });
 
-  test("labels both protected Express route spellings as OAuth", () => {
+  test("labels full and router-relative OAuth paths with or without a trailing slash", () => {
     expect(mcpRouteFromUrl("https://example.com/mcp/oauth")).toBe("oauth");
     expect(mcpRouteFromUrl("https://example.com/mcp/oauth/")).toBe("oauth");
     expect(mcpRouteFromUrl("https://example.com/mcp")).toBe("anonymous");
     expect(mcpRouteFromUrl("/mcp/oauth")).toBe("oauth");
+    expect(mcpRouteFromUrl("/oauth")).toBe("oauth");
+    expect(mcpRouteFromUrl("/oauth/")).toBe("oauth");
     expect(mcpRouteFromUrl("/mcp")).toBe("anonymous");
   });
 

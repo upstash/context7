@@ -244,6 +244,7 @@ These are set in your `docker-compose.yml` or `.env` file before starting the co
 | `PG_VECTOR_POOL_MAX` | No | pgvector connection pool size per replica (default: `5`) |
 | `MILVUS_ADDRESS`, `MILVUS_TOKEN`, `MILVUS_USERNAME`, `MILVUS_PASSWORD`, `MILVUS_DATABASE` | No | Milvus connection settings |
 | `CONTEXT7_PUBLIC_URL` | No | The origin users and MCP clients reach, such as `https://context7.internal.yourcompany.com`. Required for [OAuth sign-in for MCP clients](/enterprise/security/mcp-oauth) |
+| `CONTEXT7_MCP_RESOURCE_ALIASES` | No | Other URLs that reach `/mcp`, such as an MCP gateway, separated by commas or spaces. OAuth clients may name them as the resource. Needs `CONTEXT7_PUBLIC_URL`. Requires 2.1.0 or later. See [Behind an MCP gateway](/enterprise/security/mcp-oauth#behind-an-mcp-gateway) |
 | `CONTEXT7_TRUSTED_PROXY_HOPS` | No | The number of reverse proxies or load balancers in front of the server, from `0` to `10` (default: `0`). Any other value counts as `0`. OAuth client registration limits use it to find the caller's address. See [Client registration](/enterprise/security/mcp-oauth#client-registration) |
 | `CONTEXT7_API_URL` | No | Base URL for license checks, usage reports, and cloud library queries (default: `https://context7.com/api`) |
 | `NODE_EXTRA_CA_CERTS` | No | Path to a PEM bundle of extra CA certificates. The server trusts it for all outbound HTTPS, and git uses it too |
@@ -253,6 +254,8 @@ These are set in your `docker-compose.yml` or `.env` file before starting the co
 | `LOG_MAX_FILES` | No | Number of rotated log files to keep (default: `3`) |
 | `AZURE_DEVOPS_ALLOW_HTTP` | No | `true` allows an `http://` [Azure DevOps Server](/enterprise/integrations/azure-devops#connect-azure-devops) URL. Without it, Context7 requires `https://` |
 | `NOTION_REQUESTS_PER_MINUTE` | No | Notion API rate (default: `180`). The only other accepted value is `600` |
+| `CONTEXT7_USAGE_RETENTION_DAYS` | No | Delete daily usage counts older than this many days, for example `365`. Unset keeps all usage. Requires 2.1.1 or later. See [Network and Data Flow](#network-and-data-flow) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` and other standard `OTEL_*` variables | No | Send metrics over OTLP to your observability stack. Off unless an endpoint is set. See [Metrics](/enterprise/deployment/metrics) (2.1.0 or later) |
 | `MAX_FILES`, `PARSE_CONCURRENCY`, `PARSE_TIMEOUT`, `NOTION_MAX_PAGES`, `GOOGLE_DRIVE_MAX_FILES`, `AZURE_DEVOPS_MAX_WORK_ITEMS` | No | Default values for the [parsing settings](#parsing-settings). A value saved in the dashboard wins |
 
 <Note>
@@ -361,28 +364,25 @@ The GitLab token is sent only to `gitlab.com` and the host in **Server URL**.
 
 The server creates an `admin` account with the password `admin` at first boot. Change these credentials immediately after setup from **Personal settings > Password > Change password**.
 
-Who can do what by default:
-
-- **Admins** can do everything.
-- **Signed-in members and their API keys** can parse and refresh libraries. To re-parse or replace an existing library, a member needs read access to it under the [library access rules](/enterprise/security/library-access).
-- **Anonymous callers** (no session and no API key) can do none of these.
-
-Delete, cancel parse, and support bundle downloads are for admins only. Use the switches in **Workspace Settings › Authorization** to open some actions to anonymous callers. The **MCP authentication** switch in **Workspace Settings › Authentication** requires authentication for MCP and API search.
+**Workspace Settings › Authorization** lists each action with the smallest audience that may take it: **Admins**, **Members** (signed-in users and their API keys), or **Anyone** (members and also signed-out callers with no session or API key). Admins can always do everything.
 
 <Frame>
-  <img src="/images/enterprise/settings/non-admin-permissions.png" alt="The Non-admin permissions card with the anonymous parse, refresh, support bundle, and delete switches off" />
+  <img src="/images/enterprise/settings/non-admin-permissions.png" alt="Who can do what, with Add libraries and Refresh libraries set to Members, and Download the support bundle and Delete libraries and cancel parses set to Admins" />
 </Frame>
 
-| Permission | Default | Description |
+| Action | Default | Description |
 |---|---|---|
-| Parse repositories | Off | Allow anonymous callers to trigger parsing. Source code indexing and CodeDocs generation always need a session or a personal API key |
-| Refresh repositories | Off | Allow anonymous callers to refresh libraries. Notion, Google Drive, and Azure DevOps libraries stay admin-only, and a library with source code indexing needs a session or a personal API key |
-| Delete repositories | Off | Allow anonymous callers and members to delete libraries and cancel parses |
-| Download support bundle | Off | Allow anonymous callers and members to download the support bundle |
-| MCP authentication | On for a new install | Require a session or personal API key for `/mcp`, `/api/v2`, and the library, log, and queue read endpoints. The mode chooses whether `/mcp` accepts personal API keys, OAuth access tokens, or both. See [Authentication](/enterprise/api/authentication#non-admin-permissions) and [OAuth Sign-In for MCP Clients](/enterprise/security/mcp-oauth) |
+| Add libraries | Members | Who can add sources and start a parse. Source code indexing and CodeDocs generation always need a session or a personal API key |
+| Refresh libraries | Members | Who can refresh libraries. Notion, Google Drive, and Azure DevOps libraries stay admin-only, and a library with source code indexing needs a session or a personal API key |
+| Download the support bundle | Admins | Who can download the support bundle. It includes every library's name and the server logs, also for libraries hidden from members |
+| Delete libraries and cancel parses | Admins | Who can delete libraries and cancel parses. Choosing **Anyone** asks for confirmation |
+
+To make members read-only, choose **Admins** for adding and refreshing (requires 2.1.0 or later). Members can still browse the dashboard and query libraries over MCP. See [Who can do what](/enterprise/api/authentication#who-can-do-what) for the routes, the errors, and the rules that apply with every choice.
+
+Whether signed-out callers can search at all is set by the **MCP authentication** switch in **Workspace Settings › Authentication**. It is on for a new install and requires a session or personal API key for `/mcp`, `/api/v2`, and the library, log, and queue read endpoints. The mode chooses whether `/mcp` accepts personal API keys, OAuth access tokens, or both. See [Anonymous access](/enterprise/api/authentication#anonymous-access) and [OAuth Sign-In for MCP Clients](/enterprise/security/mcp-oauth).
 
 <Note>
-Earlier versions allowed anonymous parse and refresh by default. If you never saved these switches, they are off after an upgrade. Scripts that call these endpoints without an API key then get `403`. Add a personal API key to the script, or turn the switch on.
+Earlier versions allowed anonymous parse and refresh by default. If you never saved these settings, adding and refreshing are not open to **Anyone** after an upgrade. Scripts that call these endpoints without an API key then get `403`. Add a personal API key to the script, or choose **Anyone**.
 </Note>
 
 A fresh install with no users, no existing admin, and no libraries starts with MCP authentication on. An install you upgrade keeps the setting you saved, so if you never turned it on it stays off.
@@ -414,7 +414,7 @@ Besides your AI providers, git hosts, and connected sources, an instance with an
 | Public library search | On each library search | The search text and library name, with secrets masked first |
 | Public library context | On a context query for a library that is not on this instance | The query, with secrets masked first, and the public library ID |
 
-A context query for one of your local libraries is answered on the instance and sends nothing. No local library content or ID is sent. Per-user usage stays on the instance.
+A context query for one of your local libraries is answered on the instance and sends nothing. No local library content or ID is sent. Per-user usage stays on the instance. The instance keeps all daily usage counts unless you set `CONTEXT7_USAGE_RETENTION_DAYS`. With it set, the instance deletes counts older than that many days, but an online install keeps days it has not reported yet. This setting requires 2.1.1 or later. Earlier versions delete counts older than 90 days: with an online license, every version before 2.1.1 does this, and with an offline license, only 2.1.0 does.
 
 An offline license (`ctx7off.` prefix) is checked locally and makes none of these calls.
 

@@ -247,7 +247,8 @@ export function instructionsExperimentIdentity(identity: { apiKey?: string }): s
 }
 
 export interface InstructionsSessionConfig {
-  /** Base instructions; research preview may add to them (serverInstructions). */
+  /** Only unassigned control sessions may replace the base with the experimental guide. */
+  allowExperimentalGuide: boolean;
   instructions: string;
   toolMeta: typeof ALWAYS_LOAD_META | undefined;
   /** First sentences of the resolve-library-id and query-docs descriptions. */
@@ -505,6 +506,7 @@ export function createInstructionsExperiment(
       // deploy, while they carry the config's text.
       return {
         ...armSession(arm?.variant ?? defaultVariant),
+        allowExperimentalGuide: !arm && defaultVariant === "control",
         privateLists:
           experimentId !== null || config?.treatment !== undefined || options.privateLists === true,
       };

@@ -5,23 +5,12 @@ description: Move an existing Mintlify project to Docs7
 
 Docs7 reads the Mintlify content format. Keep your `docs.json` or `mint.json`, MDX pages, assets, snippets, redirects, and OpenAPI files.
 
-## 1. Preview the project
-
-From the folder that contains `docs.json` or `mint.json`, run:
-
-```bash
-npm install -g @upstash/docs7
-docs7 dev
-```
-
-Open [http://localhost:3000](http://localhost:3000), or the address that the command prints, to see your documentation site.
-
-## 2. Connect the repository
+## 1. Connect the repository
 
 In your Context7 teamspace:
 
-1. Open **Docs7** and choose **Add new repository** in the site menu. Choose **Coding agent** to let your coding agent read the repository and add the site, or **Form** to pick it yourself.
-2. Connect GitHub if needed.
+1. Open [Library Owners](https://context7.com/owners) and select the repository's library. Claim it first if your teamspace has not claimed it. See [Claim Your Library](/howto/claiming-libraries).
+2. On the library's **Overview**, select **Host on Docs7**. Connect GitHub if needed.
 3. Choose the repository and production branch.
 4. Set **Docs path** to the folder that contains `docs.json`. Use `.` when it is at the repository root.
 5. Click **Add**.
@@ -32,7 +21,7 @@ In your Context7 teamspace:
 
 Your Mintlify deployment stays online until you move the domain.
 
-## 3. Move the domain
+## 2. Move the domain
 
 If you use a custom domain, add it to the Docs7 site. Docs7 shows the DNS records it needs. Add the `TXT` records, then change the `CNAME` to Docs7. Docs7 issues the HTTPS certificate a few minutes after the `CNAME` points at Docs7.
 

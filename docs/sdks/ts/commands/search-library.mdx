@@ -59,7 +59,8 @@ Returns `Library[]` - an array of library objects.
       Quality indicator, from 0 to 100 (100 is the highest)
     </ResponseField>
     <ResponseField name="versions" type="string[]">
-      Available versions
+      Available versions, including branches by their name (e.g., `4.7`). Use
+      the value as-is in a library ID or a `version` argument
     </ResponseField>
   </Expandable>
 </ResponseField>

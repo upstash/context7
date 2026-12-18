@@ -6,6 +6,7 @@ export const GLOB_CODE_TOOL = "glob-code" as const;
 export const READ_CODE_TOOL = "read-code" as const;
 export const FIND_SYMBOL_TOOL = "find-symbol" as const;
 export const GET_UPGRADE_GUIDE_TOOL = "get-upgrade-guide" as const;
+export const DIFF_CODE_TOOL = "diff-code" as const;
 
 /** The source code tools, listed together under the experimental tool `code-tools`. */
 export const CODE_TOOL_NAMES = [
@@ -18,8 +19,12 @@ export type CodeTool = (typeof CODE_TOOL_NAMES)[number];
 
 /** The experimental tool that lists the source code tools. */
 export const CODE_TOOLS = "code-tools" as const;
-/** Its name while one `query-code` tool did all of it. A stored dashboard choice may still use it. */
-const LEGACY_CODE_TOOLS = "query-code";
+/**
+ * Old experimental names that turn on the code tools: `query-code`, the name while one tool did
+ * all of it, and `code-navigation`, a removed group that included the code tools. A stored
+ * dashboard choice or an older app may still send them.
+ */
+const LEGACY_CODE_TOOLS = ["query-code", "code-navigation"];
 
 /**
  * Experimental tools (see experimental-tools.ts). Each is listed only when it is turned on: all
@@ -30,17 +35,29 @@ const LEGACY_CODE_TOOLS = "query-code";
  */
 export const EXPERIMENTAL_TOOL_NAMES = [
   CODE_TOOLS,
+  DIFF_CODE_TOOL,
   GET_UPGRADE_GUIDE_TOOL,
   SUBMIT_DOCS_FEEDBACK_TOOL,
 ] as const;
 
 export type ExperimentalTool = (typeof EXPERIMENTAL_TOOL_NAMES)[number];
 
-/** Known experimental tool names in catalog order, without duplicates. */
+/** The experimental tools of a session: the dashboard choice or the flag. */
+export type ExperimentalToolSet = ReadonlySet<ExperimentalTool>;
+
+/**
+ * Known experimental tool names in catalog order, without duplicates. diff-code turns on the code
+ * tools too: its results point to read-code, and resolve-library-id marks the libraries it can
+ * compare with "Source code" only with the code tools on.
+ */
 export function experimentalToolsFrom(values: unknown): ExperimentalTool[] {
   if (!Array.isArray(values)) return [];
   return EXPERIMENTAL_TOOL_NAMES.filter(
-    (name) => values.includes(name) || (name === CODE_TOOLS && values.includes(LEGACY_CODE_TOOLS))
+    (name) =>
+      values.includes(name) ||
+      (name === CODE_TOOLS &&
+        (LEGACY_CODE_TOOLS.some((legacy) => values.includes(legacy)) ||
+          values.includes(DIFF_CODE_TOOL)))
   );
 }
 
@@ -51,6 +68,7 @@ export const MCP_TOOL_NAMES = [
   GET_UPGRADE_GUIDE_TOOL,
   SUBMIT_DOCS_FEEDBACK_TOOL,
   ...CODE_TOOL_NAMES,
+  DIFF_CODE_TOOL,
 ] as const;
 
 export type McpTool = (typeof MCP_TOOL_NAMES)[number];

@@ -510,6 +510,67 @@ describe("MCP operation lifecycle", () => {
     await server.close();
   });
 
+  test("counts only successfully sent catalog pages and ignores duplicate and unknown tools", async () => {
+    const transport = new ControlledTransport();
+    const server = new InstrumentedMcpServer(
+      { name: "catalog-test", version: "1.0.0" },
+      { capabilities: { tools: {} } },
+      { era: "legacy" }
+    );
+    server.server.onerror = () => undefined;
+    const tools = ["grep-code", "grep-code", "private-tool"].map((name) => ({
+      name,
+      inputSchema: { type: "object" as const },
+    }));
+    server.server.setRequestHandler("tools/list", async () => ({ tools }));
+    await server.connect(transport);
+    const counts = async () => {
+      await metricProvider.forceFlush();
+      const metrics = metricExporter
+        .getMetrics()
+        .at(-1)
+        ?.scopeMetrics.flatMap((scope) => scope.metrics);
+      return ["context7.mcp.catalog.pages", "context7.mcp.catalog.tools"].map((name) => {
+        const metric = metrics?.find((m) => m.descriptor.name === name);
+        return metric?.dataPointType === DataPointType.SUM
+          ? metric.dataPoints
+              .filter(
+                (point) =>
+                  point.attributes["context7.mcp.route"] === "stdio" &&
+                  point.attributes["network.transport"] === "pipe"
+              )
+              .reduce((total, point) => total + point.value, 0)
+          : 0;
+      });
+    };
+    const before = await counts();
+    const send = deferred<void>();
+    transport.sendOperation = () => send.promise;
+    transport.receive({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    await eventually(() => expect(transport.sent).toHaveLength(1));
+    expect(await counts()).toEqual(before);
+    send.reject(new Error("broken output"));
+    await eventually(() => expect(spanExporter.getFinishedSpans()).toHaveLength(1));
+    expect(await counts()).toEqual(before);
+    const cancelled = deferred<void>();
+    transport.sendOperation = () => cancelled.promise;
+    transport.receive({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+    await eventually(() => expect(transport.sent).toHaveLength(2));
+    transport.receive({
+      jsonrpc: "2.0",
+      method: "notifications/cancelled",
+      params: { requestId: 2 },
+    });
+    cancelled.resolve();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(await counts()).toEqual(before);
+    transport.sendOperation = async () => undefined;
+    transport.receive({ jsonrpc: "2.0", id: 3, method: "tools/list" });
+    await eventually(() => expect(transport.sent).toHaveLength(3));
+    expect(await counts()).toEqual(before.map((value) => value + 1));
+    await server.close();
+  });
+
   test("lets an in-progress send settle before classifying a close", async () => {
     const transport = new ControlledTransport();
     const send = deferred<void>();

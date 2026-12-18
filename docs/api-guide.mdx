@@ -253,7 +253,11 @@ curl "https://context7.com/api/v2/context?libraryId=/vercel/next.js@v16.2.9&quer
 
 If that version is not indexed, the request still succeeds and serves the closest documentation Context7 has: a tag matching the requested numbers, a newer release of the same line, or the library's current documentation. JSON responses include a `version` object that says which version was served. A text response starts with a version note when it serves another release or the current documentation. A branch or channel name that is not indexed, such as `/vercel/next.js/canary`, still returns `404 version_not_found`.
 
-A library ID with no version tag also follows the version named in the question. For `libraryId=/vercel/next.js` and the query `How do I cache in Next.js 15?`, an older line than the library's current documentation is served when Context7 has a matching indexed release, and the JSON `version` object reports that release as `verified`. When no indexed release matches, the current documentation is served as before, without a `version` object, and Context7 queues that version for indexing. A question that names more than one version, or that names the source of a migration such as `upgrade from Next.js 15 to 16`, leaves the current documentation in place.
+A library ID with no version tag also follows the version named in the question. For `libraryId=/vercel/next.js` and the query `How do I cache in Next.js 15?`, an older line than the library's current documentation is served when Context7 has a matching indexed release, and the JSON `version` object reports that release as `verified`.
+
+When the version is written next to the product's name (`Vite 6.0.7`) and no indexed release matches, it serves the same fallback as a version in the library ID: the closest ready release of that line, or else the current documentation. Both cases carry a `version` object, and the text response starts with a version note.
+
+A version read from elsewhere in the question, after a bare `version` or at the start, gets no closest release: when nothing matches it stays on the current documentation and reports nothing, since the number is often another product's version. A bare number next to the name (`Next.js 12`) is treated the same way when there is no release for its line, because it may be a count; with a `v` or a minor (`Next.js v12`, `MySQL 5.7`) the current documentation is still reported. Context7 queues the missing version for indexing. A question that names more than one version, or that names the source of a migration such as `upgrade from Next.js 15 to 16`, leaves the current documentation in place.
 
 ## Error Handling
 
@@ -268,10 +272,11 @@ The Context7 API uses standard HTTP status codes:
 | 401  | Unauthorized - Invalid API key            | Check your API key format (starts with `ctx7sk`) |
 | 403  | Forbidden - Access denied                 | Check library access permissions or plan     |
 | 404  | Not Found - Library doesn't exist         | Verify the library ID                        |
-| 409  | Conflict - Resource already exists        | The library has already been added           |
+| 409  | Conflict - Resource already exists        | The library has already been added, or the repository does not match the one already indexed at its URL |
 | 422  | Unprocessable - Library too large/no code | Try a different library                      |
 | 429  | Too Many Requests - Rate limit exceeded   | Wait for `Retry-After` header, then retry    |
 | 500  | Internal Server Error                     | Retry with backoff                           |
+| 502  | Bad Gateway - Repository check failed     | Retry in a few minutes                       |
 | 503  | Service Unavailable - Search failed       | Retry later                                  |
 | 504  | Gateway Timeout - Processing timed out    | Retry later                                  |
 

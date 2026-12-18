@@ -1,0 +1,29 @@
+---
+title: "Export usage"
+description: "Export daily API usage per endpoint and user, to load it into a data warehouse"
+openapi: "openapi-enterprise.json GET /usage/export"
+---
+
+Requires 2.1.0 or later.
+
+Each row counts the calls to one endpoint by one user on one UTC day. `userId` is the user behind the API key or, for MCP tools, the OAuth token or session. It is `null` for anonymous calls and for REST calls made from a dashboard session.
+
+The export counts only successful calls (status below 400) to `/api/v2/libs` and `/api/v2/context`, and the MCP tools `resolve-library-id`, `query-docs`, `search` and `get-document`. The MCP tools `search` and `get-document` appear as `MCP /mcp/search` and `MCP /mcp/get-document`. Parse, refresh and other API calls never appear, and the export does not record `give_feedback`.
+
+The endpoint needs an admin session or an admin's [API key](/enterprise/api/authentication#creating-an-api-key), so you can run it from a script. A member's API key gets `403`, and a member's session gets `401`.
+
+```bash
+curl -H "Authorization: Bearer $CONTEXT7_ADMIN_KEY" \
+  "https://your-instance.example.com/api/usage/export?from=2026-11-01&to=2026-11-30&limit=1000"
+```
+
+The current UTC day is still counting, so load only days before today, or upsert the rows. The JSON response holds one page of rows. When `nextCursor` is not `null`, send it back as `cursor` with the same `from` and `to` to get the next page. Rows come in a stable order, so paging returns each row once.
+
+To get the whole range as one file, add `format=csv`. The CSV has the columns `day,endpoint,user_id,username,calls` and ignores `limit` and `cursor`. It adds a `'` before a value that starts with `=`, `+`, `-` or `@`, so that a spreadsheet does not read it as a formula. Use JSON to load the exact values into a warehouse:
+
+```bash
+curl -H "Authorization: Bearer $CONTEXT7_ADMIN_KEY" -o usage.csv \
+  "https://your-instance.example.com/api/usage/export?from=2026-11-01&to=2026-11-30&format=csv"
+```
+
+From 2.1.1, the instance keeps all usage unless you set `CONTEXT7_USAGE_RETENTION_DAYS`. If you set it, export on a schedule shorter than that period. Version 2.1.0 keeps about 90 days, so on 2.1.0 export on a schedule shorter than that.

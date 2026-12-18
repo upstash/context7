@@ -7,10 +7,16 @@ import {
   getLibraryContext,
   getLibraryCode,
   getUpgradeGuide,
+  getLibraryDiff,
   hasSourceCode,
   CODE_LIMITS,
   CODE_OPERATIONS,
+  DIFF_LIMITS,
+  DIFF_SCOPES,
+  DIFF_VIEWS,
   type CodeOperation,
+  type DiffScope,
+  type DiffView,
   type RetryableResult,
 } from "../utils/api.js";
 import { recoverLibraryId } from "../utils/library-id.js";
@@ -360,9 +366,30 @@ async function codeCommand(
     return;
   }
   const context = wholeNumber(options.context, "--context", CODE_LIMITS.context);
-  const headLimit = wholeNumber(options.headLimit, "--head-limit", CODE_LIMITS.headLimit);
+  const headLimit = wholeNumber(
+    options.headLimit,
+    "--head-limit",
+    op === "behavior"
+      ? CODE_LIMITS.behaviorHeadLimit
+      : op === "implementations"
+        ? CODE_LIMITS.implementationsHeadLimit
+        : CODE_LIMITS.headLimit
+  );
   const offset = wholeNumber(options.offset, "--offset", CODE_LIMITS.offset);
   if (context === null || headLimit === null || offset === null) return;
+  const navigation = op === "behavior" || op === "implementations";
+  if (
+    navigation &&
+    (options.fixedStrings ||
+      options.ignoreCase ||
+      context ||
+      options.count ||
+      options.filesWithMatches)
+  ) {
+    log.error(`Remove the grep flags -F, -i, -C, -c and -l when using --op ${op}.`);
+    process.exitCode = 1;
+    return;
+  }
   const accessToken = await getValidAccessToken();
   const target = options.tag ? `${libraryId} ${options.tag}` : libraryId;
   await runRetryable(
@@ -378,7 +405,7 @@ async function codeCommand(
           ignoreCase: options.ignoreCase,
           glob: options.glob,
           path: options.path,
-          context,
+          context: navigation ? undefined : context,
           outputMode: options.count
             ? "count"
             : options.filesWithMatches
@@ -399,6 +426,74 @@ async function codeCommand(
         /keep calling|up to \d+ minutes/i.test(message)
           ? `Run the same command again to call again. For docs meanwhile, use "ctx7 docs" (the CLI's query-docs).`
           : `Run the same command again in about ${seconds} seconds, and keep trying for up to 3 minutes: a first index usually takes 1 to 3. Meanwhile, use "ctx7 docs".`,
+    }
+  );
+}
+
+interface DiffCommandOptions {
+  view?: string;
+  symbol?: string;
+  grep?: string;
+  path?: string;
+  glob?: string[];
+  scope?: string;
+  onlyBreaking?: boolean;
+  headLimit?: string;
+  offset?: string;
+  json?: boolean;
+}
+
+async function diffCommand(
+  libraryId: string,
+  base: string,
+  version: string | undefined,
+  options: DiffCommandOptions
+): Promise<void> {
+  trackEvent("command", { name: "diff" });
+  const validId = validateLibraryId(libraryId, "diff");
+  if (!validId) return;
+  const view = options.view;
+  if (view && !DIFF_VIEWS.includes(view as DiffView)) {
+    log.error(`Invalid --view "${view}". Use one of: ${DIFF_VIEWS.join(", ")}.`);
+    process.exitCode = 1;
+    return;
+  }
+  const scope = options.scope;
+  if (scope && !DIFF_SCOPES.includes(scope as DiffScope)) {
+    log.error(`Invalid --scope "${scope}". Use one of: ${DIFF_SCOPES.join(", ")}.`);
+    process.exitCode = 1;
+    return;
+  }
+  const headLimit = wholeNumber(options.headLimit, "--head-limit", DIFF_LIMITS.headLimit);
+  const offset = wholeNumber(options.offset, "--offset", DIFF_LIMITS.offset);
+  if (headLimit === null || offset === null) return;
+  const accessToken = await getValidAccessToken();
+  await runRetryable(
+    `Comparing ${validId} ${base} -> ${version ?? "the docs version"}...`,
+    () =>
+      getLibraryDiff(
+        validId,
+        base,
+        {
+          version,
+          view: view as DiffView | undefined,
+          symbol: options.symbol,
+          grep: options.grep,
+          path: options.path,
+          glob: options.glob,
+          scope: scope as DiffScope | undefined,
+          onlyBreaking: options.onlyBreaking,
+          headLimit: headLimit || undefined,
+          offset: offset || undefined,
+          json: options.json,
+        },
+        accessToken
+      ),
+    {
+      json: options.json,
+      pendingError: "indexing",
+      retryHint: (seconds) =>
+        `Run the same command again in about ${seconds} seconds. Meanwhile, use "ctx7 docs".`,
     }
   );
 }
@@ -473,8 +568,14 @@ export function registerDocsCommands(program: Command): void {
       "<libraryId>",
       "Context7 library ID of a Git repository, with an optional tag (e.g., /vercel/next.js or /colinhacks/zod/v3.24.2)"
     )
-    .argument("[pattern]", "A regex to grep for, or a symbol for --op definition/references/read")
-    .option("--op <operation>", `grep (default), definition, references, outline, read or list`)
+    .argument(
+      "[pattern]",
+      "A regex, a question for --op behavior, or a symbol for --op definition/references/implementations/read"
+    )
+    .option(
+      "--op <operation>",
+      `grep (default), behavior, definition, references, implementations, outline, read or list`
+    )
     .option("-F, --fixed-strings", "Treat the pattern as plain text")
     .option("-i, --ignore-case", "Case-insensitive search")
     .option(
@@ -487,11 +588,11 @@ export function registerDocsCommands(program: Command): void {
     .option("-c, --count", "Print the number of matches per file")
     .option(
       "--path <path>",
-      "A folder or file of the library; for --op read, a file with #L10-L40; for --op definition, a library file that uses the symbol"
+      "A folder or file of the library; for --op read, a file with #L10-L40; for definition or implementations, a file that defines or uses the symbol, optionally with #L40"
     )
     .option(
       "--head-limit <n>",
-      "Maximum results, 1 to 500 (default: 20; definition 10, outline 50, list 100)"
+      "Maximum results, 1 to 500 (default: 20; behavior 3 (max 5), implementations 20 (max 50), definition 10, outline 50, list 100)"
     )
     .option("--offset <n>", "Skip this many results (0 to 10000)")
     .option("--json", "Output as JSON")
@@ -504,16 +605,57 @@ export function registerDocsCommands(program: Command): void {
       await codeCommand(libraryId, pattern, options);
     });
 
+  // Experimental, like the MCP diff-code tool: hidden from --help until it leaves the experiment.
+  program
+    .command("diff", { hidden: true })
+    .argument(
+      "<libraryId>",
+      "Context7 library ID of a Git repository (e.g., /colinhacks/zod or /expressjs/express)"
+    )
+    .argument("<base>", "The older version: a git tag, e.g. v3.22.0")
+    .argument("[version]", "The newer version: a git tag (default: the docs version)")
+    .option(
+      "--view <view>",
+      "api (changed symbols, default), name-status or stat (changed files), or patch (unified diff)"
+    )
+    .option("--symbol <symbol>", "Only this symbol and its members, e.g. ZodString.email")
+    .option("--grep <regex>", "Only changes whose added or removed lines match")
+    .option("--only-breaking", "Only possibly breaking changes (view api)")
+    .option("--path <path>", "A folder or file of the library")
+    .option(
+      "-g, --glob <glob>",
+      "Only files matching a glob; start with ! to exclude. Repeat for more",
+      (value: string, previous: string[] = []) => [...previous, value]
+    )
+    .option(
+      "--scope <scope>",
+      "package (default: the library's package folder, without tests and docs) or repo (the whole repository)"
+    )
+    .option("--head-limit <n>", "Maximum symbols, files or hunks, 1 to 500 (default: 50)")
+    .option("--offset <n>", "Skip this many results")
+    .option("--json", "Output as JSON")
+    .description("Compare a library's source code between two versions, like git diff")
+    .action(
+      async (
+        libraryId: string,
+        base: string,
+        version: string | undefined,
+        options: DiffCommandOptions
+      ) => {
+        await diffCommand(libraryId, base, version, options);
+      }
+    );
+
   program
     .command("get-upgrade-guide")
     .argument("<libraryId>", "Context7 library ID (e.g., /vercel/next.js)")
     .argument(
       "<fromVersion>",
-      "The version the project uses now (e.g., 14.2.35 or 14); a bare major means the oldest release of that line"
+      "The version the project uses now (e.g., 14.2.35 or 14); a bare major or major.minor means the newest release of that line, so pass the installed version for a guide from an earlier release"
     )
     .argument(
       "[toVersion]",
-      "The version to upgrade to (e.g., 16); a bare major means the newest release of that line (default: the latest major)"
+      "The version to upgrade to (e.g., 16); a bare major or major.minor means the newest release of that line (default: the latest major)"
     )
     .option("--page <n>", "Page of a long guide, from 1 (default: 1); each page names the next")
     .option("--json", "Output as JSON")

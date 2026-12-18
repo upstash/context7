@@ -162,7 +162,7 @@ Context7 needs outbound HTTPS to these destinations:
 | Your LLM and embedding provider | AI inference and embeddings |
 | Your Git hosts and documentation sources | Repository cloning and website, Confluence, Notion, or Google Drive indexing |
 
-An offline license (`ctx7off.` prefix) is checked locally and makes no calls to `context7.com`. Per-user usage always stays on the instance.
+An offline license (`ctx7off.` prefix) is checked locally and makes no calls to `context7.com`. Per-user usage always stays on the instance. From 2.1.1, the instance keeps usage counts until you set `CONTEXT7_USAGE_RETENTION_DAYS`. Version 2.1.0 deletes counts older than 90 days. See [Network and Data Flow](/enterprise/on-premise#network-and-data-flow).
 
 To send these calls through an egress mirror, set `CONTEXT7_API_URL` (default `https://context7.com/api`).
 

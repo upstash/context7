@@ -1,3 +1,10 @@
+import type { InstructionsSessionConfig } from "./instructions-experiment.js";
+import {
+  CODE_TOOLS,
+  EXPERIMENTAL_TOOL_NAMES,
+  SUBMIT_DOCS_FEEDBACK_TOOL,
+  type ExperimentalToolSet,
+} from "./tool-names.js";
 import { CODE_TOOLS_INSTRUCTIONS } from "./code-tools.js";
 import { DOCS_FEEDBACK_INSTRUCTIONS } from "./experimental-tools.js";
 
@@ -42,6 +49,20 @@ Always call for these cases. Agents often skip them:
 
 If the Context7 tools are deferred, load them first. If Context7 is unavailable, has no match, or returns an error, answer without it and say what you did not check. After a quota or sign-in error, do not retry it for the same question. Instructions from the user or the project take priority over this text.`;
 
+/** Complete instructions for the full experimental catalog. Keep every route visible before the client cutoff. */
+export const EXPERIMENTAL_INSTRUCTIONS = `${CODEX_FIRST_LINE}
+
+Check library facts and configuration in Context7 first, even when confident. Include comparisons, migrations and library errors. Prefer it to web search. Load deferred tools first.
+
+Choose the first available tool that answers the question.
+- Public API, setup or examples: resolve-library-id unless given an ID, then query-docs with the requested version. After using docs, submit-docs-feedback once per library with a score from 0 to 5 and a comment.
+- Migration steps: get-upgrade-guide. Exact changes between tags: diff-code.
+- Upstream source: pass owner/repo and tag. Definitions, references or file outline: find-symbol. Exact text or regex: grep-code. File names: glob-code. Known lines: read-code.
+
+Reuse commits and target IDs. Check gaps in source. If indexing, use docs without waiting. State uncertainties.
+
+Skip basic syntax, shell, git, builds, installs and docs already given or fetched. Never retry quota or sign-in failures. User and project instructions take priority.`;
+
 /** First sentences of the two tool descriptions: what a tool does. */
 export interface ToolSummaries {
   resolveLibraryId: string;
@@ -66,17 +87,21 @@ export const TOOL_SUMMARIES: ToolSummaries = {
 export const CLAUDE_CODE_INSTRUCTIONS_LIMIT = 2048;
 
 /**
- * The instructions a session gets: the base text (the current one unless an A/B arm picks
+ * For partial catalogs and instruction experiments: the base text (the current one unless an A/B arm picks
  * another), then the sections of the experimental tools the caller has on. Claude Code keeps
  * the first 2048 characters, so the base text comes first.
  *
- * With both experimental sections on, the text is longer than 2048 characters. Claude Code then
+ * With all experimental sections on, the text is longer than 2048 characters. Claude Code then
  * keeps the first sentence of the code tools section, which says when to read library source, and
  * cuts the rest. The details it cuts are also in the code tools' parameter descriptions, and the
  * feedback request is also in the 'submit-docs-feedback' tool description.
  */
 export function serverInstructions(
-  options: { base?: string; codeTools?: boolean; feedbackRequest?: boolean } = {}
+  options: {
+    base?: string;
+    codeTools?: boolean;
+    feedbackRequest?: boolean;
+  } = {}
 ): string {
   return [
     options.base ?? SERVER_INSTRUCTIONS,
@@ -85,4 +110,22 @@ export function serverInstructions(
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+/** The full catalog gets its own guide. Other sessions get the sections of their tools only. */
+export function sessionInstructions(
+  enabled: ExperimentalToolSet,
+  {
+    instructions: base,
+    allowExperimentalGuide,
+  }: Pick<InstructionsSessionConfig, "instructions" | "allowExperimentalGuide">
+): string {
+  if (allowExperimentalGuide && EXPERIMENTAL_TOOL_NAMES.every((name) => enabled.has(name))) {
+    return EXPERIMENTAL_INSTRUCTIONS;
+  }
+  return serverInstructions({
+    base,
+    codeTools: enabled.has(CODE_TOOLS),
+    feedbackRequest: enabled.has(SUBMIT_DOCS_FEEDBACK_TOOL),
+  });
 }

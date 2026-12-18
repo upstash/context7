@@ -1,8 +1,28 @@
 import type { McpHttpRoute } from "./mcp-route.js";
+import type { CodeTool, DIFF_CODE_TOOL, ToolCallOutcome } from "./tool-names.js";
+import type { CodeRequest, DiffRequest } from "./types.js";
+
+export interface CodeRequestObservation {
+  tool: CodeTool | typeof DIFF_CODE_TOOL;
+  operation: NonNullable<CodeRequest["operation"] | DiffRequest["view"]> | "legacy";
+  phase: "call" | "poll" | "stored";
+  /** Age at the start of a terminal, live task poll with a known creation time. */
+  waitSeconds?: number;
+  result:
+    | Exclude<ToolCallOutcome, "not_found">
+    | "empty"
+    | "indexing"
+    | "index_pending"
+    | "index_failed"
+    | "expired"
+    | "cancelled"
+    | "unknown";
+}
 
 export type UpstreamOperation =
   | "auth_check"
   | "fetch_code"
+  | "fetch_code_diff"
   | "fetch_context"
   | "fetch_experimental_tools"
   | "fetch_upgrade_guide"

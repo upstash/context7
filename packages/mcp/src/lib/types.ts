@@ -1,4 +1,4 @@
-import type { ExperimentalTool, ToolCallOutcome } from "./tool-names.js";
+import type { ExperimentalToolSet, ToolCallOutcome } from "./tool-names.js";
 import type { TeamMember } from "./team-skills-snapshot.js";
 
 export interface SearchResult {
@@ -65,6 +65,8 @@ export type CodeRequest = {
   /** A git tag, or a commit from a result header. A version suffix on libraryId also works. */
   version?: string;
   operation?: CodeOperation;
+  scope?: string;
+  target?: string;
   pattern?: string;
   fixed_strings?: boolean;
   ignore_case?: boolean;
@@ -76,7 +78,29 @@ export type CodeRequest = {
   word_regexp?: boolean;
   multiline?: boolean;
   multiline_dotall?: boolean;
+  include_owner?: boolean;
   output_mode?: (typeof CODE_OUTPUT_MODES)[number];
+  head_limit?: number;
+  offset?: number;
+};
+
+export const DIFF_VIEWS = ["api", "name-status", "stat", "patch"] as const;
+export const DIFF_SCOPES = ["package", "repo"] as const;
+
+/** A GET /v2/code/diff request, as diff-code (code-tools.ts) sends it. */
+export type DiffRequest = {
+  libraryId: string;
+  /** The older version: a git tag, or a commit from a result header. */
+  base: string;
+  /** The newer version. Default: the version the latest docs describe. */
+  version?: string;
+  view?: (typeof DIFF_VIEWS)[number];
+  symbol?: string;
+  grep?: string;
+  path?: string;
+  glob?: string;
+  scope?: (typeof DIFF_SCOPES)[number];
+  only_breaking?: boolean;
   head_limit?: number;
   offset?: number;
 };
@@ -111,12 +135,14 @@ export interface ClientContext {
   mcpAuthMode?: "observe" | "required";
   transport?: "stdio" | "http";
   sessionId?: string;
+  /** The client's own conversation ID from the tool call's `_meta`; sent for analytics only. */
+  conversationId?: string;
   /**
    * The experimental tools this server lists; a non-empty list is sent as
    * `X-Context7-Experimental: 1` so the app counts experimental use. With the code tools on,
    * `X-Context7-Code-Tools: 1` too.
    */
-  experimentalTools?: readonly ExperimentalTool[];
+  experimentalTools?: ExperimentalToolSet;
   /** The caller's arm in the server instructions A/B test; sent on API calls (see encryption.ts). */
   instructionsArm?: InstructionsArm;
   /** The caller in its teamspace (`teamMemberOf`), whose skills are served next to context7-mcp. */
