@@ -268,6 +268,13 @@ function sourceArgs(raw: unknown, ctx: z.core.$RefinementCtx, tool: keyof typeof
     if (args[key] !== false) issue(key, message);
     delete args[key];
   }
+  for (const key of [pathKey, "at", "scope"]) {
+    const value = args[key];
+    if (typeof value !== "string") continue;
+    const location = sourceLocation(value.trim());
+    if (location && !location[1].split("/").some((part) => part.trim() && part.trim() !== "."))
+      issue(key, "Supply a file before the line range.");
+  }
   return args;
 }
 
@@ -286,7 +293,7 @@ const grepSchema = z.strictObject({
     .max(500)
     .optional()
     .describe(
-      "A folder or file of the library to search in, relative to its repository root (not a path in the user's project). Default: the whole repository."
+      "A folder or file relative to the library repository root (not a path in the user's project). A line anchor does not restrict matches. Use read-code for ranges. Default: the whole repository."
     ),
   glob: z
     .string()
@@ -389,7 +396,7 @@ const readSchema = z.strictObject({
     .string()
     .max(500)
     .describe(
-      'The file to read, relative to the repository root, e.g. "src/client.ts" (not a path in the user\'s project)'
+      'The file to read, relative to the repository root, e.g. "src/client.ts" or "src/client.ts#L10-L400" for an inclusive range (not a path in the user\'s project)'
     ),
   offset: readNumber("offset", 10_000_000).describe(
     "The line number to start reading from (1-based)"
@@ -660,15 +667,19 @@ export function globRequest(input: z.infer<typeof globSchema>): CodeRequest {
   };
 }
 
-// The API reads whole lines. Parse a pasted location once, then combine it with numeric fields.
+function sourceLocation(path: string) {
+  const anchor = /^(.*)#L(\d+)(?:C(\d+))?(?:-L?(\d+)(?:C(\d+))?)?$/.exec(path);
+  return anchor ?? /^(.*?):(\d+)(?::(\d+))?(?:-(\d+)(?::(\d+))?)?$/.exec(path);
+}
+
+// Reads select whole lines. Grep only accepts a file or folder, never a range.
 function sourcePath(
   raw: string,
   read?: { offset?: number; limit?: number }
 ): { path: string; notice: string } | string {
   const { offset, limit } = read ?? {};
   const path = raw.trim();
-  const anchor = /^(.*)#L(\d+)(?:C(\d+))?(?:-L?(\d+)(?:C(\d+))?)?$/.exec(path);
-  const location = anchor ?? /^(.*?):(\d+)(?::(\d+))?(?:-(\d+)(?::(\d+))?)?$/.exec(path);
+  const location = sourceLocation(path);
   // Forward other hash fragments unchanged. Only the API can check for a literal filename.
   if (!location && /#L-?\d[\dCL:-]*$/.test(path))
     return "Use a file and a valid line range such as src/a.ts#L10-L20.";
@@ -676,8 +687,6 @@ function sourcePath(
     return "Use a file and a valid line range such as src/a.ts:10-20.";
   if (!location && offset === undefined && limit === undefined) return { path, notice: "" };
   const file = location?.[1] ?? path;
-  if (location && !file.split("/").some((part) => part.trim() && part.trim() !== "."))
-    return "Supply a file before the line range.";
 
   const start = location ? Number(location[2]) : (offset ?? 1);
   const end = location?.[4] ? Number(location[4]) : undefined;
@@ -691,6 +700,14 @@ function sourcePath(
     (end === start && fromColumn && toColumn && toColumn < fromColumn)
   )
     return "Use positive line and column numbers in ascending order.";
+  if (!read) {
+    if (end !== undefined)
+      return `${GREP_CODE_TOOL} searches whole files. Use ${READ_CODE_TOOL} with file_path ${JSON.stringify(path)} for this range.`;
+    return {
+      path: file,
+      notice: `${GREP_CODE_TOOL} searches the whole file or folder. The anchor ${path.slice(file.length)} does not restrict matches. For one line in a file, use ${READ_CODE_TOOL} with file_path ${JSON.stringify(path)} and limit 1.`,
+    };
+  }
   if (location && offset !== undefined && offset !== 1 && offset !== start)
     return "Conflicting file_path and offset. Pass one starting line.";
   if (end !== undefined && limit !== undefined && limit !== end - start + 1)
@@ -704,7 +721,7 @@ function sourcePath(
     notices.push(`Using whole lines for column selection ${path.slice(file.length)}.`);
   if (location && offset === 1 && start !== 1)
     notices.push(`Using the pasted start line ${start} instead of offset 1.`);
-  if (read && last !== undefined && last - start + 1 > MAX_READ_LINES)
+  if (last !== undefined && last - start + 1 > MAX_READ_LINES)
     notices.push(`Read limit: ${MAX_READ_LINES} lines per request.`);
   return {
     path: last === undefined ? `${file}#L${start}` : `${file}#L${start}-L${last}`,
@@ -892,7 +909,7 @@ ${
 
 - file_path is relative to the repository root, e.g. "src/client.ts", as ${GREP_CODE_TOOL} and ${GLOB_CODE_TOOL} print it
 - Lines are numbered. By default it reads from the start of the file, up to ${MAX_READ_LINES} lines
-- To read a range, pass offset (the first line, 1-based) and limit (the number of lines, at most ${MAX_READ_LINES})
+- Pass an inclusive range in file_path, e.g. "src/client.ts#L10-L400", or use offset (first line, 1-based) and limit (line count, up to ${MAX_READ_LINES})
 - ${THIRD_PARTY}`,
       inputSchema: z.preprocess((args, ctx) => sourceArgs(args, ctx, READ_CODE_TOOL), readSchema),
       annotations: ANNOTATIONS,

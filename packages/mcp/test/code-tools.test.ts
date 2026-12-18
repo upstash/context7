@@ -244,10 +244,11 @@ describe("codeArgs repository revisions", () => {
   };
 
   test("reads a revision only from Context7 IDs, Context7 URLs and owner/repo@tag", () => {
-    expect(parse("gitlab.com/acme/widgets")).toEqual({ version: undefined, issues: [] });
-    expect(parse("gitlab.com/acme/widgets", "v2")).toEqual({ version: "v2", issues: [] });
-    expect(parse("/vercel/next.js/v15.1.0").version).toBe("v15.1.0");
+    const other = parse("gitlab.com/acme/widgets");
+    expect(other.version).toBeUndefined();
+    expect(other.issues.join(" ")).toContain("Pass owner/repo");
+    expect(parse("/vercel/next.js/v15.1.0")).toEqual({ version: "v15.1.0", issues: [] });
     expect(parse("https://context7.com/vercel/next.js/v15.1.0").version).toBe("v15.1.0");
-    expect(parse("colinhacks/zod@v3").version).toBe("v3");
+    expect(parse("colinhacks/zod@v3")).toEqual({ version: "v3", issues: [] });
   });
 });
