@@ -1,5 +1,6 @@
 import { CLIENT_INFO_META_KEY } from "@modelcontextprotocol/server";
 import { SearchResponse, SearchResult } from "./types.js";
+import { CODE_TOOLS_OFF_NOTE } from "./code-tools-prompt.js";
 
 /**
  * Maps numeric source reputation score to an interpretable label for LLM consumption.
@@ -29,6 +30,11 @@ export function hasSourceCode(result: Pick<SearchResult, "id" | "branch">): bool
 export interface FormatOptions {
   /** Mark the results whose source code the code tools can search. */
   sourceCode?: boolean;
+  /**
+   * The code tools are off: when a result has source code, end with a note that gives the agent
+   * the link that turns them on.
+   */
+  codeToolsOffNote?: boolean;
 }
 
 /**
@@ -100,6 +106,9 @@ export function formatSearchResults(
       formatSearchResult(result, options)
     );
     parts.push(formattedResults.join("\n----------\n"));
+    if (options.codeToolsOffNote && searchResponse.results.some(hasSourceCode)) {
+      parts.push(CODE_TOOLS_OFF_NOTE);
+    }
   }
 
   return parts.join("\n\n");
