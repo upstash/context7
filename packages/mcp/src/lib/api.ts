@@ -44,6 +44,21 @@ const API_TIMEOUT_MS = 60_000;
 const EXPIRED_SIGN_IN_MESSAGE =
   "Your Context7 sign-in expired. Retry the request so your MCP client can refresh the sign-in.";
 
+/**
+ * The agent's text for a Context7 API call that got no answer. The raw exception (such as
+ * "TypeError: fetch failed") goes to the server log only: it tells the agent nothing it can act
+ * on, and it is not text that the server wrote.
+ */
+export function requestFailedMessage(action: string, error: unknown): string {
+  console.error(`${action}:`, error);
+  const name = error instanceof Error ? error.name : undefined;
+  const reason =
+    name === "TimeoutError" || name === "AbortError"
+      ? "the Context7 API did not answer in time"
+      : "the Context7 API could not be reached";
+  return `${action} failed: ${reason}.`;
+}
+
 /** What an experimental tool shows the agent, and the outcome its telemetry records. */
 export type ToolAnswer = { text: string; outcome: ToolCallOutcome };
 
@@ -201,8 +216,7 @@ export async function searchLibraries(
       { abortSignal }
     );
   } catch (error) {
-    const errorMessage = `Error searching libraries: ${error}`;
-    console.error(errorMessage);
+    const errorMessage = `${requestFailedMessage("Searching libraries", error)} Please try again later.`;
     return { results: [], error: errorMessage };
   }
 }
@@ -245,8 +259,7 @@ export async function submitDocsFeedback(
       { abortSignal }
     );
   } catch (error) {
-    const errorMessage = `Error sending feedback. Please try again later. ${error}`;
-    console.error(errorMessage);
+    const errorMessage = `${requestFailedMessage("Sending feedback", error)} Please try again later.`;
     return { text: errorMessage, outcome: "error" };
   }
 }
@@ -528,8 +541,7 @@ async function fetchCodeApi(
 
 /** A request to the code API that got no answer: a timeout or a network error. */
 function codeRequestFailed(error: unknown): ContextResponse {
-  const errorMessage = `Error querying library source code: ${error}. Do not retry now: answer from query-docs.`;
-  console.error(errorMessage);
+  const errorMessage = `${requestFailedMessage("Querying library source code", error)} Do not retry now: answer from query-docs.`;
   return { data: errorMessage, outcome: "error", transient: true };
 }
 
@@ -729,8 +741,7 @@ export async function fetchUpgradeGuide(
       { abortSignal }
     );
   } catch (error) {
-    const errorMessage = `Error fetching the upgrade guide. Please try again later. ${error}`;
-    console.error(errorMessage);
+    const errorMessage = `${requestFailedMessage("Fetching the upgrade guide", error)} Please try again later.`;
     return { text: errorMessage, outcome: "error" };
   }
 }
@@ -778,8 +789,7 @@ export async function fetchLibraryContext(
       { abortSignal }
     );
   } catch (error) {
-    const errorMessage = `Error fetching library context. Please try again later. ${error}`;
-    console.error(errorMessage);
+    const errorMessage = `${requestFailedMessage("Fetching library context", error)} Please try again later.`;
     return { data: errorMessage, outcome: "error" };
   }
 }
