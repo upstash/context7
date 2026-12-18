@@ -285,7 +285,7 @@ const grepSchema = z.strictObject({
     .max(500)
     .optional()
     .describe(
-      "A folder or file relative to the repository root. A line anchor selects the whole file. Use read-code for ranges. Default: the whole repository."
+      "A folder or file relative to the library repository root (not a path in the user's project). A line anchor does not restrict matches. Use read-code for ranges. Default: the whole repository."
     ),
   glob: z
     .string()
@@ -375,7 +375,7 @@ const readSchema = z.strictObject({
     .string()
     .max(500)
     .describe(
-      'The file to read, relative to the repository root, e.g. "src/client.ts" (not a path in the user\'s project)'
+      'The file to read, relative to the repository root, e.g. "src/client.ts" or "src/client.ts#L10-L400" for an inclusive range (not a path in the user\'s project)'
     ),
   offset: readNumber(
     10_000_000,
@@ -685,7 +685,7 @@ function sourcePath(
       return `${GREP_CODE_TOOL} searches whole files. Use ${READ_CODE_TOOL} with file_path ${JSON.stringify(path)} for this range.`;
     return {
       path: file,
-      notice: `${GREP_CODE_TOOL} searches the whole file. The anchor ${path.slice(file.length)} does not restrict matches.`,
+      notice: `${GREP_CODE_TOOL} searches the whole file or folder. The anchor ${path.slice(file.length)} does not restrict matches. For one line in a file, use ${READ_CODE_TOOL} with file_path ${JSON.stringify(path)} and limit 1.`,
     };
   }
   if (location && offset !== undefined && offset !== 1 && offset !== start)
@@ -889,7 +889,7 @@ ${
 
 - file_path is relative to the repository root, e.g. "src/client.ts", as ${GREP_CODE_TOOL} and ${GLOB_CODE_TOOL} print it
 - Lines are numbered. By default it reads from the start of the file, up to ${MAX_READ_LINES} lines
-- To read a range, pass offset (the first line, 1-based) and limit (the number of lines, at most ${MAX_READ_LINES})
+- Pass an inclusive range in file_path, e.g. "src/client.ts#L10-L400", or use offset (first line, 1-based) and limit (line count, up to ${MAX_READ_LINES})
 - ${THIRD_PARTY}`,
       inputSchema: z.preprocess((args, ctx) => sourceArgs(args, ctx, READ_CODE_TOOL), readSchema),
       annotations: ANNOTATIONS,

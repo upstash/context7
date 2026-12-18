@@ -3631,7 +3631,9 @@ describe("code tools", () => {
         expect(exact.query?.get("path")).toBe("lib/context.js");
         const text = JSON.stringify(exact.result.content);
         expect(text).toContain(anchor);
-        expect(text).toContain("whole file");
+        expect(text).toContain("whole file or folder");
+        expect(text).toContain("read-code");
+        expect(text).toContain("limit 1");
         expect(text).not.toContain("Maximum context");
       }
       for (const range of ["#L10-L20", ":10-20", "#L10C2-L10C5"]) {
@@ -3643,6 +3645,42 @@ describe("code tools", () => {
         expect(query).toBeUndefined();
         expect(result.isError).toBe(true);
         expect(JSON.stringify(result.content)).toContain("read-code");
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("distinguishes copied repository revisions from branch names before lookup", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    const read = { repo: "vercel/next.js", file_path: "README.md" };
+    try {
+      for (const extra of [
+        { repo: "gitlab.com/acme/widgets" },
+        { repo: "packages/mcp/src/lib" },
+        { repo: "https://gitlab.com/acme/widgets" },
+        { version: "https://github.com/other/repo/blob/main/README.md" },
+        { version: "other/repo@v1" },
+      ]) {
+        const invalid = await sent(client, "read-code", { ...read, ...extra });
+        expect(invalid.result.isError).toBe(true);
+        expect(invalid.query).toBeUndefined();
+      }
+      for (const version of [
+        "Vercel/Next.js/v15.5.0",
+        "vercel/next.js@v15.5.0",
+        "https://github.com/vercel/next.js/blob/v15.5.0/README.md",
+      ]) {
+        const { query } = await sent(client, "read-code", { ...read, version });
+        expect(query?.get("version")).toBe("v15.5.0");
+      }
+      for (const version of ["release/v1", "feature/fix/123", "@scope/package@1.0.0"]) {
+        const { query } = await sent(client, "read-code", {
+          ...read,
+          repo: "vercel/next.js/",
+          version,
+        });
+        expect(query?.get("version")).toBe(version);
       }
     } finally {
       await client.close();
@@ -3664,6 +3702,7 @@ describe("code tools", () => {
       expect(Object.fromEntries(aliases.query!)).toMatchObject({ context: "2", head_limit: "10" });
       for (const repo of [
         "/KoaJS/Koa@Release/v1",
+        "koajs/koa@Release/v1",
         "https://context7.com/koajs/koa/Release/v1?tab=code",
       ]) {
         const { query } = await sent(client, "read-code", { repo, file_path: target.file_path });
@@ -3982,6 +4021,22 @@ describe("diff-code", () => {
       expect(habit.query?.get("only_breaking")).toBe("true");
       expect(habit.query?.get("head_limit")).toBe("500");
       expect(habit.query?.has("task")).toBe(false);
+
+      const copied = await diff(client, {
+        repo: "colinhacks/zod",
+        base: "colinhacks/zod/v1",
+        version: "github.com/colinhacks/zod/tree/v2",
+      });
+      expect(Object.fromEntries(copied.query!)).toMatchObject({ base: "v1", version: "v2" });
+      for (const field of ["base", "version"]) {
+        const foreign = await diff(client, {
+          repo: "colinhacks/zod",
+          base: "v1",
+          [field]: "https://context7.com/other/repo@v2",
+        });
+        expect(foreign.result.isError).toBe(true);
+        expect(foreign.query).toBeUndefined();
+      }
 
       const aliases = { repo: "", libraryId: "/colinhacks/zod", base: "", from: "v1", ref: "v2" };
       const { query } = await diff(client, aliases);

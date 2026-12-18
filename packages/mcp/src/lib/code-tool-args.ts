@@ -46,25 +46,31 @@ export function repoTarget(
   const context7 =
     /^(?:https?:\/\/)?(?:www\.)?context7\.com(\/[\w.-]+\/[^?#]*?)\/?(?:[?#].*)?$/i.exec(input);
   if (context7) return { libraryId: context7[1], version };
-  if (/^[\w.-]+\/[\w.-]+$/.test(input)) return { libraryId: `/${input}`, version };
+  if (/^[\w.-]+\/[\w.-]+(?:@.+|\/)?$/.test(input)) return { libraryId: `/${input}`, version };
   return { libraryId: input, version };
 }
 
-// Match /v2/code's splitLibraryVersion before comparing aliases. Only the repository
-// is case-insensitive. A tag can contain slashes or start with @ (scoped packages).
+// Only IDs and recognized URLs can have a slash-delimited version. An
+// arbitrary path such as packages/mcp/src must not turn into a different repo.
 function sourceTarget(raw: string) {
-  const target = repoTarget(raw, undefined);
-  const [owner, second, ...rest] = target.libraryId.split("/").filter(Boolean);
-  if (!owner || !second || !/^[\w.-]+$/.test(owner) || owner === "." || owner === "..")
-    return target;
-  const at = second.indexOf("@");
-  const repo = at < 0 ? second : second.slice(0, at);
-  const tag = (at < 0 ? rest : [second.slice(at + 1), ...rest]).join("/");
-  if (!repo || (at >= 0 && !tag)) return target;
-  return {
-    libraryId: `/${owner}/${repo}`.toLowerCase(),
-    version: target.version ?? (tag || undefined),
-  };
+  const { libraryId, version } = repoTarget(raw, undefined);
+  const id = /^\/([\w.-]+)\/([\w.-]+)(?:[/@]([^/].*?)|\/)?$/.exec(libraryId);
+  if (!id || [id[1], id[2]].some((part) => part === "." || part === "..")) return;
+  return { libraryId: `/${id[1]}/${id[2]}`.toLowerCase(), version: version ?? id[3] };
+}
+
+// A slash inside a branch or scoped tag is ordinary. Only infer a missing
+// leading slash when the copied ID starts with the requested repository.
+function codeRevision(raw: string, repo: unknown) {
+  const value = raw.trim();
+  const copied = typeof repo === "string" && `/${value}`.toLowerCase().startsWith(repo + "/");
+  if (
+    !copied &&
+    !/^(?:\/|https?:\/\/|(?:www\.)?(?:github|context7)\.com\/|[\w.-]+\/[\w.-]+@)/i.test(value)
+  )
+    return raw;
+  const target = sourceTarget(copied ? `/${value}` : value);
+  return target && target.libraryId === repo ? target.version : undefined;
 }
 
 /** Resolve every supplied spelling before validation. A secondary repository URL can also pin a revision. */
@@ -104,20 +110,18 @@ export function codeArgs(
       let value = args[key];
       if (field === "repo" && typeof value === "string") {
         const target = sourceTarget(value);
+        if (!target) {
+          issue(key, "Pass owner/repo, a GitHub URL, or a Context7 library ID.");
+          continue;
+        }
         value = target.libraryId;
         if (ref && target.version && ref !== target.version)
           issue(key, "Conflicting repository revisions. Pass one version.");
         ref ??= target.version;
-      } else if (
-        (field === "version" || field === "base") &&
-        typeof value === "string" &&
-        /^(?:\/|(?:https?:\/\/)?(?:www\.)?context7\.com\/)/i.test(value.trim())
-      ) {
-        // A copied versioned ID must name this repository. Bare tags like release/v1 stay whole.
-        const target = sourceTarget(value);
-        if (target.libraryId !== args.repo || !target.version)
-          issue(key, "Pass a version of the requested repository.");
-        else value = target.version;
+      } else if ((field === "version" || field === "base") && typeof value === "string") {
+        const revision = codeRevision(value, args.repo);
+        if (!revision) issue(key, "Pass a version of the requested repository.");
+        else value = revision;
       } else if ((field === "path" || field === "file_path") && typeof value === "string") {
         value = value.trim().replace(/^(?:\.\/)+(?=.)/, "");
       } else if (

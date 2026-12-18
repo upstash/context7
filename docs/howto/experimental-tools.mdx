@@ -156,7 +156,11 @@ Each tool also accepts the following fields.
 | `read-code` | Reads numbered lines of a file | `file_path`, `offset` (the first line, starting at 1), `limit` (the number of lines, up to 200 per page) |
 | `find-symbol` | Finds where a symbol is defined (`definition`), where it is used (`references`), which symbols implement it (`implementations`), or the symbols of a file or the library's exported API (`outline`) | `operation`, `symbol`, `path`, `at`, `scope`, `target`, `glob`, `output_mode`, `head_limit`, `offset` |
 
-For `read-code`, paste a location such as `src/client.ts:10-20` or `src/client.ts#L10C2-L20C5` into `file_path`. Both select whole lines 10 through 20. A single anchor such as `src/client.ts#L10` starts a page at line 10. Use `limit: 1` to read only that line.
+For `grep-code`, a single line anchor in `path` still searches the entire file or folder. The tool rejects line ranges. Use `read-code` to inspect specific lines.
+
+For `read-code`, set `file_path` to `src/client.ts#L10-L400` to read lines 10 through 400, inclusive. Follow the continuation hint after each page.
+
+You can also paste a location such as `src/client.ts:10-20` or `src/client.ts#L10C2-L20C5` into `file_path`. Both select whole lines 10 through 20. A single anchor such as `src/client.ts#L10` starts a page at line 10. Use `limit: 1` to read only that line.
 
 Use positive whole numbers for `offset` and `limit` in `read-code`. Decimal strings such as `"10"` also work. The tool rejects zero, fractions and conflicting ranges. For longer reads, follow the next page hint to keep the original end line.
 
