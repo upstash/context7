@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { indexingAnswer, isEmptyCodeResult, retryMinutes } from "../src/lib/api.js";
 import { repoTarget } from "../src/lib/code-tool-args.js";
-import { diffRequest, grepRequest, rewriteCodeHints } from "../src/lib/code-tools.js";
+import { diffRequest, grepRequest, readRequest, rewriteCodeHints } from "../src/lib/code-tools.js";
 
 const HEADER =
   "Library: /colinhacks/zod at v3.24.2 (commit 0123456789ab, the commit the docs were built from) | License: MIT";
@@ -97,6 +97,20 @@ describe("rewriteCodeHints", () => {
     expect(rewriteCodeHints("Next: read: docs/My File.md#L1-L40 | more: offset 20")).toBe(
       'Next: read-code with file_path "docs/My File.md", offset 1, limit 40 | more: offset 20'
     );
+  });
+
+  test("distinguishes a starting line from a one-line range", () => {
+    expect(rewriteCodeHints("Next: read: a.ts#L10 | more: offset 20")).toBe(
+      'Next: read-code with file_path "a.ts", offset 10 | more: offset 20'
+    );
+    expect(rewriteCodeHints("Next: read: a.ts#L10-L10")).toBe(
+      'Next: read-code with file_path "a.ts", offset 10, limit 1'
+    );
+    const input = { repo: "koajs/koa", file_path: "a.ts", offset: 10 };
+    expect(readRequest(input)).toMatchObject({ request: { path: "a.ts#L10" } });
+    expect(readRequest({ ...input, limit: 1 })).toMatchObject({
+      request: { path: "a.ts#L10-L10" },
+    });
   });
 
   test("turns a Next: read hint into a read-code call", () => {
