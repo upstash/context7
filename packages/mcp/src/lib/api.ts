@@ -9,11 +9,9 @@ import {
 import type { DocsFeedback, UpgradeGuideRequest } from "./experimental-tools.js";
 import {
   DIFF_CODE_TOOL,
-  codeTaskOperation,
   experimentalToolsFromChoice,
   GET_UPGRADE_GUIDE_TOOL,
   type CodeTool,
-  type SourceMode,
   type ExperimentalTool,
   type McpTool,
   type ToolCallOutcome,
@@ -416,15 +414,6 @@ async function codeErrorAnswer(
   return { data: message, outcome: "error", ...transient };
 }
 
-/** The `version` sent to /v2/code. An agent may copy a full versioned ID ("/vercel/next.js/v15.1.8") into it. */
-export function codeVersion(
-  request: Pick<CodeRequest, "libraryId" | "version">
-): string | undefined {
-  return request.version?.startsWith(`${request.libraryId}/`)
-    ? request.version.slice(request.libraryId.length + 1)
-    : request.version;
-}
-
 /**
  * Queries a library's source code at the version its docs were built from.
  * A 202 means the source is still being indexed: that is a normal answer, and the agent goes on
@@ -438,21 +427,9 @@ export async function fetchLibraryCode(
   options: { task?: boolean } = {}
 ): Promise<ContextResponse> {
   const params = new URLSearchParams({ libraryId: request.libraryId });
-  const version = codeVersion(request);
-  if (version) params.set("version", version);
+  if (request.version) params.set("version", request.version);
   if (request.operation) params.set("operation", request.operation);
-  for (const field of [
-    "scope",
-    "target",
-    "to",
-    "to_path",
-    "max_depth",
-    "max_paths",
-    "include_targets",
-    "view",
-    "include_tests",
-    "generation",
-  ] as const) {
+  for (const field of ["scope", "target", "include_owner"] as const) {
     if (request[field] !== undefined) params.set(field, String(request[field]));
   }
   if (request.pattern !== undefined) params.set("pattern", request.pattern);
@@ -495,10 +472,9 @@ export function fetchLibraryDiff(
 ): Promise<ContextResponse> {
   const params = new URLSearchParams({
     libraryId: request.libraryId,
-    base: codeVersion({ libraryId: request.libraryId, version: request.base }) ?? request.base,
+    base: request.base,
   });
-  const version = codeVersion(request);
-  if (version) params.set("version", version);
+  if (request.version) params.set("version", request.version);
   if (request.view) params.set("view", request.view);
   if (request.symbol) params.set("symbol", request.symbol);
   if (request.grep) params.set("grep", request.grep);
@@ -611,13 +587,13 @@ export async function fetchCodeTask(
   taskId: string,
   context: ClientContext,
   tool: CodeTool,
-  method: "GET" | "DELETE" = "GET",
-  mode?: SourceMode
+  method: "GET" | "DELETE" = "GET"
 ): Promise<CodeTaskAnswer> {
   try {
     const url = new URL(`${CONTEXT7_API_BASE_URL}/v2/code/tasks/${encodeURIComponent(taskId)}`);
     const headers = generateHeaders(context);
-    headers["X-Context7-Code-Operation"] = codeTaskOperation(tool, mode);
+    // The code tools send no gated operation; the API checks this on every poll.
+    headers["X-Context7-Code-Operation"] = "legacy";
     const abortSignal = AbortSignal.timeout(API_TIMEOUT_MS);
     return await observeUpstreamRequest(
       "fetch_code",

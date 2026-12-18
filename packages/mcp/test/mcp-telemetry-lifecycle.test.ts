@@ -518,7 +518,7 @@ describe("MCP operation lifecycle", () => {
       { era: "legacy" }
     );
     server.server.onerror = () => undefined;
-    const tools = ["find-calls", "find-calls", "private-tool"].map((name) => ({
+    const tools = ["grep-code", "grep-code", "private-tool"].map((name) => ({
       name,
       inputSchema: { type: "object" as const },
     }));
