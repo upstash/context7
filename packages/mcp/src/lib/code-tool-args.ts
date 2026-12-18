@@ -55,11 +55,11 @@ export function repoTarget(
 function sourceTarget(raw: string) {
   const { libraryId, version } = repoTarget(raw, undefined);
   // Only GitHub URLs supply a ref here. A path after it could be part of
-  // the branch name. Keep commit permalinks using the API's snapshot format.
+  // the branch name. Keep commit links, including short hashes the API resolves.
   if (
     version &&
     /^(?:https?:\/\/)?[^/]+\/[^/]+\/[^/]+\/(?:tree|blob)\/[^/?#]+\/[^?#]/i.test(raw.trim()) &&
-    !(/^[0-9a-f]{12,40}$/i.test(version) && /[a-f]/i.test(version))
+    !(/^[0-9a-f]{7,40}$/i.test(version) && /[a-f]/i.test(version))
   )
     return;
   const id = /^\/([\w.-]+)\/([\w.-]+)(?:[/@]([^/].*?))?\/?$/.exec(libraryId);
