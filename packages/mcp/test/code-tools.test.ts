@@ -155,6 +155,11 @@ describe("rewriteCodeHints", () => {
         'Read the file with operation "read" and path "src/a.ts" (ctx7 code: --op read --path src/a.ts)'
       )
     ).toBe('Read the file: read-code with file_path "src/a.ts"');
+    expect(
+      rewriteCodeHints(
+        'Read the file with operation "read" and path "app/(auth)/page.tsx" (ctx7 code: --op read --path app/(auth)/page.tsx)'
+      )
+    ).toBe('Read the file: read-code with file_path "app/(auth)/page.tsx"');
     expect(rewriteCodeHints('Use operation "grep" or "definition" now.')).toBe(
       'Use grep-code or "definition" now.'
     );

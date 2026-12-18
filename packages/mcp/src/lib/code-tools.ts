@@ -141,7 +141,8 @@ function rewriteHintText(text: string): string {
         line.replace(/\bread: (.+?)(?= \| |$)/g, (_m, target: string) => readCall(target))
       )
       .replace(
-        /Read the file with operation "read" and path "([^"]+)" \(ctx7 code: --op read --path [^)]+\)/g,
+        // The CLI form repeats the path unquoted, and a path may hold ")" (app/(auth)/page.tsx).
+        /Read the file with operation "read" and path "([^"]+)" \(ctx7 code: --op read --path \1\)/g,
         (_m, target: string) => `Read the file: ${readCall(target)}`
       )
       // The API's CLI syntax for the same step, such as "(ctx7 code: --op list -g '**/a.ts')". The
