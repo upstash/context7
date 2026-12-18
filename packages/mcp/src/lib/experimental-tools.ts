@@ -60,7 +60,7 @@ const upgradeGuideSchema = z.object({
     .string()
     .optional()
     .describe(
-      "The version to upgrade to (e.g., '16'). A bare major means the newest release of that line. Omit for the latest major."
+      "The version to upgrade to (e.g., '16'). A bare major or major.minor means the newest release of that line. Omit for the latest major."
     ),
   // Agents often send a number as a string ("2"); a numeric string becomes a number,
   // anything else is left for the integer check to reject.

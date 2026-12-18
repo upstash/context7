@@ -655,7 +655,7 @@ export function registerDocsCommands(program: Command): void {
     )
     .argument(
       "[toVersion]",
-      "The version to upgrade to (e.g., 16); a bare major means the newest release of that line (default: the latest major)"
+      "The version to upgrade to (e.g., 16); a bare major or major.minor means the newest release of that line (default: the latest major)"
     )
     .option("--page <n>", "Page of a long guide, from 1 (default: 1); each page names the next")
     .option("--json", "Output as JSON")
