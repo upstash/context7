@@ -133,6 +133,28 @@ ctx7 docs /reactjs/react.dev "How to use hooks for state management" | head -50
 ctx7 docs /vercel/next.js "How to add a proxy for route protection" | grep -A 10 "proxy"
 ```
 
+### ctx7 get-upgrade-guide
+
+Returns what changes between two versions of a library — breaking changes, codemods, deprecations, and API changes — gathered from every release in between. Available only on hosted Context7.
+
+```bash
+# Upgrade from Next.js 14 to 16
+ctx7 get-upgrade-guide /vercel/next.js 14 16
+
+# Read the next page of a long guide
+ctx7 get-upgrade-guide /vercel/next.js 14 16 --page 2
+```
+
+| Argument / option  | Description                                                                                              |
+| ------------------ | -------------------------------------------------------------------------------------------------------- |
+| **`libraryId`**    | Context7 library ID (e.g., `/vercel/next.js`)                                                            |
+| **`fromVersion`**  | The version the project uses now (e.g., `14.2.35` or `14`); a bare major means the oldest release of that line |
+| **`[toVersion]`**  | The version to upgrade to (e.g., `16`); a bare major means the newest release of that line (default: the latest major) |
+| **`--page <n>`**   | Page of a long guide, from 1 (default: 1); each page names the next                                      |
+| **`--json`**       | Output as JSON                                                                                           |
+
+See [Upgrade guides](/howto/experimental-tools#upgrade-guides) for what the guide contains and how the server exposes the same guide as a `get-upgrade-guide` MCP tool.
+
 ### On-premise deployments
 
 `ctx7 library` and `ctx7 docs` also query an on-premise deployment. Set the deployment's root URL in `CONTEXT7_BASE_URL` once, or pass `--base-url` on each command. When MCP authentication is enabled on the deployment, set `CONTEXT7_API_KEY` to a personal API key from the dashboard:

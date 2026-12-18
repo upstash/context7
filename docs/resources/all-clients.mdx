@@ -64,6 +64,19 @@ Fetch documentation context for a library and a specific question.
 
 The tool returns the relevant documentation and code examples as text.
 
+#### Responses and error states
+
+`query-docs` returns text in every case. The MCP `isError` flag tells a failure from an answer:
+
+| State | What the tool returns | `isError` |
+| --- | --- | --- |
+| Documentation found | The relevant snippets | not set |
+| Library still being processed (HTTP 202) | The API's JSON, with `Library … is still being processed. Please try again shortly.` | not set |
+| Empty answer | `Documentation not found or not finalized for this library...` | not set |
+| No matching documentation, unknown or invalid library ID, rate limit, or another API error | The API's error message | `true` |
+
+Retry a library that is still being processed later with the same ID. For an error, check the library ID with `resolve-library-id` or rephrase the question.
+
 <AccordionGroup>
 
 <Accordion title="Claude Code">
