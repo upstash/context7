@@ -1,5 +1,6 @@
 import {
   SearchResponse,
+  SignInSignal,
   ContextRequest,
   ContextResponse,
   ClientContext,
@@ -70,7 +71,6 @@ type ApiError = { error?: string; message?: string };
 function errorMessage(response: Response, context: ClientContext, json?: ApiError): string {
   const { status } = response;
   const { apiKey } = context;
-  if (status === 401 && json?.error === "invalid_api_key") context.invalidApiKey = true;
   // On the hosted transport the auth gate answers the next request with an HTTP
   // 401 so the client refreshes its sign-in; the tool text should say so rather
   // than talk about API keys. stdio keeps the API's own message: there is no
@@ -83,15 +83,6 @@ function errorMessage(response: Response, context: ClientContext, json?: ApiErro
   ) {
     rememberInvalidOAuthToken(apiKey);
     return EXPIRED_SIGN_IN_MESSAGE;
-  }
-  if (
-    status === 429 &&
-    context.quota &&
-    !apiKey &&
-    response.headers.get("Context7-Quota-Tier") === "anonymous" &&
-    json?.error === "Quota Exceeded"
-  ) {
-    context.quota.anonymousBlocked = true;
   }
   if (json?.message) {
     return json.message;
@@ -168,10 +159,27 @@ if (PROXY_URL && !PROXY_URL.startsWith("$") && /^(http|https):\/\//i.test(PROXY_
   }
 }
 
-function readPromptSignal(response: Response, context: ClientContext): void {
-  if (response.headers.get("X-Context7-Auth-Prompt") === "1") {
-    context.shouldPrompt = true;
-  }
+function readPromptSignal(
+  response: Response,
+  context: ClientContext,
+  json?: ApiError
+): SignInSignal | undefined {
+  if (response.status === 401 && json?.error === "invalid_api_key") return "invalid-key";
+  if (
+    response.status === 429 &&
+    !context.apiKey &&
+    response.headers.get("Context7-Quota-Tier") === "anonymous" &&
+    json?.error === "Quota Exceeded"
+  )
+    return "quota";
+  if (response.headers.get("X-Context7-Auth-Prompt") === "1") return "nudge";
+}
+
+async function lookupError(response: Response, context: ClientContext) {
+  const body = await readJson<ApiError>(response);
+  const message = errorMessage(response, context, body);
+  console.error(message);
+  return { message, signIn: readPromptSignal(response, context, body) };
 }
 
 /**
@@ -198,14 +206,12 @@ export async function searchLibraries(
       "search_libraries",
       () => fetch(url, { headers, signal: abortSignal }),
       async (response) => {
-        readPromptSignal(response, context);
         if (!response.ok) {
-          const errorMessage = await parseErrorResponse(response, context);
-          console.error(errorMessage);
-          return { results: [], error: errorMessage };
+          const { message, signIn } = await lookupError(response, context);
+          return { results: [], error: message, signIn };
         }
         const searchData = await response.json();
-        return searchData as SearchResponse;
+        return { ...(searchData as SearchResponse), signIn: readPromptSignal(response, context) };
       },
       { abortSignal }
     );
@@ -538,7 +544,7 @@ async function codeAnswer(
   tool: McpTool,
   indexFailedHint?: string
 ): Promise<CodeAnswer> {
-  readPromptSignal(response, context);
+  context.shouldPrompt = readPromptSignal(response, context) === "nudge";
   if (response.status === 202) {
     const body = (await response.json().catch(() => ({}))) as {
       message?: string;
@@ -609,7 +615,7 @@ export async function fetchCodeTask(
           if (method === "GET") {
             const answer = await codeErrorAnswer(response, context);
             if (answer.outcome === "unavailable") {
-              readPromptSignal(response, context);
+              context.shouldPrompt = readPromptSignal(response, context) === "nudge";
               return { ...answer, createdAt, stored };
             }
           }
@@ -757,21 +763,21 @@ export async function fetchLibraryContext(
       "fetch_context",
       () => fetch(url, { headers, signal: abortSignal }),
       async (response) => {
-        readPromptSignal(response, context);
         if (!response.ok) {
-          const errorMessage = await parseErrorResponse(response, context);
-          console.error(errorMessage);
-          return { data: errorMessage, outcome: "error" };
+          const { message, signIn } = await lookupError(response, context);
+          return { data: message, outcome: "error", signIn };
         }
 
+        const signIn = readPromptSignal(response, context);
         const text = await response.text();
         if (!text) {
           return {
+            signIn,
             data: "Documentation not found or not finalized for this library. This might have happened because you used an invalid Context7-compatible library ID. To get a valid Context7-compatible library ID, use the 'resolve-library-id' with the package name you wish to retrieve documentation for.",
             outcome: "not_found",
           };
         }
-        return { data: text, outcome: "success" };
+        return { data: text, outcome: "success", signIn };
       },
       { abortSignal }
     );

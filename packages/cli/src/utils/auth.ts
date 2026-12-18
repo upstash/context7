@@ -1,5 +1,11 @@
 import * as fs from "fs";
-import * as os from "os";
+import {
+  deviceCodeParams,
+  pollDevice,
+  DEFAULT_DEVICE_POLL_INTERVAL_SECONDS,
+  OAUTH_REQUEST_TIMEOUT_MS,
+} from "../../../mcp/src/lib/auth/device-flow.js";
+export { DEFAULT_DEVICE_POLL_INTERVAL_SECONDS, OAUTH_REQUEST_TIMEOUT_MS };
 import pc from "picocolors";
 import { confirm } from "@inquirer/prompts";
 import { CLI_CLIENT_ID } from "../constants.js";
@@ -334,8 +340,6 @@ export interface DeviceAuthorizationResponse {
   interval?: number;
 }
 
-const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
-
 async function describeErrorResponse(response: Response, fallback: string): Promise<string> {
   const body = await response.text().catch(() => "");
 
@@ -398,9 +402,6 @@ function describeConnectionError(error: unknown, url: string): string {
   return `Could not reach ${url}: ${detail}${code ? ` (${code})` : ""}\n${hint}`;
 }
 
-/** OAuth calls (token refresh, device flow) give up after this long. */
-export const OAUTH_REQUEST_TIMEOUT_MS = 30_000;
-
 async function postForm(url: string, params: URLSearchParams): Promise<Response> {
   try {
     return await fetch(url, {
@@ -444,27 +445,13 @@ async function oauthRequest<T>(url: string, params: URLSearchParams, fallback: s
   return readOAuthJson<T>(response, url);
 }
 
-/** RFC 8628 §3.2 default poll interval when the server omits `interval`. */
-export const DEFAULT_DEVICE_POLL_INTERVAL_SECONDS = 5;
-
 export async function startDeviceAuthorization(
   baseUrl: string,
   clientId: string
 ): Promise<DeviceAuthorizationResponse> {
-  // Hostname is shown on the server's verification page so the user can confirm
-  // that the device they're authorizing matches the one running the CLI
-  // (RFC 8628 §5.4 phishing resistance). Best-effort.
-  const params = new URLSearchParams({ client_id: clientId });
-  try {
-    const hostname = os.hostname();
-    if (hostname) params.set("hostname", hostname);
-  } catch {
-    // ignore
-  }
-
   return oauthRequest<DeviceAuthorizationResponse>(
     `${baseUrl}/api/oauth/device/code`,
-    params,
+    deviceCodeParams(clientId),
     "Failed to start device authorization"
   );
 }
@@ -482,54 +469,13 @@ export async function pollDeviceToken(
   clientId: string,
   deviceCode: string
 ): Promise<PollDeviceTokenResult> {
-  let response: Response;
-  try {
-    response = await postForm(
-      `${baseUrl}/api/oauth/device/token`,
-      new URLSearchParams({
-        grant_type: DEVICE_CODE_GRANT,
-        device_code: deviceCode,
-        client_id: clientId,
-      })
-    );
-  } catch (error) {
-    // Network blip — keep polling.
-    return {
-      status: "transient",
-      errorMessage: error instanceof Error ? error.message : "network error",
-    };
-  }
-
-  if (response.ok) {
-    const tokens = await readOAuthJson<TokenData>(response, `${baseUrl}/api/oauth/device/token`);
-    return { status: "approved", tokens };
-  }
-
-  // Treat any 5xx as transient so a flaky backend doesn't end the user's session.
-  if (response.status >= 500) {
-    const err = (await response.json().catch(() => ({}))) as TokenErrorResponse;
-    return {
-      status: "transient",
-      errorMessage: err.error_description || err.error || `HTTP ${response.status}`,
-    };
-  }
-
-  const err = (await response.json().catch(() => ({}))) as TokenErrorResponse;
-  switch (err.error) {
-    case "authorization_pending":
-      return { status: "pending" };
-    case "slow_down":
-      return { status: "slow_down" };
-    case "access_denied":
-      // The server may say why (for example, the teamspace refuses this member an API key).
-      return {
-        status: "denied",
-        errorMessage: err.error_description,
-        ...(isApiKeyPolicyRefusal(err.reason) ? { refusal: err.reason } : {}),
-      };
-    case "expired_token":
-      return { status: "expired" };
-    default:
-      throw new Error(err.error_description || err.error || "Device token poll failed");
-  }
+  const result = await pollDevice<TokenData>(
+    `${baseUrl}/api`,
+    clientId,
+    deviceCode,
+    postForm,
+    readOAuthJson
+  );
+  const { reason, ...answer } = result;
+  return isApiKeyPolicyRefusal(reason) ? { ...answer, refusal: reason } : answer;
 }

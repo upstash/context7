@@ -8,39 +8,36 @@ import {
 } from "@modelcontextprotocol/server";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { homedir, hostname } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
-import { CONTEXT7_API_BASE_URL } from "../constants.js";
+import { chooseSignInMode } from "./sign-in-mode.js";
+import { getConfigDir } from "./storage-paths.js";
+import {
+  deviceCodeParams,
+  pollDevice,
+  DEFAULT_DEVICE_POLL_INTERVAL_SECONDS,
+  OAUTH_REQUEST_TIMEOUT_MS,
+} from "./device-flow.js";
+import { LIMIT } from "./quota.js";
+import { CONTEXT7_API_BASE_URL, CONTEXT7_BASE_URL, HOSTED_API_URL } from "../constants.js";
 import type { ClientContext } from "../types.js";
 
-const API = "https://context7.com/api";
+const CLIENT_ID = "context7-mcp";
 const authorization = z.object({
   user_code: z.string().regex(/^[A-Z]{4}-[A-Z]{4}$/),
   device_code: z.string().min(1),
   expires_in: z.number().positive().max(600),
-  interval: z.number().positive().default(5),
+  interval: z.number().positive().default(DEFAULT_DEVICE_POLL_INTERVAL_SECONDS),
 });
-const token = z.object({
-  access_token: z.string().optional(),
-  error: z.string().optional(),
-  reason: z.string().optional(),
-});
+const token = z.object({ access_token: z.string().startsWith("ctx7sk-") });
 const APPROVE = "Approve";
-const LIMIT =
-  "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required.";
 const FALLBACK = `${LIMIT} Run \`npx ctx7@latest setup --mcp --oauth\`, then sign in through your MCP client. If your client is not listed, configure a free API key from https://context7.com/dashboard.`;
-
-function configDir() {
-  const xdg = process.env.XDG_CONFIG_HOME;
-  return join(xdg && isAbsolute(xdg) ? xdg : join(homedir(), ".config"), "context7");
-}
 
 // Keep the CLI's account independent. Never send a saved cloud key to an API override.
 function loadKey() {
   try {
-    const key = readFileSync(join(configDir(), "mcp-key"), "utf8").trim();
+    const key = readFileSync(join(getConfigDir(), "mcp-key"), "utf8").trim();
     if (key.startsWith("ctx7sk-")) return key;
   } catch {
     // No readable key yet.
@@ -48,7 +45,7 @@ function loadKey() {
 }
 
 function persist(key: string) {
-  const dir = configDir();
+  const dir = getConfigDir();
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const tmp = join(dir, `mcp-key.${randomUUID()}`);
   writeFileSync(tmp, key, { flag: "wx", mode: 0o600 });
@@ -60,12 +57,12 @@ function persist(key: string) {
   }
 }
 
-function post(endpoint: "code" | "token", fields: Record<string, string>) {
-  return fetch(`${API}/oauth/device/${endpoint}`, {
+function post(url: string, body: URLSearchParams) {
+  return fetch(url, {
     method: "POST",
-    body: new URLSearchParams({ client_id: "context7-mcp", ...fields }),
+    body,
     redirect: "error",
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(OAUTH_REQUEST_TIMEOUT_MS),
   });
 }
 
@@ -77,7 +74,7 @@ type LoginRequest = Pick<ServerContext["mcpReq"], "envelope" | "inputResponses">
 
 type Login = {
   phase: "prompt" | "polling";
-  mode: "form" | "url" | "link";
+  mode: NonNullable<ReturnType<typeof chooseSignInMode>>;
   url: string;
   deviceCode: string;
   expires: number;
@@ -115,35 +112,29 @@ export class DeviceLogin {
     const caps = (
       envelope ? envelope[CLIENT_CAPABILITIES_META_KEY] : legacy?.getClientCapabilities()
     )?.elicitation;
-    // Antigravity advertises both prompts but stalls on either. OpenCode
-    // without elicitation can still show a link in its existing chat.
-    const client = ctx.clientInfo?.ide?.toLowerCase();
-    const linkMode = client === "antigravity-client" || (client === "opencode" && !caps);
-    // Codex advertises URL mode too, but its terminal only handles forms.
-    const formMode = caps && (caps.form || Object.keys(caps).length === 0);
-    // T3 cancels URL prompts. Its Codex provider may omit the thread ID,
-    // so every form must use a value T3 can map to its Approve button.
-    const t3 = Boolean(process.env.T3CODE_THREAD_ID);
-    const urlMode = !t3 && caps?.url && !ctx.clientInfo?.ide?.toLowerCase().includes("codex");
-    if (!linkMode && !urlMode && !formMode) return failure();
-
+    const mode = chooseSignInMode(caps, ctx.clientInfo?.ide, process.env, process.platform);
+    if (!mode) return failure();
+    const urlMode = mode === "url";
     this.attempt = "starting";
     try {
-      const response = await post("code", { hostname: hostname() });
+      const response = await post(
+        `${HOSTED_API_URL}/oauth/device/code`,
+        deviceCodeParams(CLIENT_ID)
+      );
       if (!response.ok) throw new Error("Device login unavailable");
       const { user_code, device_code, expires_in, interval } = authorization.parse(
         await response.json()
       );
-      const url = `https://context7.com/oauth/device?user_code=${user_code}&source=mcp`;
+      const url = `${CONTEXT7_BASE_URL}/oauth/device?user_code=${user_code}&source=mcp`;
       this.attempt = {
         phase: "prompt",
-        mode: linkMode ? "link" : urlMode ? "url" : "form",
+        mode,
         url,
         deviceCode: device_code,
         expires: Date.now() + expires_in * 1000,
-        interval: Math.max(5, interval) * 1000,
+        interval: Math.max(DEFAULT_DEVICE_POLL_INTERVAL_SECONDS, interval) * 1000,
       };
-      if (linkMode) return this.startPolling(this.attempt, true);
+      if (mode === "link") return this.startPolling(this.attempt, true);
       const message = `${LIMIT} Confirm ${user_code} to save a key for local Context7 MCP.`;
       const signin = urlMode
         ? inputRequired.elicitUrl({ message, url })
@@ -197,29 +188,20 @@ export class DeviceLogin {
     if (
       answer.kind !== "elicit" ||
       answer.action !== "accept" ||
-      (login.mode === "form" && answer.content?.choice !== APPROVE)
+      (login.mode !== "url" && answer.content?.choice !== APPROVE)
     ) {
       this.attempt = "finished";
       return failure("Context7 monthly limit reached. Sign-in skipped.");
     }
 
-    // T3 Full access can auto-approve the form without showing its link.
-    // A remote Linux host has no browser to open on the user's machine.
-    const form = login.mode === "form";
-    const headless =
-      form &&
-      process.platform === "linux" &&
-      !process.env.DISPLAY &&
-      !process.env.WAYLAND_DISPLAY &&
-      !process.env.BROWSER;
-    if (form && !headless) {
+    if (login.mode === "form") {
       void import("open")
         .then(({ default: open }) => open(login.url))
         .catch(() => {
           console.error("Could not open the browser. Use the Context7 link in the prompt.");
         });
     }
-    return this.startPolling(login, headless, notify);
+    return this.startPolling(login, login.mode === "headless-form", notify);
   }
 
   private async startPolling(login: Login, showLink: boolean, notify?: () => Promise<void>) {
@@ -255,12 +237,15 @@ export class DeviceLogin {
       if (wait) await delay(wait, undefined, { ref: false });
       wait = login.interval;
       try {
-        const response = await post("token", {
-          device_code: login.deviceCode,
-          grant_type: "urn:ietf:params:oauth:grant-type:device_code",
-        });
-        const { access_token, error, reason } = token.parse(await response.json());
-        if (response.ok && access_token?.startsWith("ctx7sk-")) {
+        const result = await pollDevice(
+          HOSTED_API_URL,
+          CLIENT_ID,
+          login.deviceCode,
+          post,
+          async (response) => token.parse(await response.json())
+        );
+        if (result.status === "approved" && result.tokens) {
+          const { access_token } = result.tokens;
           this.key = access_token;
           try {
             persist(access_token);
@@ -269,16 +254,13 @@ export class DeviceLogin {
           }
           return "approved";
         }
-        if (error === "access_denied" && !reason) return "denied";
-        if (error === "slow_down" || response.status === 429) {
-          login.interval += 5000;
-          wait = login.interval;
-        } else if (error !== "authorization_pending" && response.status < 500) {
-          return "failed";
-        }
-      } catch {
+        if (result.status === "denied") return result.reason ? "failed" : "denied";
+        if (result.status === "pending") continue;
+        if (result.status !== "slow_down" && result.status !== "transient") return "failed";
         login.interval += 5000;
         wait = login.interval;
+      } catch {
+        return "failed";
       }
     }
     return "failed";
@@ -286,5 +268,5 @@ export class DeviceLogin {
 }
 
 export function localDeviceLogin() {
-  if (CONTEXT7_API_BASE_URL === API) return new DeviceLogin();
+  if (CONTEXT7_API_BASE_URL === HOSTED_API_URL) return new DeviceLogin();
 }

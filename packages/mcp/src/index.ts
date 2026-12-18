@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 
 import { toNodeHandler } from "@modelcontextprotocol/node";
-import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { Context7StdioTransport } from "./lib/stdio-transport.js";
+import { localDeviceLogin } from "./lib/auth/device-login.js";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import {
   McpServer,
   PROTOCOL_VERSION_META_KEY,
@@ -14,7 +15,6 @@ import { z } from "zod";
 import { searchLibraries, fetchLibraryContext, fetchExperimentalTools } from "./lib/api.js";
 import type { ClientContext } from "./lib/types.js";
 import {
-  formatSearchResults,
   extractClientInfoFromUserAgent,
   envelopeClientInfo,
   clientConversationId,
@@ -33,8 +33,8 @@ import {
   SERVER_TITLE,
   mcpServerCard,
 } from "./lib/constants.js";
-import { localDeviceLogin } from "./lib/auth/device-login.js";
-import { maybeElicitAuthSignIn } from "./lib/auth/auth-prompt.js";
+import { withQuotaSignIn, searchAnswer } from "./lib/auth/lookup.js";
+import { withQuotaChallenge } from "./lib/auth/hosted-quota.js";
 import {
   EXPERIMENTAL_TOOL_NAMES,
   CODE_TOOLS,
@@ -62,10 +62,7 @@ import {
   recordSelfCancellingBatch,
 } from "./lib/telemetry-runtime.js";
 import { mcpBodyErrorHandler } from "./lib/mcp-body-error-handler.js";
-import {
-  observeCredentialedInitialize,
-  recordToolCallTelemetry,
-} from "./lib/auth-lifecycle-telemetry.js";
+import { observeCredentialedInitialize } from "./lib/auth-lifecycle-telemetry.js";
 import {
   canonicalMcpEndpoint,
   classifyOAuthClientRegistration,
@@ -76,6 +73,7 @@ import {
   protectedResourceUrl,
   setBearerChallenge,
   usableApiKey,
+  hostedToolAuth,
 } from "./lib/mcp-http-auth.js";
 import { mcpRouteFromUrl } from "./lib/mcp-route.js";
 import { attachSkills } from "./lib/skills.js";
@@ -189,8 +187,10 @@ const requestContext = new AsyncLocalStorage<ClientContext>();
 let instructionsExperiment = createInstructionsExperiment(undefined);
 
 // Global state for stdio mode only
-let stdioApiKey: string | undefined;
-let deviceLogin: ReturnType<typeof localDeviceLogin>;
+let stdio: { key?: string; login?: ReturnType<typeof localDeviceLogin> } = {};
+function stdioKey() {
+  return stdio.key ?? stdio.login?.key;
+}
 let stdioClientInfo: { ide?: string; version?: string } | undefined;
 // One session ID per stdio process.
 let stdioSessionId: string | undefined;
@@ -211,44 +211,13 @@ function getClientContext(toolCtx: ServerContext): ClientContext {
 
   // stdio mode: envelope (modern clients) or globals (legacy initialize)
   return {
-    apiKey: stdioApiKey ?? deviceLogin?.key,
-    quota: { anonymousBlocked: false },
+    apiKey: stdioKey(),
     clientInfo: requestClientInfo ?? stdioClientInfo,
     transport: "stdio",
     sessionId: stdioSessionId,
     conversationId,
     experimentalTools: stdioExperimentalTools,
   };
-}
-
-/** Only these read-only tools can resume a login or retry after key revocation. */
-async function runLookup<T>(
-  server: McpServer,
-  toolCtx: ServerContext,
-  lookup: (ctx: ClientContext) => Promise<T>
-) {
-  const stopped = await deviceLogin?.resume(toolCtx.mcpReq);
-  if (stopped) return { reply: stopped };
-  let ctx = getClientContext(toolCtx);
-  let value = await lookup(ctx);
-  if (deviceLogin && ctx.invalidApiKey && ctx.apiKey) {
-    deviceLogin.rejectKey(ctx.apiKey);
-    ctx = getClientContext(toolCtx);
-    value = await lookup(ctx);
-  }
-  // Another lookup may have signed in while this anonymous request was in flight.
-  if (deviceLogin?.key && ctx.quota?.anonymousBlocked) {
-    ctx = getClientContext(toolCtx);
-    value = await lookup(ctx);
-  }
-  if (deviceLogin && ctx.quota?.anonymousBlocked) {
-    recordToolCallTelemetry(ctx, "error");
-    const reply = await deviceLogin.prompt(ctx, toolCtx.mcpReq, server.server);
-    if (reply) return { reply };
-    ctx = getClientContext(toolCtx);
-    value = await lookup(ctx);
-  }
-  return { ctx, value };
 }
 
 type JsonRpcId = string | number;
@@ -333,7 +302,12 @@ function createMcpServer(
   signedIn: boolean,
   teamMember?: TeamMember
 ) {
-  const session = instructionsExperiment.sessionConfig(requestContext.getStore()?.instructionsArm);
+  const context = requestContext.getStore();
+  const session = instructionsExperiment.sessionConfig(context?.instructionsArm);
+  const toolMeta =
+    context?.mcpAuthMode === "observe"
+      ? { ...session.toolMeta, ...hostedToolAuth }
+      : session.toolMeta;
   // The lists also differ by arm while the instructions A/B test runs.
   const callerHint =
     signedIn || enabled.size > 0 || session.privateLists ? PRIVATE_CACHE_HINT : STATIC_CACHE_HINT;
@@ -390,7 +364,7 @@ function createMcpServer(
     RESOLVE_LIBRARY_ID_TOOL,
     {
       title: "Resolve Context7 Library ID",
-      ...(session.toolMeta && { _meta: session.toolMeta }),
+      ...(toolMeta && { _meta: toolMeta }),
       description: resolveLibraryIdDescription(
         session.toolSummaries.resolveLibraryId,
         enabled.has(CODE_TOOLS)
@@ -417,51 +391,20 @@ function createMcpServer(
         idempotentHint: true,
       },
     },
-    async ({ query, libraryName }: { query: string; libraryName: string }, toolCtx) => {
-      const lookup = await runLookup(server, toolCtx, (ctx) =>
-        searchLibraries(query, libraryName, ctx)
-      );
-      if (lookup.reply) return lookup.reply;
-      const { ctx, value: searchResponse } = lookup;
-
-      if (!searchResponse.results || searchResponse.results.length === 0) {
-        const text = searchResponse.error ?? formatSearchResults(searchResponse);
-        maybeElicitAuthSignIn(server, ctx);
-        recordToolCallTelemetry(ctx, searchResponse.error ? "error" : "not_found");
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text,
-            },
-          ],
-          // Same rule as query-docs: an upstream failure is an error, an empty match is not.
-          ...(searchResponse.error ? { isError: true } : {}),
-        };
-      }
-
-      const resultsText = formatSearchResults(searchResponse, {
-        sourceCode: enabled.has(CODE_TOOLS),
-      });
-      const responseText = `Available Libraries:\n\n${resultsText}`;
-      maybeElicitAuthSignIn(server, ctx);
-      recordToolCallTelemetry(ctx, "success");
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: responseText,
-          },
-        ],
-      };
-    }
+    withQuotaSignIn(
+      server,
+      getClientContext,
+      async ({ query, libraryName }: { query: string; libraryName: string }, ctx) =>
+        searchAnswer(await searchLibraries(query, libraryName, ctx), enabled.has(CODE_TOOLS)),
+      stdio.login
+    )
   );
 
   server.registerTool(
     QUERY_DOCS_TOOL,
     {
       title: "Query Documentation",
-      ...(session.toolMeta && { _meta: session.toolMeta }),
+      ...(toolMeta && { _meta: toolMeta }),
       description: queryDocsDescription(session.toolSummaries.queryDocs),
       inputSchema: z.preprocess(
         aliasArgs({ ...GLOBAL_ALIASES, ...QUERY_DOCS_ALIASES }),
@@ -498,36 +441,7 @@ function createMcpServer(
         idempotentHint: true,
       },
     },
-    async (
-      {
-        query,
-        libraryId,
-        language,
-        version,
-      }: { query: string; libraryId: string; language?: string; version?: string },
-      toolCtx
-    ) => {
-      const lookup = await runLookup(server, toolCtx, (ctx) =>
-        fetchLibraryContext({ query, libraryId, language, version }, ctx)
-      );
-      if (lookup.reply) return lookup.reply;
-      const { ctx, value: response } = lookup;
-      maybeElicitAuthSignIn(server, ctx);
-      recordToolCallTelemetry(ctx, response.outcome);
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: response.data,
-          },
-        ],
-        // Flag failures at the protocol level. Without this an unset `isError`
-        // defaults to success, so a caller that branches on `isError` treats an
-        // error message (invalid ID, upstream failure) as documentation.
-        // "No documentation found" is a valid answer, not an error.
-        ...(response.outcome === "error" ? { isError: true } : {}),
-      };
-    }
+    withQuotaSignIn(server, getClientContext, fetchLibraryContext, stdio.login)
   );
 
   registerExperimentalTools(server, getClientContext, enabled, session.toolMeta);
@@ -656,9 +570,12 @@ async function main() {
       : rawMcpHandler;
     // Without onerror, request-conversion / handler.fetch throws are answered
     // with a bare 500 inside the adapter and never reach our express handler.
-    const nodeHandler = toNodeHandler(mcpHandler, {
-      onerror: (error) => console.error("MCP node adapter error:", error),
-    });
+    const nodeHandler = toNodeHandler(
+      { fetch: withQuotaChallenge(mcpHandler.fetch, requestContext) },
+      {
+        onerror: (error) => console.error("MCP node adapter error:", error),
+      }
+    );
     const authMode = parseMcpAuthMode();
     // Read again per token; parsed here so a typo fails startup, not requests.
     parseOAuthAudienceEnforcement();
@@ -673,7 +590,8 @@ async function main() {
           authMode,
           endpoint,
           plugin,
-          req.headers.authorization
+          req.headers.authorization,
+          req.headers["x-context7-auth"] === "oauth"
         );
         const authentication = await observeAuthentication({ enforcementMode, route }, () =>
           evaluateMcpAuthentication(apiKey, enforcementMode)
@@ -959,12 +877,13 @@ async function main() {
     startServer(initialPort);
   } else {
     const keySources = [cliOptions.apiKey, process.env.CONTEXT7_API_KEY];
-    stdioApiKey = keySources.map(usableApiKey).find((key) => key !== undefined);
+    const stdioApiKey = keySources.map(usableApiKey).find((key) => key !== undefined);
     if (!stdioApiKey && keySources.some((value) => value?.trim())) {
-      console.error("Ignoring an unset API key placeholder such as ${CONTEXT7_API_KEY}.");
+      console.error(
+        "The API key is an unset variable placeholder such as ${CONTEXT7_API_KEY}. Running without an API key."
+      );
     }
-    if (!stdioApiKey) deviceLogin = localDeviceLogin();
-    const initialKey = stdioApiKey ?? deviceLogin?.key;
+    stdio = stdioApiKey ? { key: stdioApiKey } : { login: localDeviceLogin() };
     const stdioExperimental =
       experimentalFlag ||
       isEnabledFlag(process.env.CONTEXT7_EXPERIMENTAL) ||
@@ -974,7 +893,7 @@ async function main() {
     const choice = stdioExperimental
       ? EXPERIMENTAL_TOOL_NAMES
       : await fetchExperimentalTools(
-          { apiKey: initialKey, transport: "stdio", sessionId: stdioSessionId },
+          { apiKey: stdioKey(), transport: "stdio", sessionId: stdioSessionId },
           (cause) =>
             console.error(
               `Could not read your experimental tools choice: ${cause}. The server lists no experimental tools until it restarts.`
@@ -988,11 +907,7 @@ async function main() {
 
     const stdioHandle = serveStdio(
       (mcpContext) => {
-        const server = createMcpServer(
-          mcpContext,
-          stdioExperimentalTools,
-          !!(stdioApiKey ?? deviceLogin?.key)
-        );
+        const server = createMcpServer(mcpContext, stdioExperimentalTools, !!stdioKey());
 
         // Capture client info from MCP initialize handshake (stdio only — HTTP
         // mode plumbs client info through requestContext per request).
