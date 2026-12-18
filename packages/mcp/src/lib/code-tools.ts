@@ -15,6 +15,8 @@ import {
   libraryFields,
   repoTarget,
   clampNumbers,
+  numericArg,
+  PAGE_NORMALIZERS,
   bounded,
 } from "./code-tool-args.js";
 import {
@@ -202,6 +204,16 @@ interface SourceOptions {
   unsupportedFlags?: Record<string, string>;
 }
 
+const sourcePathArg = (value: string) => value.trim().replace(/^(?:\.\/)+(?=.)/, "");
+const SOURCE_NORMALIZERS = {
+  ...PAGE_NORMALIZERS,
+  path: sourcePathArg,
+  file_path: sourcePathArg,
+  "-A": numericArg,
+  "-B": numericArg,
+  "-C": numericArg,
+};
+
 const SOURCE_ALIASES = {
   [READ_CODE_TOOL]: {
     aliases: { file_path: ["path", ...FILE_ALIASES] },
@@ -246,7 +258,11 @@ function sourceArgs(raw: unknown, ctx: z.core.$RefinementCtx, tool: keyof typeof
     keepEmpty,
     unsupportedFlags,
   }: SourceOptions = SOURCE_ALIASES[tool];
-  const args = codeArgs(raw, ctx, aliases, { keepEmpty });
+  const args = codeArgs(raw, ctx, aliases, {
+    keepEmpty,
+    allowBlank: ["pattern"],
+    normalize: SOURCE_NORMALIZERS,
+  });
   if (!args) return args;
   const issue = (key: string, message: string) =>
     ctx.addIssue({ code: "custom", path: [key], message });
