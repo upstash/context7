@@ -13,6 +13,7 @@ import {
   libraryFields,
   repoTarget,
   clampNumbers,
+  HEAD_LIMIT,
   numericArg,
   PAGE_NORMALIZERS,
   bounded,
@@ -140,9 +141,13 @@ function rewriteHintText(text: string): string {
         line.replace(/\bread: (.+?)(?= \| |$)/g, (_m, target: string) => readCall(target))
       )
       .replace(
-        /Read the file with operation "read" and path "([^"]+)" \(ctx7 code: --op read --path [^)]+\)/g,
+        // The CLI form repeats the path unquoted, and a path may hold ")" (app/(auth)/page.tsx).
+        /Read the file with operation "read" and path "([^"]+)" \(ctx7 code: --op read --path \1\)/g,
         (_m, target: string) => `Read the file: ${readCall(target)}`
       )
+      // The API's CLI syntax for the same step, such as "(ctx7 code: --op list -g '**/a.ts')". The
+      // tool call named before it says the same, and an MCP agent has no ctx7 command.
+      .replace(/ ?\(ctx7 code: (?:'[^']*'|"[^"]*"|[^)'"])*\)/g, "")
       .replace(/query-code operation "read" (?:with|and) path "([^"]+)"/g, (_m, target: string) =>
         readCall(target)
       )
@@ -448,7 +453,7 @@ const symbolSchema = z.strictObject({
 });
 
 /** diff-code's number ranges, as the diff API takes them. */
-const DIFF_LIMITS = { head_limit: [1, 500], offset: [0, 100_000] } as const;
+const DIFF_LIMITS = { head_limit: HEAD_LIMIT, offset: [0, 100_000] } as const;
 
 const DIFF_ALIASES = {
   base: ["from", "fromVersion", "baseVersion", "oldVersion"],
@@ -514,7 +519,7 @@ const diffSchema = z.object({
     .boolean()
     .optional()
     .describe('With view "api": only the possibly breaking changes.'),
-  head_limit: bounded(...DIFF_LIMITS.head_limit).describe(
+  head_limit: bounded(HEAD_LIMIT[0], HEAD_LIMIT[1]).describe(
     "Return only the first N symbols, files or hunks. Default: 50."
   ),
   offset: bounded(...DIFF_LIMITS.offset).describe("Skip the first N results, for the next page."),
@@ -794,7 +799,7 @@ export function registerCodeTools(
       inputSchema: z.preprocess(
         (args, ctx) =>
           clampNumbers({
-            head_limit: [1, 500],
+            head_limit: HEAD_LIMIT,
             offset: [0, 10_000],
           })(queryAsPattern(sourceArgs(args, ctx, GREP_CODE_TOOL), ctx)),
         grepSchema
@@ -816,7 +821,7 @@ export function registerCodeTools(
 - Use it when you need files by name, or to count or list them; use ${GREP_CODE_TOOL} to search inside files`,
       inputSchema: z.preprocess(
         (args, ctx) =>
-          clampNumbers({ head_limit: [1, 500], offset: [0, 10_000] })(
+          clampNumbers({ head_limit: HEAD_LIMIT, offset: [0, 10_000] })(
             sourceArgs(args, ctx, GLOB_CODE_TOOL)
           ),
         globSchema
@@ -856,7 +861,7 @@ operation:
 ${THIRD_PARTY}`,
       inputSchema: z.preprocess(
         (args, ctx) =>
-          clampNumbers({ head_limit: [1, 500], offset: [0, 10_000] })(
+          clampNumbers({ head_limit: HEAD_LIMIT, offset: [0, 10_000] })(
             sourceArgs(args, ctx, FIND_SYMBOL_TOOL)
           ),
         symbolSchema
