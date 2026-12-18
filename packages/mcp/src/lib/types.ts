@@ -1,8 +1,4 @@
-import type {
-  ResolvedExperimentalTools,
-  NavigationOperation,
-  ToolCallOutcome,
-} from "./tool-names.js";
+import type { ExperimentalToolSet, ToolCallOutcome } from "./tool-names.js";
 import type { TeamMember } from "./team-skills-snapshot.js";
 
 export interface SearchResult {
@@ -68,13 +64,9 @@ export type CodeRequest = {
   libraryId: string;
   /** A git tag, or a commit from a result header. A version suffix on libraryId also works. */
   version?: string;
-  operation?: CodeOperation | NavigationOperation;
-  to?: string;
-  to_path?: string;
-  max_depth?: number;
-  max_paths?: number;
-  include_tests?: boolean;
-  generation?: string;
+  operation?: CodeOperation;
+  scope?: string;
+  target?: string;
   pattern?: string;
   fixed_strings?: boolean;
   ignore_case?: boolean;
@@ -86,6 +78,7 @@ export type CodeRequest = {
   word_regexp?: boolean;
   multiline?: boolean;
   multiline_dotall?: boolean;
+  include_owner?: boolean;
   output_mode?: (typeof CODE_OUTPUT_MODES)[number];
   head_limit?: number;
   offset?: number;
@@ -149,7 +142,7 @@ export interface ClientContext {
    * `X-Context7-Experimental: 1` so the app counts experimental use. With the code tools on,
    * `X-Context7-Code-Tools: 1` too.
    */
-  experimentalTools?: ResolvedExperimentalTools;
+  experimentalTools?: ExperimentalToolSet;
   /** The caller's arm in the server instructions A/B test; sent on API calls (see encryption.ts). */
   instructionsArm?: InstructionsArm;
   /** The caller in its teamspace (`teamMemberOf`), whose skills are served next to context7-mcp. */

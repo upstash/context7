@@ -5,9 +5,40 @@ import {
   CLAUDE_CODE_INSTRUCTIONS_LIMIT,
   CODEX_FIRST_LINE,
   CODEX_FIRST_LINE_LIMIT,
+  EXPERIMENTAL_INSTRUCTIONS,
+  sessionInstructions,
   SERVER_INSTRUCTIONS,
   serverInstructions,
 } from "../src/lib/server-instructions.js";
+
+import { EXPERIMENTAL_TOOL_NAMES, MCP_TOOL_NAMES } from "../src/lib/tool-names.js";
+
+describe("sessionInstructions", () => {
+  const production = { instructions: SERVER_INSTRUCTIONS, allowExperimentalGuide: true };
+  const full = new Set(EXPERIMENTAL_TOOL_NAMES);
+
+  test("keeps every available route visible with the production first line", () => {
+    const text = sessionInstructions(full, production);
+    expect(text).toBe(EXPERIMENTAL_INSTRUCTIONS);
+    expect(text.split("\n")[0]).toBe(CODEX_FIRST_LINE);
+    expect(text.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
+    for (const name of MCP_TOOL_NAMES) expect(text).toContain(name);
+  });
+
+  test("uses the sections of the tools that are on for a partial catalog", () => {
+    const partial = new Set(["code-tools"] as const);
+    expect(sessionInstructions(partial, production)).toBe(serverInstructions({ codeTools: true }));
+  });
+
+  test("preserves assigned arms and a custom default outside an experiment", () => {
+    expect(sessionInstructions(full, { ...production, allowExperimentalGuide: false })).toContain(
+      SERVER_INSTRUCTIONS
+    );
+    expect(
+      sessionInstructions(full, { instructions: "Custom prompt", allowExperimentalGuide: false })
+    ).toMatch(/^Custom prompt/);
+  });
+});
 
 describe("serverInstructions", () => {
   test("puts the base text first, then the sections of the tools that are on", () => {

@@ -366,9 +366,30 @@ async function codeCommand(
     return;
   }
   const context = wholeNumber(options.context, "--context", CODE_LIMITS.context);
-  const headLimit = wholeNumber(options.headLimit, "--head-limit", CODE_LIMITS.headLimit);
+  const headLimit = wholeNumber(
+    options.headLimit,
+    "--head-limit",
+    op === "behavior"
+      ? CODE_LIMITS.behaviorHeadLimit
+      : op === "implementations"
+        ? CODE_LIMITS.implementationsHeadLimit
+        : CODE_LIMITS.headLimit
+  );
   const offset = wholeNumber(options.offset, "--offset", CODE_LIMITS.offset);
   if (context === null || headLimit === null || offset === null) return;
+  const navigation = op === "behavior" || op === "implementations";
+  if (
+    navigation &&
+    (options.fixedStrings ||
+      options.ignoreCase ||
+      context ||
+      options.count ||
+      options.filesWithMatches)
+  ) {
+    log.error(`Remove the grep flags -F, -i, -C, -c and -l when using --op ${op}.`);
+    process.exitCode = 1;
+    return;
+  }
   const accessToken = await getValidAccessToken();
   const target = options.tag ? `${libraryId} ${options.tag}` : libraryId;
   await runRetryable(
@@ -384,7 +405,7 @@ async function codeCommand(
           ignoreCase: options.ignoreCase,
           glob: options.glob,
           path: options.path,
-          context,
+          context: navigation ? undefined : context,
           outputMode: options.count
             ? "count"
             : options.filesWithMatches
@@ -547,8 +568,14 @@ export function registerDocsCommands(program: Command): void {
       "<libraryId>",
       "Context7 library ID of a Git repository, with an optional tag (e.g., /vercel/next.js or /colinhacks/zod/v3.24.2)"
     )
-    .argument("[pattern]", "A regex to grep for, or a symbol for --op definition/references/read")
-    .option("--op <operation>", `grep (default), definition, references, outline, read or list`)
+    .argument(
+      "[pattern]",
+      "A regex, a question for --op behavior, or a symbol for --op definition/references/implementations/read"
+    )
+    .option(
+      "--op <operation>",
+      `grep (default), behavior, definition, references, implementations, outline, read or list`
+    )
     .option("-F, --fixed-strings", "Treat the pattern as plain text")
     .option("-i, --ignore-case", "Case-insensitive search")
     .option(
@@ -561,11 +588,11 @@ export function registerDocsCommands(program: Command): void {
     .option("-c, --count", "Print the number of matches per file")
     .option(
       "--path <path>",
-      "A folder or file of the library; for --op read, a file with #L10-L40; for --op definition, a library file that uses the symbol"
+      "A folder or file of the library; for --op read, a file with #L10-L40; for definition or implementations, a file that defines or uses the symbol, optionally with #L40"
     )
     .option(
       "--head-limit <n>",
-      "Maximum results, 1 to 500 (default: 20; definition 10, outline 50, list 100)"
+      "Maximum results, 1 to 500 (default: 20; behavior 3 (max 5), implementations 20 (max 50), definition 10, outline 50, list 100)"
     )
     .option("--offset <n>", "Skip this many results (0 to 10000)")
     .option("--json", "Output as JSON")
@@ -624,11 +651,11 @@ export function registerDocsCommands(program: Command): void {
     .argument("<libraryId>", "Context7 library ID (e.g., /vercel/next.js)")
     .argument(
       "<fromVersion>",
-      "The version the project uses now (e.g., 14.2.35 or 14); a bare major means the oldest release of that line"
+      "The version the project uses now (e.g., 14.2.35 or 14); a bare major or major.minor means the newest release of that line, so pass the installed version for a guide from an earlier release"
     )
     .argument(
       "[toVersion]",
-      "The version to upgrade to (e.g., 16); a bare major means the newest release of that line (default: the latest major)"
+      "The version to upgrade to (e.g., 16); a bare major or major.minor means the newest release of that line (default: the latest major)"
     )
     .option("--page <n>", "Page of a long guide, from 1 (default: 1); each page names the next")
     .option("--json", "Output as JSON")
