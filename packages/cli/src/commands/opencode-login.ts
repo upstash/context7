@@ -2,6 +2,18 @@ import { spawnSync } from "node:child_process";
 import { stripVTControlCharacters } from "node:util";
 import { isHostedDeployment } from "../utils/api.js";
 
+// Keep the exact URL for OpenCode, including supported experimental flags.
+function isHostedMcpUrl(value: string) {
+  const url = URL.canParse(value) ? new URL(value) : undefined;
+  if (!url || url.origin !== "https://mcp.context7.com" || url.username || url.password || url.hash)
+    return false;
+  if (url.pathname !== "/mcp" && url.pathname !== "/mcp/") return false;
+  return [...url.searchParams].every(
+    ([key, flag]) =>
+      (key === "experimental" || key === "research_preview") && (flag === "1" || flag === "true")
+  );
+}
+
 // OpenCode can print "Authentication successful" for an anonymous connection.
 // Check the public OAuth status, not that message or OpenCode's credential file.
 function serverStatus(name: string) {
@@ -12,13 +24,13 @@ function serverStatus(name: string) {
   const lines = stripVTControlCharacters(result.stdout).split(/\r?\n/);
   let server: { url: string; authenticated: boolean } | undefined;
   for (const [i, line] of lines.entries()) {
-    const match = line.match(/(?:^|\s)(\S+) (not authenticated|authenticated|expired)\s*$/);
+    // OpenCode 1.19 prints a row marker, status icon, full name and state.
+    const match = line.match(
+      /^\s*(?:[●▲◆■]\s+\S+\s+)?(\S+) (not authenticated|authenticated|expired)\s*$/
+    );
     if (match?.[1] !== name) continue;
-    const url = lines[i + 1]?.trim().split(/\s+/).at(-1);
-    if (
-      server ||
-      (url !== "https://mcp.context7.com/mcp" && url !== "https://mcp.context7.com/mcp/")
-    ) {
+    const url = lines[i + 1]?.match(/^\s*│?\s*(https:\/\/\S+)\s*$/)?.[1];
+    if (server || !url || !isHostedMcpUrl(url)) {
       throw new Error(
         `Could not find a unique hosted Context7 /mcp URL for ${name}. Check 'opencode mcp auth list'.`
       );

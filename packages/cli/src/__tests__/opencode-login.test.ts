@@ -76,4 +76,45 @@ describe("OpenCode login", () => {
       .mockReturnValueOnce(status("authenticated", "context7", url + "/"));
     expect(() => loginOpenCode("context7")).toThrow("did not confirm");
   });
+  test.each(["?experimental=1", "/?research_preview=1", "?experimental=true&research_preview=1"])(
+    "keeps the configured URL including %s",
+    (suffix) => {
+      const endpoint = url + suffix;
+      run
+        .mockReturnValueOnce(status("not authenticated", "context7", endpoint))
+        .mockReturnValueOnce({ status: 0 })
+        .mockReturnValueOnce(status("authenticated", "context7", endpoint));
+      loginOpenCode("context7");
+      expect(JSON.parse(run.mock.calls[1][2].env.OPENCODE_CONFIG_CONTENT).mcp.context7.url).toBe(
+        endpoint
+      );
+    }
+  );
+  test("never matches the last word of a different server name", () => {
+    run.mockReturnValueOnce(status("authenticated", "team context7"));
+    expect(() => loginOpenCode("context7")).toThrow("Could not find");
+    expect(run).toHaveBeenCalledOnce();
+  });
+  test.each(["?other=1", "?experimental=1&other=1", "/oauth", "#other"])(
+    "never overrides an unsupported endpoint %s",
+    (suffix) => {
+      run.mockReturnValueOnce(status("not authenticated", "context7", url + suffix));
+      expect(() => loginOpenCode("context7")).toThrow("Could not find");
+      expect(run).toHaveBeenCalledOnce();
+    }
+  );
+  test("reads the distinct OpenCode 1.19 names and status icons", () => {
+    const list = `┌  MCP OAuth Status\n│\n●  ✗ context7 not authenticated\n│      ${url}?experimental=1\n│\n●  ✗ team context7 not authenticated\n│      ${url}\n│\n└  2 OAuth-capable server(s)`;
+    run
+      .mockReturnValueOnce({ status: 0, stdout: list })
+      .mockReturnValueOnce({ status: 0 })
+      .mockReturnValueOnce({
+        status: 0,
+        stdout: list.replace("✗ context7 not authenticated", "✓ context7 authenticated"),
+      });
+    loginOpenCode("context7");
+    expect(JSON.parse(run.mock.calls[1][2].env.OPENCODE_CONFIG_CONTENT).mcp.context7.url).toBe(
+      url + "?experimental=1"
+    );
+  });
 });
