@@ -8,15 +8,24 @@ function serverStatus(name: string) {
   const result = spawnSync("opencode", ["mcp", "auth", "list"], { encoding: "utf8" });
   if (result.status !== 0)
     throw new Error("Could not run 'opencode mcp auth list'. Check that OpenCode is installed.");
+  // No JSON mode in `mcp auth list`. Accept only a single unambiguous hosted entry.
   const lines = stripVTControlCharacters(result.stdout).split(/\r?\n/);
+  let server: { url: string; authenticated: boolean } | undefined;
   for (const [i, line] of lines.entries()) {
     const match = line.match(/(?:^|\s)(\S+) (not authenticated|authenticated|expired)\s*$/);
     if (match?.[1] !== name) continue;
     const url = lines[i + 1]?.trim().split(/\s+/).at(-1);
-    if (url === "https://mcp.context7.com/mcp" || url === "https://mcp.context7.com/mcp/") {
-      return { url, authenticated: match[2] === "authenticated" };
+    if (
+      server ||
+      (url !== "https://mcp.context7.com/mcp" && url !== "https://mcp.context7.com/mcp/")
+    ) {
+      throw new Error(
+        `Could not find a unique hosted Context7 /mcp URL for ${name}. Check 'opencode mcp auth list'.`
+      );
     }
+    server = { url, authenticated: match[2] === "authenticated" };
   }
+  if (server) return server;
   throw new Error(
     `Could not find the hosted Context7 /mcp server named ${name} in 'opencode mcp auth list'. Check its name, URL and OAuth settings.`
   );
@@ -42,7 +51,8 @@ export function loginOpenCode(name: string) {
       // Do not put OpenCode's temporary approval URL in the TUI conversation.
       stdio: process.stdout.isTTY ? "inherit" : "ignore",
     });
-    if (result.status !== 0 || !serverStatus(name).authenticated) {
+    const confirmed = result.status === 0 && serverStatus(name);
+    if (!confirmed || !confirmed.authenticated || confirmed.url !== server.url) {
       throw new Error(
         "OpenCode did not confirm sign-in. Check browser approval or use a Context7 API key."
       );

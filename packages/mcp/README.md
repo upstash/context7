@@ -77,16 +77,7 @@ Check out our [project addition guide](https://context7.com/docs/adding-librarie
 
 ### Hosted sign-in at the monthly limit
 
-If you reach the monthly anonymous limit on `https://mcp.context7.com/mcp`, follow your client's sign-in prompt. If no prompt appears, use the command for your client:
-
-- **Claude Desktop (Cloud session):** Open **Plugins → Add → Add custom connector**, paste `https://mcp.context7.com/mcp/oauth`, then choose **Continue** and sign in. In a Local session or on Claude.ai, choose **Reconnect** if shown.
-- **Claude Code:** Type `/mcp`, select **context7**, then **Authenticate**.
-- **T3 Code with Claude Code:** Run `claude mcp login context7` in the project terminal, approve in your browser, then reply `retry` in the same thread. If your CLI lacks `mcp login`, open Claude Code in that terminal and use its `/mcp` menu.
-- **Codex Desktop:** Choose **Reconnect** if shown.
-- **Codex CLI:** Type `/mcp login context7` in the current chat.
-- **T3 Code with Codex:** Run `codex mcp login context7` in a terminal on the machine running Codex, not in chat. If Codex runs remotely, use `codex mcp login context7 --no-browser` and follow the terminal prompts. After approval, retry in the same thread. If the limit still appears, open the T3 Code command palette, select **Restart agent session**, and reply “retry”. This keeps the conversation.
-- **Gemini CLI:** Type `/mcp auth context7`.
-- **OpenCode:** For the hosted `/mcp` connection, type `!ctx7 login --opencode` in the OpenCode chat. If `ctx7` is missing or reports `unknown option '--opencode'`, type `!npx -y ctx7@latest login --opencode` instead. The leading `!` switches to shell mode. Approve in your browser and reply `retry`. For a custom name, type `!ctx7 login --opencode my-server`. The plain `opencode mcp auth` command can report success without asking for approval on an anonymous connection.
+When the monthly anonymous allowance runs out on `https://mcp.context7.com/mcp`, follow the sign-in prompt or the steps in the tool reply. Sign-in gives you 1,000 free calls per month. For OpenCode, see [CLI sign-in](../cli/README.md#sign-in-from-opencode).
 
 Use your configured server name if it differs from `context7`. Approve in your browser, then ask the agent to retry if it doesn't resume. If your client doesn't support sign-in, configure a [free API key](https://context7.com/dashboard).
 

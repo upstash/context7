@@ -61,4 +61,19 @@ describe("OpenCode login", () => {
     expect(() => loginOpenCode("context7")).toThrow("Cannot override");
     expect(run).not.toHaveBeenCalled();
   });
+  test.each(["context7 connected\n" + url, status("expired").stdout.repeat(2)])(
+    "fails closed on unfamiliar or ambiguous output",
+    (stdout) => {
+      run.mockReturnValueOnce({ status: 0, stdout });
+      expect(() => loginOpenCode("context7")).toThrow("Could not find");
+      expect(run).toHaveBeenCalledOnce();
+    }
+  );
+  test("requires confirmation for the exact URL", () => {
+    run
+      .mockReturnValueOnce(status("expired"))
+      .mockReturnValueOnce({ status: 0 })
+      .mockReturnValueOnce(status("authenticated", "context7", url + "/"));
+    expect(() => loginOpenCode("context7")).toThrow("did not confirm");
+  });
 });
