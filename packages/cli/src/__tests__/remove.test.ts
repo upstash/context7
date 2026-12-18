@@ -8,6 +8,17 @@ import { readJsonConfig } from "../setup/mcp-writer.js";
 const trackEvent = vi.fn();
 const mockCheckboxWithHover = vi.fn();
 let logOutput: string[];
+// Global config paths resolve at import, so point the home folder at a temp dir first.
+const fakeHome = vi.hoisted(() => {
+  const { join } = require("path") as typeof import("path");
+  const { tmpdir } = require("os") as typeof import("os");
+  return join(tmpdir(), `ctx7-remove-home-${process.pid}`);
+});
+
+vi.mock("os", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("os")>();
+  return { ...actual, homedir: () => fakeHome };
+});
 
 vi.mock("../utils/tracking.js", () => ({
   trackEvent: (...args: unknown[]) => trackEvent(...args),
@@ -65,6 +76,7 @@ beforeEach(async () => {
 afterEach(async () => {
   process.chdir(originalCwd);
   await rm(tempDir, { recursive: true, force: true });
+  await rm(fakeHome, { recursive: true, force: true });
   vi.restoreAllMocks();
 });
 
@@ -116,6 +128,30 @@ describe("remove command", () => {
       scope: "project",
       modes: ["cli"],
     });
+  });
+
+  test("removes Antigravity skills from the folder older versions of setup used", async () => {
+    const legacySkill = join(tempDir, ".agent", "skills", "context7-mcp", "SKILL.md");
+    const skill = join(tempDir, ".agents", "skills", "context7-mcp", "SKILL.md");
+    await mkdir(join(tempDir, ".agent", "skills", "context7-mcp"), { recursive: true });
+    await mkdir(join(tempDir, ".agents", "skills", "context7-mcp"), { recursive: true });
+    await writeFile(legacySkill, "old mcp skill", "utf-8");
+    await writeFile(skill, "mcp skill", "utf-8");
+
+    await runCommand("remove", "--antigravity", "--mcp", "--project");
+
+    expect(await exists(join(tempDir, ".agent", "skills", "context7-mcp"))).toBe(false);
+    expect(await exists(join(tempDir, ".agents", "skills", "context7-mcp"))).toBe(false);
+  });
+
+  test("finds Antigravity skills that only the old folder holds", async () => {
+    const legacySkill = join(tempDir, ".agent", "skills", "find-docs", "SKILL.md");
+    await mkdir(join(tempDir, ".agent", "skills", "find-docs"), { recursive: true });
+    await writeFile(legacySkill, "find docs", "utf-8");
+
+    await runCommand("remove", "--antigravity", "--project");
+
+    expect(await exists(join(tempDir, ".agent", "skills", "find-docs"))).toBe(false);
   });
 
   test("removing the AGENTS.md section leaves the rest of the file untouched", async () => {
@@ -254,6 +290,83 @@ describe("remove command", () => {
       await runCommand("remove", "--vscode", "--codex", "--mcp", "--project");
 
       expect(await exists(mcpSkillDir())).toBe(false);
+    });
+    const codexProjectSetup = async () => {
+      await mkdir(join(tempDir, ".codex"), { recursive: true });
+      await writeFile(
+        join(tempDir, ".codex", "config.toml"),
+        '[mcp_servers.context7]\nurl = "https://mcp.context7.com/mcp"\n',
+        "utf-8"
+      );
+      await mkdir(mcpSkillDir(), { recursive: true });
+      await writeFile(join(mcpSkillDir(), "SKILL.md"), "mcp skill", "utf-8");
+    };
+    const antigravityEntry = JSON.stringify({
+      mcpServers: { context7: { serverUrl: "https://mcp.context7.com/mcp" } },
+    });
+
+    test("keeps the skill when Antigravity uses it through its workspace MCP config", async () => {
+      await codexProjectSetup();
+      await mkdir(join(tempDir, ".agents"), { recursive: true });
+      await writeFile(join(tempDir, ".agents", "mcp_config.json"), antigravityEntry, "utf-8");
+
+      await runCommand("remove", "--codex", "--mcp", "--project");
+
+      expect(await exists(mcpSkillDir())).toBe(true);
+      expect(logOutput.join("\n")).toContain("kept (used by Antigravity)");
+    });
+
+    test("removes the skill when Antigravity has only a global MCP config", async () => {
+      await codexProjectSetup();
+      await mkdir(join(fakeHome, ".gemini", "config"), { recursive: true });
+      await writeFile(join(fakeHome, ".gemini", "config", "mcp_config.json"), antigravityEntry);
+
+      await runCommand("remove", "--codex", "--mcp", "--project");
+
+      expect(await exists(mcpSkillDir())).toBe(false);
+    });
+
+    const cliRule =
+      "<!-- context7 -->\nRun `npx ctx7@latest docs <libraryId> <query>`.\n<!-- context7 -->\n";
+    const mcpRule =
+      "<!-- context7 -->\nCall resolve-library-id, then query-docs.\n<!-- context7 -->\n";
+
+    test("keeps Antigravity's project CLI skill when its MCP setup is global", async () => {
+      const cliSkillDir = join(tempDir, ".agents", "skills", "find-docs");
+      await mkdir(cliSkillDir, { recursive: true });
+      await writeFile(join(cliSkillDir, "SKILL.md"), "find docs", "utf-8");
+      await writeFile(join(tempDir, "GEMINI.md"), cliRule);
+      await writeFile(join(tempDir, "AGENTS.md"), "<!-- context7 -->\nrule\n<!-- context7 -->\n");
+      await mkdir(join(fakeHome, ".gemini", "config"), { recursive: true });
+      await writeFile(
+        join(fakeHome, ".gemini", "config", "mcp_config.json"),
+        JSON.stringify({ mcpServers: { context7: { serverUrl: "https://mcp.context7.com/mcp" } } }),
+        "utf-8"
+      );
+
+      await runCommand("remove", "--codex", "--project", "--yes");
+
+      expect(await exists(cliSkillDir)).toBe(true);
+      expect(logOutput.join("\n")).toContain("kept (used by Antigravity)");
+    });
+
+    test("removes the CLI skill when Antigravity's project rule is the MCP one", async () => {
+      const cliSkillDir = join(tempDir, ".agents", "skills", "find-docs");
+      await mkdir(cliSkillDir, { recursive: true });
+      await writeFile(join(cliSkillDir, "SKILL.md"), "find docs", "utf-8");
+      await writeFile(join(tempDir, "GEMINI.md"), mcpRule);
+      await writeFile(join(tempDir, "AGENTS.md"), "<!-- context7 -->\nrule\n<!-- context7 -->\n");
+      await mkdir(join(fakeHome, ".gemini", "config"), { recursive: true });
+      await writeFile(
+        join(fakeHome, ".gemini", "config", "mcp_config.json"),
+        JSON.stringify({ mcpServers: { context7: { serverUrl: "https://mcp.context7.com/mcp" } } }),
+        "utf-8"
+      );
+
+      await runCommand("remove", "--codex", "--project", "--yes");
+
+      expect(await exists(cliSkillDir)).toBe(false);
+      expect(logOutput.join("\n")).not.toContain("kept (used by Antigravity)");
     });
   });
 

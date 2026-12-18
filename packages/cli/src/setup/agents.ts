@@ -102,6 +102,8 @@ export type RuleType =
       dir: (scope: Scope) => string;
       filename: string;
       contentPrefix?: string;
+      /** Printed after setup in this scope, when the agent does not load the rule file there. */
+      note?: (scope: Scope) => string | undefined;
     }
   | AppendRule;
 
@@ -233,6 +235,8 @@ export interface AgentConfig {
   skill: {
     name: string;
     dir: (scope: Scope) => string;
+    /** Where older versions of setup installed skills. Remove deletes skills found there too. */
+    legacyDir?: (scope: Scope) => string;
   };
   detect: {
     projectPaths: string[];
@@ -347,6 +351,12 @@ const agents = {
         scope === "global" ? join(homedir(), ".cursor", "rules") : join(".cursor", "rules"),
       filename: "context7.mdc",
       contentPrefix: `---\nalwaysApply: true\n---\n\n`,
+      // The editor and cursor-agent load rule files only from a project's .cursor/rules. Global
+      // rules are User Rules in Cursor's settings.
+      note: (scope) =>
+        scope === "global"
+          ? "Cursor loads rule files only from a project. Run this setup again with --project in each project, or add the rule to User Rules in Cursor's settings."
+          : undefined,
     },
     skill: {
       name: "context7-mcp",
@@ -486,15 +496,14 @@ const agents = {
     },
   },
 
-  // Antigravity is built on Gemini infrastructure and shares ~/.gemini/. Per
-  // the official Codelabs guide, Antigravity 2.0/IDE/CLI read MCP servers from
-  // ~/.gemini/config/mcp_config.json globally; there is no project-level MCP
-  // config, so projectPaths is empty and setupAgent falls back to global.
+  // Antigravity is built on Gemini infrastructure and shares ~/.gemini/. It reads MCP servers
+  // from ~/.gemini/config/mcp_config.json and, for a workspace, .agents/mcp_config.json
+  // (https://antigravity.google/docs/mcp).
   antigravity: {
     displayName: "Antigravity",
-    setupDescription: "Set up for Antigravity (.agent/skills)",
+    setupDescription: "Set up for Antigravity (~/.gemini/config/skills)",
     mcp: {
-      projectPaths: [],
+      projectPaths: [join(".agents", "mcp_config.json")],
       globalPaths: [join(homedir(), ".gemini", "config", "mcp_config.json")],
       configKey: "mcpServers",
       buildEntry: (auth, transport, mcpUrl) =>
@@ -508,11 +517,22 @@ const agents = {
     skill: {
       name: "context7-mcp",
       dir: (scope) =>
+        scope === "global"
+          ? join(homedir(), ".gemini", "config", "skills")
+          : join(".agents", "skills"),
+      legacyDir: (scope) =>
         scope === "global" ? join(homedir(), ".agent", "skills") : join(".agent", "skills"),
     },
     detect: {
-      projectPaths: [".agent"],
-      globalPaths: [join(homedir(), ".gemini", "antigravity"), join(homedir(), ".agent")],
+      // A project keeps Antigravity's own files in .agent (older) or in .agents/mcp_config.json
+      // and .agents/rules. The rest of .agents (skills) is shared by many agents, so it does not
+      // identify Antigravity. The app keeps its data in ~/.gemini/antigravity and the agy CLI in
+      // ~/.gemini/antigravity-cli.
+      projectPaths: [".agent", join(".agents", "mcp_config.json"), join(".agents", "rules")],
+      globalPaths: [
+        join(homedir(), ".gemini", "antigravity"),
+        join(homedir(), ".gemini", "antigravity-cli"),
+      ],
     },
   },
 
@@ -639,6 +659,12 @@ export async function ruleTarget(agentName: SetupAgent, scope: Scope): Promise<A
 /** The folder the agent's skills are installed in. */
 export function skillsTarget(agentName: SetupAgent, scope: Scope): AgentTarget {
   return scopedTarget(scope, getAgent(agentName).skill.dir);
+}
+
+/** The folder older versions of setup installed the agent's skills in, if it moved. */
+export function legacySkillsTarget(agentName: SetupAgent, scope: Scope): AgentTarget | undefined {
+  const { legacyDir } = getAgent(agentName).skill;
+  return legacyDir && scopedTarget(scope, legacyDir);
 }
 
 /** The file that holds the agent's rule now: its rule file, or the context file with its section. */

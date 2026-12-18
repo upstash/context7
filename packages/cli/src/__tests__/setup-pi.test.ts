@@ -5,6 +5,16 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { readJsonConfig } from "../setup/mcp-writer.js";
 
+// Global config paths resolve at import, so point the home folder at a temp dir first.
+const fakeHome = vi.hoisted(() => {
+  const { join } = require("path") as typeof import("path");
+  const { tmpdir } = require("os") as typeof import("os");
+  return join(tmpdir(), `ctx7-pi-home-${process.pid}`);
+});
+vi.mock("os", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("os")>();
+  return { ...actual, homedir: () => fakeHome };
+});
 vi.mock("../utils/tracking.js", () => ({ trackEvent: vi.fn() }));
 vi.mock("ora", () => ({
   default: () => ({
@@ -47,7 +57,7 @@ beforeEach(async () => {
   process.exitCode = undefined;
   originalCwd = process.cwd();
   tempDir = join(tmpdir(), `ctx7-pi-setup-${Date.now()}`);
-  homeDir = join(tempDir, "home");
+  homeDir = fakeHome;
   await mkdir(join(tempDir, "project"), { recursive: true });
   process.chdir(join(tempDir, "project"));
   // Keep global writes (for example ~/.agents/skills) inside the temp directory.
@@ -67,6 +77,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await rm(fakeHome, { recursive: true, force: true });
   process.exitCode = undefined;
   process.chdir(originalCwd);
   await rm(tempDir, { recursive: true, force: true });

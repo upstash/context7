@@ -12,8 +12,10 @@ import {
   findInstalledRule,
   getAgent,
   mcpTarget,
+  setupMcpTarget,
   ruleTarget,
   skillsTarget,
+  legacySkillsTarget,
   type Scope,
   type SetupAgent,
 } from "../setup/agents.js";
@@ -29,6 +31,7 @@ import { hasOpenCodeServer, removeOpenCodeServer } from "../setup/opencode-edito
 import { entryExists, pathExists } from "../utils/path-exists.js";
 import { removeChecked, writeChecked } from "../utils/checked-path.js";
 import { readFile } from "fs/promises";
+import { CLI_RULE_PATTERN } from "../setup/templates.js";
 
 type UninstallMode = "mcp" | "cli";
 
@@ -201,11 +204,20 @@ async function hasContext7Entry(agentName: SetupAgent, mcpPath: string): Promise
 }
 
 async function hasMcpConfig(agentName: SetupAgent, scope: Scope): Promise<boolean> {
-  // Agents with no project-level MCP (e.g. Antigravity) only have a global
-  // config — there's nothing to detect at project scope.
+  // An agent with no project-level MCP config has nothing to detect at project scope.
   const mcp = await mcpTarget(agentName, scope);
-  if (!mcp) return false;
+  return mcp !== undefined && hasContext7EntryAt(agentName, mcp);
+}
 
+/**
+ * Whether the agent's skills in this scope serve an MCP setup: the MCP config that setup writes
+ * for this scope has the Context7 entry.
+ */
+async function usesMcpSkills(agentName: SetupAgent, scope: Scope): Promise<boolean> {
+  return hasContext7EntryAt(agentName, await setupMcpTarget(agentName, scope));
+}
+
+async function hasContext7EntryAt(agentName: SetupAgent, mcp: { path: string }): Promise<boolean> {
   try {
     return await hasContext7Entry(agentName, mcp.path);
   } catch (err) {
@@ -220,8 +232,35 @@ async function hasRule(agentName: SetupAgent, scope: Scope): Promise<boolean> {
   return (await findInstalledRule(agentName, scope)) !== undefined;
 }
 
+/**
+ * Which setup wrote the agent's installed rule, read from its text: only the CLI rule runs
+ * `ctx7` commands. Undefined when there is no rule or it cannot be read.
+ */
+async function installedRuleMode(
+  agentName: SetupAgent,
+  scope: Scope
+): Promise<"mcp" | "cli" | undefined> {
+  const rule = await findInstalledRule(agentName, scope);
+  if (!rule) return undefined;
+  try {
+    let text = await readFile(rule.path, "utf-8");
+    const agentRule = getAgent(agentName).rule;
+    if (agentRule.kind === "append") {
+      const [, section = ""] = text.split(agentRule.sectionMarker);
+      text = section;
+    }
+    return CLI_RULE_PATTERN.test(text) ? "cli" : "mcp";
+  } catch {
+    return undefined;
+  }
+}
+
 async function hasSkill(agentName: SetupAgent, scope: Scope, skillName: string): Promise<boolean> {
-  return pathExists(skillsTarget(agentName, scope).child(skillName).path);
+  const legacy = legacySkillsTarget(agentName, scope);
+  return (
+    (await pathExists(skillsTarget(agentName, scope).child(skillName).path)) ||
+    (legacy !== undefined && (await pathExists(legacy.child(skillName).path)))
+  );
 }
 
 async function detectAvailableModes(agents: SetupAgent[], scope: Scope): Promise<UninstallMode[]> {
@@ -424,8 +463,10 @@ async function findSharedSkillUsers(
     const skills = skillsTarget(other, scope);
     if (!removingDirs.has(skills.path)) continue;
 
-    const usesMcp = await hasMcpConfig(other, scope);
-    const usesCli = !usesMcp && (await hasRule(other, scope));
+    const usesMcp = await usesMcpSkills(other, scope);
+    // The rule's text says which setup wrote it. A global MCP config (Antigravity in a project)
+    // says nothing about the project's rule.
+    const usesCli = (await installedRuleMode(other, scope)) === "cli";
 
     for (const skillName of skillNames) {
       const needed = MODE_SKILLS.mcp.includes(skillName) ? usesMcp : usesCli;
@@ -474,6 +515,24 @@ async function uninstallSkills(
         results.push({ name: skillName, status: "not found", path: skillPath });
       } else {
         results.push({ name: skillName, status: `failed: ${error.message}`, path: skillPath });
+      }
+    }
+  }
+
+  // Skills that an older version of setup installed in the agent's previous folder.
+  const legacy = legacySkillsTarget(agentName, scope);
+  const legacySkills = legacy
+    ? skillNames.map((name) => ({ name, skill: legacy.child(name) }))
+    : [];
+  for (const { name: skillName, skill } of legacySkills) {
+    try {
+      if (!(await entryExists(skill.path))) continue;
+      await removeChecked(await skill.checked("delete"), { recursive: true });
+      results.push({ name: skillName, status: "removed", path: skill.path });
+    } catch (err) {
+      const error = err as NodeJS.ErrnoException;
+      if (error.code !== "ENOENT") {
+        results.push({ name: skillName, status: `failed: ${error.message}`, path: skill.path });
       }
     }
   }

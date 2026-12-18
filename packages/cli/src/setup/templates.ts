@@ -74,6 +74,13 @@ export async function fetchSetupSkillFiles(
   return content ? [{ path: "SKILL.md", content }] : null;
 }
 
+/**
+ * Matches the CLI rule and never the MCP rule: only the CLI rule runs `ctx7` commands. remove
+ * reads an installed rule with it to tell which setup wrote the rule; rule-mode.test.ts checks
+ * both rules, from the repo and bundled.
+ */
+export const CLI_RULE_PATTERN = /\bctx7\b/;
+
 export function getBundledRuleContent(mode: RuleMode, agent: SetupAgent): string {
   return customizeRuleContent(mode, agent, mode === "mcp" ? FALLBACK_MCP : FALLBACK_CLI);
 }
