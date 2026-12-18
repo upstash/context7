@@ -54,6 +54,14 @@ export function repoTarget(
 // arbitrary path such as packages/mcp/src must not turn into a different repo.
 function sourceTarget(raw: string) {
   const { libraryId, version } = repoTarget(raw, undefined);
+  // Only GitHub URLs supply a ref here. A path after it could be part of
+  // the branch name. Keep commit permalinks using the API's snapshot format.
+  if (
+    version &&
+    /^(?:https?:\/\/)?[^/]+\/[^/]+\/[^/]+\/(?:tree|blob)\/[^/?#]+\/[^?#]/i.test(raw.trim()) &&
+    !(/^[0-9a-f]{12,40}$/i.test(version) && /[a-f]/i.test(version))
+  )
+    return;
   const id = /^\/([\w.-]+)\/([\w.-]+)(?:[/@]([^/].*?))?\/?$/.exec(libraryId);
   if (!id || [id[1], id[2]].some((part) => part === "." || part === "..")) return;
   return { libraryId: `/${id[1]}/${id[2]}`.toLowerCase(), version: version ?? id[3] };
@@ -69,14 +77,6 @@ function codeRevision(raw: string, repo: unknown) {
     !/^(?:\/|https?:\/\/|(?:www\.)?(?:github|context7)\.com\/|[\w.-]+\/[\w.-]+@)/i.test(value)
   )
     return raw;
-  // In a revision field, a GitHub path cannot distinguish release/v1
-  // from a file under release. Require the bare ref or an encoded slash.
-  if (
-    /^(?:https?:\/\/)?(?:www\.)?github\.com\/[^/?#]+\/[^/?#]+\/(?:tree|blob)\/[^/?#]+\/[^?#]/i.test(
-      value
-    )
-  )
-    return;
   const target = sourceTarget(copied ? `/${value}` : value);
   return target && target.libraryId === repo ? target.version : undefined;
 }
@@ -129,7 +129,10 @@ export function codeArgs(
       if (field === "repo" && typeof value === "string") {
         const target = sourceTarget(value);
         if (!target) {
-          issue(key, "Pass owner/repo, a GitHub URL, or a Context7 library ID.");
+          issue(
+            key,
+            "Pass owner/repo, a GitHub repository URL, or a Context7 library ID. Pass refs containing slashes separately in version."
+          );
           continue;
         }
         value = target.libraryId;

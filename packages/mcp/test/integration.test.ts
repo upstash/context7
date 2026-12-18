@@ -3662,6 +3662,9 @@ describe("code tools", () => {
     const read = { repo: "vercel/next.js", file_path: "README.md" };
     try {
       for (const extra of [
+        { repo: "https://github.com/vercel/next.js/tree/release/v1" },
+        { repoUrl: "github.com/vercel/next.js/tree/release/v1?tab=readme" },
+        { repo: "https://github.com/vercel/next.js/blob/release/v1/README.md" },
         { repo: "gitlab.com/acme/widgets" },
         { repo: "packages/mcp/src/lib" },
         { repo: "https://gitlab.com/acme/widgets" },
@@ -3682,6 +3685,13 @@ describe("code tools", () => {
       ]) {
         const { query } = await sent(client, "read-code", { ...read, version });
         expect(query?.get("version")).toBe("v15.5.0");
+      }
+      for (const [repo, version] of [
+        ["github.com/vercel/next.js/tree/release%2Fv1?tab=readme#top", "release/v1"],
+        ["https://github.com/vercel/next.js/blob/77cbf2e47ea7/doc/api.md#L1", "77cbf2e47ea7"],
+      ]) {
+        const { query } = await sent(client, "read-code", { ...read, repo });
+        expect(query?.get("version")).toBe(version);
       }
       const encoded = await sent(client, "read-code", {
         ...read,
