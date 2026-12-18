@@ -88,7 +88,7 @@ One OAuth connection reaches every teamspace you are a member of, with your role
 
 Optional inputs:
 
-- `private: true` adds a repository as a private source (owner or admin, paid plan). The GitHub, GitLab or Bitbucket account must be connected in the dashboard first.
+- `private: true` adds a repository as a private source (owner or admin, paid plan). The GitHub, GitLab or Bitbucket account must be connected in the dashboard first. A repository the Git host shows as public is refused with `400 repository_not_private`: add it without `private`.
 - `generate_docs: true` generates docs from the source of a private repository.
 - `website_base_url` limits a website crawl to pages under that URL.
 
