@@ -1017,6 +1017,18 @@ describe("agent config integration", () => {
       );
     });
 
+    test("returns false for a package that shares the Context7 prefix", () => {
+      expect(
+        isStdioContext7Entry({ command: "npx", args: ["-y", "@upstash/context7-mcp-helper"] })
+      ).toBe(false);
+    });
+
+    test("returns false when the package name is only part of an argument", () => {
+      expect(
+        isStdioContext7Entry({ command: "npx", args: ["-y", "prefix@upstash/context7-mcp"] })
+      ).toBe(false);
+    });
+
     test("returns false for null/undefined", () => {
       expect(isStdioContext7Entry(null)).toBe(false);
       expect(isStdioContext7Entry(undefined)).toBe(false);
