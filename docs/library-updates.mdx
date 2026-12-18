@@ -75,6 +75,10 @@ A kept version is not removed by [`previousVersions`](/library-owners) reconcili
 
 No version is kept for a patch or minor release, for a move back or to a different tag family, for calendar, date, or dotless versions, or for a library with a custom branch. Private repositories, injection-flagged libraries, and sources other than Git repositories are left out.
 
+### When a Task Never Finishes
+
+A parse that outlives the worker running it starts over: when a deploy restarts the worker, or a worker stops responding, Context7 re-queues the task. A task is started at most 5 times this way: at its fifth interruption the run is marked failed and is not retried again; the library logs say it `was interrupted 5 times before it could finish and will not be retried`. The last published version keeps serving. A task that had already started publishing a new version is always re-queued, so the publish completes.
+
 ### When a Source Repository Is Gone
 
 If a library's Git repository is deleted or no longer accessible, the last indexed version keeps being served. Once a refresh at least a day later confirms the repository is still unreachable, the library page and the library's **Settings** in [Library Owners](/library-owners) show a notice that the source repository could not be reached since the date it was first found gone. A successful refresh clears the notice. To clear it, make the repository reachable again, or [redirect the library](/howto/claiming-libraries) to the library that replaces it.
