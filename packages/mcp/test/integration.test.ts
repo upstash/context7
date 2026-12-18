@@ -380,6 +380,24 @@ function startStubApi(): Promise<string> {
       res.end(JSON.stringify(INVALID_API_KEY_BODY));
       return;
     }
+    const query = url.searchParams.get("query");
+    if (
+      (query === "monthly-block" && !bearer) ||
+      query === "short-limit" ||
+      query === "paid-limit"
+    ) {
+      res.writeHead(429, {
+        "Content-Type": "application/json",
+        "Context7-Quota-Tier": query === "paid-limit" ? "free" : "anonymous",
+      });
+      res.end(
+        JSON.stringify({
+          error: query === "short-limit" ? "rate_limited" : "Quota Exceeded",
+          message: query,
+        })
+      );
+      return;
+    }
     if (apiPath === "/v2/libs/search") {
       res.setHeader("Content-Type", "application/json");
       if (url.searchParams.get("query") === INVALID_JSON_QUERY) {
@@ -2712,6 +2730,321 @@ function authChecks(): RecordedRequest[] {
   return requests.filter((request) => request.path === "/v2/auth/check");
 }
 
+describe("hosted monthly quota sign-in", () => {
+  let server: Awaited<ReturnType<typeof startHttpChild>>;
+  beforeAll(async () => {
+    server = await startHttpChild({
+      port: 0,
+      environment: { ...childEnv, MCP_AUTH_ENFORCEMENT: "observe" },
+    });
+  });
+  afterAll(() => {
+    server?.child.kill();
+  });
+
+  test.each([
+    ["claude-code", "codex-mcp-client/1", "/mcp", "Authenticate"],
+    ["codex-mcp-client", "claude-code/1", "codex mcp login context7", "retry"],
+    ["claude-code", "Claude-User", "Plugins → Add → Add custom connector", "retry"],
+    ["opencode", "node/1", "!ctx7 login --opencode", "retry"],
+    ["", "opencode/1.19.6", "!ctx7 login --opencode", "retry"],
+    ["Claude Code", "node/1", "/mcp", "Authenticate"],
+    ["codex", "node/1", "codex mcp login context7", "retry"],
+    ["codex-cli", "node/1", "codex mcp login context7", "retry"],
+    ["", "codex-cli/1", "codex mcp login context7", "retry"],
+    ["Gemini CLI", "node/1", "/mcp auth context7", "retry"],
+    ["gemini-cli-mcp-client-docs", "node/1", "/mcp auth docs", "retry"],
+    ["", "gemini-cli-mcp-client-Docs-API/1", "/mcp auth Docs-API", "retry"],
+    ["gemini-cli-mcp-client-docs` extra", "node/1", "https://context7.com/dashboard", "retry"],
+    ["gemini-cli-mcp-client-context7", "node/1", "/mcp auth context7", "retry"],
+    ["", "gemini-cli-mcp-client-context7/1", "/mcp auth context7", "retry"],
+    ["gemini-cli-mcp-client", "node/1", "/mcp auth context7", "retry"],
+    ["gemini-cli", "node/1", "/mcp auth context7", "retry"],
+    ["other-editor", "node/1", "https://context7.com/dashboard", "retry"],
+    ["", "Claude-Code/2.1", "/mcp", "Authenticate"],
+    ["", "claude-code/2.1.185", "/mcp", "Authenticate"],
+    ["", "claude-code/2.1.186", "claude mcp login context7", "Authenticate"],
+    ["", "claude-code/2.1.348", "claude mcp login context7", "Authenticate"],
+    ["", "codex-mcp-client/1", "codex mcp login context7", "retry"],
+  ])(
+    "%s (%s) receives actionable guidance only on the monthly block",
+    async (name, ua, command, action) => {
+      const client = new Client(
+        { name: name || "legacy", version: "1" },
+        { versionNegotiation: { mode: name ? { pin: "2026-07-28" } : "legacy" } }
+      );
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(server.url), {
+          requestInit: { headers: { "user-agent": ua } },
+        })
+      );
+      try {
+        for (const tool of [QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL]) {
+          const result = await client.callTool({
+            name: tool,
+            arguments: {
+              query: "monthly-block",
+              ...(tool === QUERY_DOCS_TOOL
+                ? { libraryId: "/vercel/next.js" }
+                : { libraryName: "next" }),
+            },
+          });
+          expect(result).toMatchObject({
+            isError: true,
+            content: [{ text: expect.stringContaining(command) }],
+          });
+          const text = (result.content as { text: string }[])[0].text;
+          expect(text).toContain(action);
+          if (action === "Authenticate") {
+            if (command === "/mcp") {
+              expect(text).not.toContain("claude mcp login");
+              expect(text).toContain("open Claude Code in the project terminal first, not in chat");
+            } else {
+              expect(text).toContain("Claude Code CLI only: type `/mcp`");
+              expect(text).toContain(
+                "T3 Code: run `claude mcp login context7` in the project terminal."
+              );
+            }
+            expect(text).toContain("Approve in your browser, then reply “retry”.");
+          }
+          if (ua === "Claude-User") {
+            expect(text).toContain("Sign in for 1,000 free calls/month.");
+          } else {
+            expect(text).toContain("Sign in free for 1,000 API calls/month.");
+            expect(text).toContain("No paid subscription required.");
+          }
+          const challenge = result._meta?.["mcp/www_authenticate"];
+          if (command === "codex mcp login context7") {
+            expect(challenge).toEqual([expect.stringContaining('error="insufficient_scope"')]);
+            expect(text).toContain("Choose Reconnect if shown.");
+            expect(text).toContain(
+              "`codex mcp login context7` in a terminal on the machine running Codex"
+            );
+            expect(text).toContain("`--no-browser`");
+            expect(text).toContain("Restart agent session");
+            expect(text).toContain("same thread");
+            expect(text).not.toContain("new thread");
+            expect(text).toContain(
+              "Codex CLI only: type `/mcp login context7` in the current chat."
+            );
+            expect(text).toContain("T3 Code or other clients without that command:");
+          } else if (!command.startsWith("https://")) {
+            expect(challenge).toBeUndefined();
+          }
+          const aliasHint = "Use your configured server name";
+          if (action === "Authenticate" || command === "codex mcp login context7") {
+            expect(result.content).toMatchObject([{ text: expect.stringContaining(aliasHint) }]);
+          } else if (ua === "Claude-User") {
+            expect(text).toContain("Paste `https://mcp.context7.com/mcp/oauth`");
+            expect(text).toContain("Click **Continue** and sign in");
+            expect(text).not.toContain("claude mcp login");
+          } else if (command === "!ctx7 login --opencode") {
+            expect(text).toContain("Sign in with `!ctx7 login --opencode` in this chat");
+            expect(text).toContain(
+              "If ctx7 is missing or reports an unknown --opencode option, use `!npx -y ctx7@latest login --opencode` instead."
+            );
+            expect(text).toContain("Approve in your browser");
+            expect(text).not.toContain("opencode mcp auth context7");
+          } else if (command === "/mcp auth docs") {
+            expect(result.content).toMatchObject([
+              { text: expect.not.stringContaining(aliasHint) },
+            ]);
+          }
+        }
+        expect(
+          await client.callTool({
+            name: QUERY_DOCS_TOOL,
+            arguments: { libraryId: "/vercel/next.js", query: "short-limit" },
+          })
+        ).toMatchObject({ isError: true, content: [{ text: "short-limit" }] });
+      } finally {
+        await client.close();
+      }
+    }
+  );
+
+  test.each(["legacy", "modern"])(
+    "%s ChatGPT can link its account on the blocked tool result",
+    async (era) => {
+      const client = new Client(
+        { name: "ChatGPT", version: "1" },
+        { versionNegotiation: { mode: era === "modern" ? { pin: "2026-07-28" } : "legacy" } }
+      );
+      let token: string | undefined;
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(server.url), {
+          authProvider: { token: async () => token },
+        })
+      );
+      try {
+        const { tools } = await client.listTools();
+        for (const name of [QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL]) {
+          expect(tools.find((t) => t.name === name)?._meta?.securitySchemes).toEqual([
+            { type: "noauth" },
+            { type: "oauth2", scopes: ["profile", "email"] },
+          ]);
+        }
+        const lookup = (query: string) =>
+          client.callTool({
+            name: QUERY_DOCS_TOOL,
+            arguments: { libraryId: "/vercel/next.js", query },
+            ...(era === "legacy" ? { _meta: { "openai/session": "example" } } : {}),
+          });
+        expect((await lookup("ordinary"))._meta?.["mcp/www_authenticate"]).toBeUndefined();
+        const block = await lookup("monthly-block");
+        expect(block.isError).toBe(true);
+        expect(block._meta?.["mcp/www_authenticate"]).toEqual([
+          expect.stringContaining(
+            'resource_metadata="https://mcp.context7.com/.well-known/oauth-protected-resource/mcp"'
+          ),
+        ]);
+        expect(block._meta?.["mcp/www_authenticate"]).toEqual([
+          expect.stringContaining('error="insufficient_scope"'),
+        ]);
+        expect(block._meta?.["mcp/www_authenticate"]).toEqual([
+          expect.stringContaining(
+            "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required."
+          ),
+        ]);
+        token = "oat_valid-quota";
+        expect(await lookup("monthly-block")).toMatchObject({ content: [{ text: STUB_DOCS }] });
+        expect((await lookup("paid-limit"))._meta?.["mcp/www_authenticate"]).toBeUndefined();
+      } finally {
+        await client.close();
+      }
+    }
+  );
+
+  test("concurrent lookups keep each client's sign-in response separate", async () => {
+    const lookup = (ua: string, query: string, meta: Record<string, string> = {}) =>
+      fetch(server.url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "user-agent": ua,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: ua,
+          method: "tools/call",
+          params: {
+            name: QUERY_DOCS_TOOL,
+            arguments: { libraryId: "/vercel/next.js", query },
+            _meta: meta,
+          },
+        }),
+      });
+    const [claude, vscode, codex, ordinary] = await Promise.all([
+      lookup("node/1", "monthly-block", { "com.anthropic/session": "example" }),
+      lookup("Visual Studio Code - Insiders/1.150.0", "monthly-block"),
+      lookup("codex-mcp-client/1", "monthly-block"),
+      lookup("VSCode/1", "ordinary"),
+    ]);
+    expect(claude.status).toBe(401);
+    expect(vscode.status).toBe(401);
+    expect(await vscode.json()).toMatchObject({ id: "Visual Studio Code - Insiders/1.150.0" });
+    expect(codex.status).toBe(200);
+    expect(await codex.text()).toContain("codex mcp login context7");
+    expect(ordinary.status).toBe(200);
+    expect(await ordinary.text()).toContain(STUB_DOCS);
+  });
+
+  test("a batch keeps both results instead of inviting a replay of the whole batch", async () => {
+    const response = await fetch(server.url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify(
+        ["ordinary", "monthly-block"].map((query, id) => ({
+          jsonrpc: "2.0",
+          id,
+          method: "tools/call",
+          params: { name: QUERY_DOCS_TOOL, arguments: { libraryId: "/vercel/next.js", query } },
+        }))
+      ),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.has("www-authenticate")).toBe(false);
+    const text = await response.text();
+    expect(text).toContain(STUB_DOCS);
+    expect(text).toContain("monthly-block");
+  });
+
+  const nativeClients: [string, string, string, Record<string, string>?][] = [
+    ["legacy", "vscode", "Visual Studio Code/1.150.0"],
+    ["legacy", "Claude-User", "Claude-User"],
+    ["modern", "claude-code", "Claude-User", { "com.anthropic/session": "example" }],
+    ["modern", "claude-ai", "codex-mcp-client/1"],
+    ["modern", "claude-desktop", "node/1"],
+    ["modern", "Visual Studio Code - Insiders", "codex-mcp-client/1"],
+  ];
+  test.each(nativeClients)(
+    "%s %s can sign in and retry the blocked lookup with OAuth",
+    async (era, name, ua, meta) => {
+      const client = new Client(
+        { name, version: "1" },
+        { versionNegotiation: { mode: era === "modern" ? { pin: "2026-07-28" } : "legacy" } }
+      );
+      let token: string | undefined;
+      const challenges: string[] = [];
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(server.url), {
+          requestInit: {
+            headers: {
+              "user-agent": ua,
+            },
+          },
+          authProvider: {
+            token: async () => token,
+            async onUnauthorized({ response }) {
+              challenges.push(response.headers.get("www-authenticate") ?? "");
+              token = "oat_valid-quota";
+            },
+          },
+        })
+      );
+      try {
+        await client.listTools();
+        const docs = (query: string) =>
+          client.callTool({
+            name: QUERY_DOCS_TOOL,
+            arguments: { libraryId: "/vercel/next.js", query },
+            _meta: meta,
+          });
+        expect(await docs("ordinary")).toMatchObject({ content: [{ text: STUB_DOCS }] });
+        expect(await docs("short-limit")).toMatchObject({
+          isError: true,
+          content: [{ text: "short-limit" }],
+        });
+        expect(challenges).toEqual([]);
+        const result =
+          era === "modern"
+            ? await docs("monthly-block")
+            : await client.callTool({
+                name: RESOLVE_LIBRARY_ID_TOOL,
+                arguments: { libraryName: "next", query: "monthly-block" },
+              });
+        expect(challenges).toEqual([
+          'Bearer resource_metadata="https://mcp.context7.com/.well-known/oauth-protected-resource/mcp"',
+        ]);
+        expect(result.content).toMatchObject([
+          { text: expect.stringContaining(era === "modern" ? STUB_DOCS : "/vercel/next.js") },
+        ]);
+        expect(await docs("paid-limit")).toMatchObject({
+          isError: true,
+          content: [{ text: "paid-limit" }],
+        });
+        expect(challenges).toHaveLength(1);
+      } finally {
+        await client.close();
+      }
+    }
+  );
+});
+
 describe("hosted HTTP authentication", () => {
   beforeEach(() => {
     requests.length = 0;
@@ -2792,6 +3125,20 @@ describe("hosted HTTP authentication", () => {
       environment: { ...childEnv, MCP_AUTH_ENFORCEMENT: "observe" },
     });
     try {
+      const explicit = await postMcp(observeServer.url, { "X-Context7-Auth": "oauth" });
+      expect(explicit.status).toBe(401);
+      expect(explicit.wwwAuthenticate).toContain(
+        'resource_metadata="https://mcp.context7.com/.well-known/oauth-protected-resource/mcp"'
+      );
+      expect((await postMcp(observeServer.url)).status).toBe(200);
+      expect(
+        (
+          await postMcp(observeServer.url, {
+            "X-Context7-Auth": "oauth",
+            Authorization: "Bearer ctx7sk-local-test",
+          })
+        ).status
+      ).toBe(200);
       const oauthRes = await postMcp(observeServer.url.replace(/\/mcp$/, "/mcp/oauth"));
       expect(oauthRes.status).toBe(401);
       expect(oauthRes.wwwAuthenticate).toContain(

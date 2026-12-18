@@ -1,0 +1,39 @@
+import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
+import type { ClientContext, ContextResponse, SearchResponse } from "../types.js";
+import { recordToolCallTelemetry } from "../auth-lifecycle-telemetry.js";
+import { formatSearchResults } from "../utils.js";
+import { maybeElicitAuthSignIn } from "./auth-prompt.js";
+
+export function searchAnswer(response: SearchResponse, sourceCode: boolean): ContextResponse {
+  const { signIn, error, results } = response;
+  if (!results?.length)
+    return {
+      signIn,
+      data: error ?? formatSearchResults(response),
+      outcome: error ? "error" : "not_found",
+    };
+  return {
+    signIn,
+    data: `Available Libraries:\n\n${formatSearchResults(response, { sourceCode })}`,
+    outcome: "success",
+  };
+}
+
+// Only the two read-only lookups participate in monthly quota sign-in.
+export function withQuotaSignIn<Args>(
+  server: McpServer,
+  context: (tool: ServerContext) => ClientContext,
+  lookup: (args: Args, ctx: ClientContext) => Promise<ContextResponse>
+) {
+  return async (args: Args, tool: ServerContext) => {
+    const ctx = context(tool);
+    const result = await lookup(args, ctx);
+    recordToolCallTelemetry(ctx, result.outcome);
+    if (result.signIn === "quota" && ctx.onQuota) return ctx.onQuota();
+    if (result.signIn === "nudge") maybeElicitAuthSignIn(server, { ...ctx, shouldPrompt: true });
+    return {
+      content: [{ type: "text" as const, text: result.data }],
+      ...(result.outcome === "error" && { isError: true }),
+    };
+  };
+}

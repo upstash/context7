@@ -16,7 +16,10 @@ export interface SearchResult {
   source?: string;
 }
 
+export type SignInSignal = "nudge" | "quota";
+
 export interface SearchResponse {
+  signIn?: SignInSignal;
   error?: string;
   results: SearchResult[];
   searchFilterApplied?: boolean;
@@ -33,6 +36,7 @@ export type ContextRequest = {
 };
 
 export type ContextResponse = {
+  signIn?: SignInSignal;
   data: string;
   outcome: ToolCallOutcome;
   /** Set on a code tool answer while the source is being indexed (the API's 202). */
@@ -133,6 +137,8 @@ export interface ClientContext {
   plugin?: string;
   mcpEndpoint?: "/mcp" | "/mcp/oauth";
   mcpAuthMode?: "observe" | "required";
+  /** Only a single hosted lookup can request sign-in, never a batch or stdio. */
+  onQuota?: () => import("@modelcontextprotocol/server").CallToolResult;
   transport?: "stdio" | "http";
   sessionId?: string;
   /** The client's own conversation ID from the tool call's `_meta`; sent for analytics only. */

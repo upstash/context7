@@ -1,5 +1,6 @@
 import {
   SearchResponse,
+  SignInSignal,
   ContextRequest,
   ContextResponse,
   ClientContext,
@@ -62,12 +63,13 @@ async function readJson<T>(response: Response): Promise<T | undefined> {
  * @returns Error message string
  */
 async function parseErrorResponse(response: Response, context: ClientContext): Promise<string> {
-  return errorMessage(response.status, context, await readJson<ApiError>(response));
+  return errorMessage(response, context, await readJson<ApiError>(response));
 }
 
 type ApiError = { error?: string; message?: string };
 
-function errorMessage(status: number, context: ClientContext, json?: ApiError): string {
+function errorMessage(response: Response, context: ClientContext, json?: ApiError): string {
+  const { status } = response;
   const { apiKey } = context;
   // On the hosted transport the auth gate answers the next request with an HTTP
   // 401 so the client refreshes its sign-in; the tool text should say so rather
@@ -157,10 +159,26 @@ if (PROXY_URL && !PROXY_URL.startsWith("$") && /^(http|https):\/\//i.test(PROXY_
   }
 }
 
-function readPromptSignal(response: Response, context: ClientContext): void {
-  if (response.headers.get("X-Context7-Auth-Prompt") === "1") {
-    context.shouldPrompt = true;
-  }
+function readPromptSignal(
+  response: Response,
+  context: ClientContext,
+  json?: ApiError
+): SignInSignal | undefined {
+  if (
+    response.status === 429 &&
+    !context.apiKey &&
+    response.headers.get("Context7-Quota-Tier") === "anonymous" &&
+    json?.error === "Quota Exceeded"
+  )
+    return "quota";
+  if (response.headers.get("X-Context7-Auth-Prompt") === "1") return "nudge";
+}
+
+async function lookupError(response: Response, context: ClientContext) {
+  const body = await readJson<ApiError>(response);
+  const message = errorMessage(response, context, body);
+  console.error(message);
+  return { message, signIn: readPromptSignal(response, context, body) };
 }
 
 /**
@@ -187,14 +205,12 @@ export async function searchLibraries(
       "search_libraries",
       () => fetch(url, { headers, signal: abortSignal }),
       async (response) => {
-        readPromptSignal(response, context);
         if (!response.ok) {
-          const errorMessage = await parseErrorResponse(response, context);
-          console.error(errorMessage);
-          return { results: [], error: errorMessage };
+          const { message, signIn } = await lookupError(response, context);
+          return { results: [], error: message, signIn };
         }
         const searchData = await response.json();
-        return searchData as SearchResponse;
+        return { ...(searchData as SearchResponse), signIn: readPromptSignal(response, context) };
       },
       { abortSignal }
     );
@@ -375,7 +391,7 @@ async function codeErrorAnswer(
       typeof body?.message === "string" && body.message.trim() ? body.message : navigation.fallback;
     return { data, outcome: navigation.outcome };
   }
-  const message = errorMessage(response.status, context, body);
+  const message = errorMessage(response, context, body);
   // `index_pending` ends the wait for an index that is not coming soon (the API counts it as
   // pending, not as a failure). Any other 5xx, such as a busy code store or a gateway error, can
   // pass, so a task waits on through it.
@@ -527,7 +543,7 @@ async function codeAnswer(
   tool: McpTool,
   indexFailedHint?: string
 ): Promise<CodeAnswer> {
-  readPromptSignal(response, context);
+  context.shouldPrompt = readPromptSignal(response, context) === "nudge";
   if (response.status === 202) {
     const body = (await response.json().catch(() => ({}))) as {
       message?: string;
@@ -598,7 +614,7 @@ export async function fetchCodeTask(
           if (method === "GET") {
             const answer = await codeErrorAnswer(response, context);
             if (answer.outcome === "unavailable") {
-              readPromptSignal(response, context);
+              context.shouldPrompt = readPromptSignal(response, context) === "nudge";
               return { ...answer, createdAt, stored };
             }
           }
@@ -746,21 +762,21 @@ export async function fetchLibraryContext(
       "fetch_context",
       () => fetch(url, { headers, signal: abortSignal }),
       async (response) => {
-        readPromptSignal(response, context);
         if (!response.ok) {
-          const errorMessage = await parseErrorResponse(response, context);
-          console.error(errorMessage);
-          return { data: errorMessage, outcome: "error" };
+          const { message, signIn } = await lookupError(response, context);
+          return { data: message, outcome: "error", signIn };
         }
 
+        const signIn = readPromptSignal(response, context);
         const text = await response.text();
         if (!text) {
           return {
+            signIn,
             data: "Documentation not found or not finalized for this library. This might have happened because you used an invalid Context7-compatible library ID. To get a valid Context7-compatible library ID, use the 'resolve-library-id' with the package name you wish to retrieve documentation for.",
             outcome: "not_found",
           };
         }
-        return { data: text, outcome: "success" };
+        return { data: text, outcome: "success", signIn };
       },
       { abortSignal }
     );
