@@ -54,7 +54,7 @@ export function repoTarget(
 // arbitrary path such as packages/mcp/src must not turn into a different repo.
 function sourceTarget(raw: string) {
   const { libraryId, version } = repoTarget(raw, undefined);
-  const id = /^\/([\w.-]+)\/([\w.-]+)(?:[/@]([^/].*?)|\/)?$/.exec(libraryId);
+  const id = /^\/([\w.-]+)\/([\w.-]+)(?:[/@]([^/].*?))?\/?$/.exec(libraryId);
   if (!id || [id[1], id[2]].some((part) => part === "." || part === "..")) return;
   return { libraryId: `/${id[1]}/${id[2]}`.toLowerCase(), version: version ?? id[3] };
 }
@@ -69,6 +69,14 @@ function codeRevision(raw: string, repo: unknown) {
     !/^(?:\/|https?:\/\/|(?:www\.)?(?:github|context7)\.com\/|[\w.-]+\/[\w.-]+@)/i.test(value)
   )
     return raw;
+  // In a revision field, a GitHub path cannot distinguish release/v1
+  // from a file under release. Require the bare ref or an encoded slash.
+  if (
+    /^(?:https?:\/\/)?(?:www\.)?github\.com\/[^/?#]+\/[^/?#]+\/(?:tree|blob)\/[^/?#]+\/[^?#]/i.test(
+      value
+    )
+  )
+    return;
   const target = sourceTarget(copied ? `/${value}` : value);
   return target && target.libraryId === repo ? target.version : undefined;
 }

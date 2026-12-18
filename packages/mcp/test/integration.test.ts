@@ -3666,6 +3666,8 @@ describe("code tools", () => {
         { repo: "packages/mcp/src/lib" },
         { repo: "https://gitlab.com/acme/widgets" },
         { version: "https://github.com/other/repo/blob/main/README.md" },
+        { version: "https://github.com/vercel/next.js/tree/release/v1" },
+        { version: "https://github.com/vercel/next.js/blob/release/v1/README.md" },
         { version: "other/repo@v1" },
       ]) {
         const invalid = await sent(client, "read-code", { ...read, ...extra });
@@ -3675,11 +3677,17 @@ describe("code tools", () => {
       for (const version of [
         "Vercel/Next.js/v15.5.0",
         "vercel/next.js@v15.5.0",
-        "https://github.com/vercel/next.js/blob/v15.5.0/README.md",
+        "/vercel/next.js/v15.5.0/",
+        "https://github.com/vercel/next.js/tree/v15.5.0",
       ]) {
         const { query } = await sent(client, "read-code", { ...read, version });
         expect(query?.get("version")).toBe("v15.5.0");
       }
+      const encoded = await sent(client, "read-code", {
+        ...read,
+        version: "https://github.com/vercel/next.js/tree/release%2Fv1",
+      });
+      expect(encoded.query?.get("version")).toBe("release/v1");
       for (const version of ["release/v1", "feature/fix/123", "@scope/package@1.0.0"]) {
         const { query } = await sent(client, "read-code", {
           ...read,
