@@ -366,6 +366,24 @@ export function codeResult(answer: CodeAnswer): CodeRequestObservation["result"]
 }
 
 /**
+ * When a caller can try again after a per-caller rate limit (429 `rate_limited`), from the API's
+ * Retry-After header. The message only says "wait and try again", so agents repeated the same
+ * call at once, and it gave the same answer.
+ */
+function rateLimitedWait(response: Response, code?: string): string {
+  if (response.status !== 429 || code !== "rate_limited") return "";
+  const seconds = Math.ceil(Number(response.headers.get("Retry-After")));
+  if (!(seconds > 0)) return "";
+  const wait =
+    seconds < 90
+      ? `${seconds} seconds`
+      : seconds < 5400
+        ? `${Math.ceil(seconds / 60)} minutes`
+        : `${Math.ceil(seconds / 3600)} hours`;
+  return ` Do not call a code tool again for about ${wait}: until then every call gives this same answer.`;
+}
+
+/**
  * The answer for a failed /v2/code call. The next step comes from the HTTP status and the error
  * code in the JSON body, not from the message text.
  */
@@ -382,7 +400,7 @@ async function codeErrorAnswer(
       typeof body?.message === "string" && body.message.trim() ? body.message : navigation.fallback;
     return { data, outcome: navigation.outcome };
   }
-  const message = errorMessage(response.status, context, body);
+  const message = errorMessage(response.status, context, body) + rateLimitedWait(response, code);
   // `index_pending` ends the wait for an index that is not coming soon (the API counts it as
   // pending, not as a failure). Any other 5xx, such as a busy code store or a gateway error, can
   // pass, so a task waits on through it.

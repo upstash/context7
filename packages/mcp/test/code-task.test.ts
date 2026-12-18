@@ -525,6 +525,46 @@ describe("over MCP", () => {
     expect(JSON.stringify(result?.content)).toContain("answer from query-docs now");
   });
 
+  test("a per-caller rate limit says how long to wait before the same call can succeed", async () => {
+    for (const [retryAfter, wait] of [
+      ["20", "20 seconds"],
+      ["120", "2 minutes"],
+      ["43200", "12 hours"],
+    ] as const) {
+      fetchMock.mockResolvedValueOnce(
+        Response.json(
+          { error: "rate_limited", message: "Too many source code requests in a minute." },
+          { status: 429, headers: { "Retry-After": retryAfter } }
+        )
+      );
+      const { result } = await grep(false);
+      expect(JSON.stringify(result?.content)).toContain(
+        `Too many source code requests in a minute. Do not call a code tool again for about ${wait}: until then every call gives this same answer.`
+      );
+    }
+  });
+
+  test("a rate limit without Retry-After keeps the API's message, and a quota 429 is not changed", async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { error: "rate_limited", message: "Too many source code requests in a minute." },
+        { status: 429 }
+      )
+    );
+    expect(JSON.stringify((await grep(false)).result?.content)).toContain(
+      '"Too many source code requests in a minute."'
+    );
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { error: "index_budget", message: "Try again in an hour." },
+        { status: 429, headers: { "Retry-After": "3600" } }
+      )
+    );
+    expect(JSON.stringify((await grep(false)).result?.content)).toContain(
+      '"Try again in an hour."'
+    );
+  });
+
   test("any other answer stays synchronous for a client that declared tasks", async () => {
     fetchMock.mockResolvedValue(new Response(RESULT_TEXT));
     const { result } = await grep(true);
