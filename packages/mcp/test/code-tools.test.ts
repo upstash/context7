@@ -50,7 +50,7 @@ describe("indexingAnswer", () => {
       "grep-code"
     );
     expect(text).toBe(
-      'Git tag "v4.7.0" is not a docs version of /honojs/hono, so its source is being indexed from the tag. A first index usually takes 1 to 3 minutes, and longer for a very large repository. This is not an error. Only this request is waiting for the index, so do not wait: answer from query-docs now. If the source is still needed at the end of the task, call grep-code again. A large repository can take several such calls, for up to 3 minutes. After that, answer from query-docs only.'
+      'Git tag "v4.7.0" is not a docs version of /honojs/hono, so its source is being indexed from the tag. A first index usually takes 1 to 3 minutes, and longer for a very large repository. This is not an error. Do not wait: answer from query-docs now. If the source is still needed at the end of the task, call grep-code again. A large repository can take several such calls, for up to 3 minutes. After that, answer from query-docs only.'
     );
     expect(text).not.toMatch(/keep calling|call again/i);
   });
