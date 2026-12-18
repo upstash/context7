@@ -1,7 +1,5 @@
 import type { CallToolResult, McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { behaviorGuidance } from "./code-navigation.js";
-import { registerNavigationTools } from "./code-navigation-tools.js";
 import { fetchLibraryCode, fetchLibraryDiff } from "./api.js";
 import { clientDeclaresTasks, createCodeTask, registerCodeTaskHandlers } from "./code-task.js";
 import { maybeElicitAuthSignIn } from "./auth/auth-prompt.js";
@@ -26,10 +24,7 @@ import {
   GLOB_CODE_TOOL,
   GREP_CODE_TOOL,
   READ_CODE_TOOL,
-  NAVIGATION_TOOLS,
   type CodeTool,
-  type SourceMode,
-  type NavigationOperation,
 } from "./tool-names.js";
 import {
   CODE_OUTPUT_MODES,
@@ -90,18 +85,15 @@ const TYPE_ALIASES: Record<string, string> = {
 export const QUERY_NOT_A_PATTERN = `${GREP_CODE_TOOL} has no "query" argument. Pass "pattern": a regex matched within one line of the source, not a question or a list of keywords. Search one identifier or one exact phrase, e.g. "isValidScope", and join alternatives with |, e.g. "createClient|createServer". For an exact phrase with spaces, also set -F. For a how-to question, use query-docs.`;
 
 /**
- * Agents send a docs-style "query" by habit. One token, a phrase with -F or a behavior question works as a
- * pattern. Several words would be grepped as one regex and match nothing, so the tool answers
- * with a correction instead.
+ * Agents send a docs-style "query" by habit. One token or a phrase with -F works as a pattern.
+ * Several words would be grepped as one regex and match nothing, so the tool answers with a
+ * correction instead.
  */
-function queryAsPattern(
-  args: unknown,
-  ctx: z.core.$RefinementCtx,
-  behaviorEnabled: boolean
-): unknown {
+function queryAsPattern(args: unknown, ctx: z.core.$RefinementCtx): unknown {
   if (!args || typeof args !== "object") return args;
   const out: Record<string, unknown> = { ...(args as Record<string, unknown>) };
-  if (out.behavior === true && !behaviorEnabled) {
+  // A client may still send `behavior` from a removed experimental grep-code schema.
+  if (out.behavior === true) {
     ctx.addIssue({
       code: "custom",
       message: "Behavior search is unavailable. Use a regex in pattern.",
@@ -110,15 +102,12 @@ function queryAsPattern(
     });
     return z.NEVER;
   }
-  if (!behaviorEnabled && out.behavior === false) delete out.behavior;
+  if (out.behavior === false) delete out.behavior;
   if (!("query" in out)) return out;
   const query = out.query;
   delete out.query;
   if ("pattern" in out) return out;
-  if (
-    typeof query === "string" &&
-    (!/\s/.test(query.trim()) || out["-F"] === true || out.behavior === true)
-  ) {
+  if (typeof query === "string" && (!/\s/.test(query.trim()) || out["-F"] === true)) {
     out.pattern = query.trim();
     return out;
   }
@@ -339,19 +328,6 @@ const grepSchema = z.strictObject({
   offset: bounded(0, 10_000).describe("Skip the first N results, for the next page."),
 });
 
-const behaviorSchema = grepSchema.extend({
-  pattern: grepSchema.shape.pattern.describe("A regex, or a source question when behavior is true"),
-  behavior: z
-    .boolean()
-    .optional()
-    .describe(
-      "Rank excerpts by the words in a question. Narrow with path, glob or type. Omit grep flags."
-    ),
-  head_limit: grepSchema.shape.head_limit.describe(
-    "Return the first N results. Defaults to 20 lines (maximum 100) or 3 behavior excerpts (maximum 5)."
-  ),
-});
-
 const globSchema = z.strictObject({
   ...libraryFields,
   pattern: z
@@ -471,19 +447,6 @@ const symbolSchema = z.strictObject({
   offset: bounded(0, 10_000).describe("Skip the first N results, for the next page."),
 });
 
-const implementationsSchema = symbolSchema.extend({
-  operation: z
-    .enum([...SYMBOL_OPERATIONS, "implementations"])
-    .default("definition")
-    .describe("The navigation to perform. Default: definition."),
-  symbol: symbolSchema.shape.symbol.describe(
-    "The symbol for definition, references or implementations, e.g. 'Client.send'"
-  ),
-  path: symbolSchema.shape.path.describe(
-    "For outline, a file or folder. For definition or implementations, a folder or file. For references, a declaration or use file (optionally with '#L40'). Use scope to filter references."
-  ),
-});
-
 /** diff-code's number ranges, as the diff API takes them. */
 const DIFF_LIMITS = { head_limit: [1, 500], offset: [0, 100_000] } as const;
 
@@ -577,11 +540,8 @@ export function diffRequest(input: z.infer<typeof diffSchema>): DiffRequest {
 }
 
 /** Maps grep-code's arguments to a /v2/code request, or a usage error for the agent. */
-export function grepRequest(input: z.infer<typeof behaviorSchema>): CodeRequest | string {
-  if (
-    input.include_owner &&
-    (input.behavior || (input.output_mode && input.output_mode !== "content"))
-  )
+export function grepRequest(input: z.infer<typeof grepSchema>): CodeRequest | string {
+  if (input.include_owner && input.output_mode && input.output_mode !== "content")
     return 'Use include_owner only for grep with output_mode "content".';
   const typeName = input.type
     ? (TYPE_ALIASES[input.type.toLowerCase()] ?? input.type.toLowerCase())
@@ -600,24 +560,6 @@ export function grepRequest(input: z.infer<typeof behaviorSchema>): CodeRequest 
     ...(glob.length ? { glob } : {}),
     offset: input.offset,
   };
-  if (input.behavior) {
-    if (
-      input["-F"] ||
-      input["-w"] ||
-      input["-i"] ||
-      input.multiline ||
-      input["-A"] ||
-      input["-B"] ||
-      input["-C"] ||
-      (input.output_mode && input.output_mode !== "content")
-    )
-      return "Behavior search returns ranked source excerpts. Remove grep flags and use content mode.";
-    return {
-      ...scope,
-      operation: "behavior",
-      head_limit: input.head_limit === undefined ? undefined : Math.min(5, input.head_limit),
-    };
-  }
   return {
     ...scope,
     operation: "grep",
@@ -636,7 +578,7 @@ export function grepRequest(input: z.infer<typeof behaviorSchema>): CodeRequest 
 
 type CodeCall = { request: CodeRequest; notice: string };
 
-export function grepCall(input: z.infer<typeof behaviorSchema>): CodeCall | string {
+export function grepCall(input: z.infer<typeof grepSchema>): CodeCall | string {
   const scope = input.path ? sourcePath(input.path) : undefined;
   if (typeof scope === "string") return scope;
   const args = { ...input, path: scope?.path };
@@ -741,7 +683,7 @@ export function readRequest(input: z.infer<typeof readSchema>): CodeCall | strin
 // With scope, the API treats path as a binding hint only for a file or line range.
 const SYMBOL_FILE_HINT = /(?:[^/]\.[A-Za-z0-9]+(?:#.*)?|#L\d+(?:-L?\d+)?|:\d+(?:-\d+)?)$/;
 
-export function symbolRequest(input: z.infer<typeof implementationsSchema>): CodeRequest | string {
+export function symbolRequest(input: z.infer<typeof symbolSchema>): CodeRequest | string {
   if (input.at && input.operation !== "definition" && input.operation !== "references")
     return 'Use at only with "definition" or "references". For this operation, use path.';
   if (input.path && input.at) return "Pass at or path. Use scope to filter references.";
@@ -767,10 +709,7 @@ export function symbolRequest(input: z.infer<typeof implementationsSchema>): Cod
     target: input.target,
     glob: input.glob,
     output_mode: input.output_mode,
-    head_limit:
-      input.operation === "implementations" && input.head_limit !== undefined
-        ? Math.min(50, input.head_limit)
-        : input.head_limit,
+    head_limit: input.head_limit,
     offset: input.offset,
   };
 }
@@ -797,17 +736,13 @@ async function recordedAnswer(
 }
 
 /**
- * Registers source search and the selected navigation tools. Experimental: called from
- * registerExperimentalTools when the code tools are on.
+ * Registers the source code tools. Experimental: called from registerExperimentalTools when the
+ * code tools are on.
  */
 export function registerCodeTools(
   server: McpServer,
-  getClientContext: (toolCtx: ServerContext) => ClientContext,
-  navigation: readonly NavigationOperation[] = [],
-  sourceModes: readonly SourceMode[] = []
+  getClientContext: (toolCtx: ServerContext) => ClientContext
 ): void {
-  const behavior = sourceModes.includes("behavior");
-  const implementations = sourceModes.includes("implementations");
   const run = async (
     tool: CodeTool,
     call: CodeRequest | CodeCall | string,
@@ -829,8 +764,7 @@ export function registerCodeTools(
       fetchLibraryCode(request, ctx, tool, { task: tasks })
     );
     if (tasks && response.indexing) {
-      const mode = sourceModes.find((op) => op === request.operation);
-      const task = createCodeTask(mode ?? tool, response.indexing);
+      const task = createCodeTask(tool, response.indexing);
       // Polls can reach any replica. Only the initial call has the original client arguments.
       if (task && notice) task.statusMessage = `${notice} ${task.statusMessage}`;
       // The SDK sends a tools/call result with a `resultType` as it is; its types do not model one.
@@ -842,10 +776,7 @@ export function registerCodeTools(
   };
 
   // The Tasks extension's methods, only where tasks can be stored (see index.ts).
-  registerCodeTaskHandlers(server, getClientContext, codeToolResult, [
-    ...navigation.map((op) => NAVIGATION_TOOLS[op]),
-    ...sourceModes,
-  ]);
+  registerCodeTaskHandlers(server, getClientContext, codeToolResult);
 
   server.registerTool(
     GREP_CODE_TOOL,
@@ -854,12 +785,7 @@ export function registerCodeTools(
       description: `Searches the contents of a repository's source files at one version (by default the one its Context7 docs describe, or the default branch head), like ripgrep on a checkout of that version. Use it when the docs do not answer an exact question: a signature or type, a default value, an option name, where an error message comes from, or how something works inside. Use query-docs for how-to and setup questions.
 
 - Full regex syntax (RE2: no lookaround or backreferences), e.g. "log.*Error" or "function\\\\s+\\\\w+". Escape literal braces and parentheses, or set -F
-${
-  behavior
-    ? `- For regex search, use one identifier or phrase or join alternatives with |
-- ${navigation.includes("discover") ? `Use ${behaviorGuidance}.` : "Set behavior to true for short source excerpts."} For excerpts, put a question in pattern, e.g. "When is a retry skipped?" Verify with read-code.`
-    : "- Search one identifier or one exact phrase, not several keywords; join alternatives with |"
-}
+- Search one identifier or one exact phrase, not several keywords; join alternatives with |
 - Filter files with glob (e.g. "*.js", "src/**/*.tsx") or type (e.g. "py", "go", "rust")
 - output_mode: "content" shows matching lines (default), "files_with_matches" shows file paths, "count" shows match counts
 - A pattern that is a symbol name also lists where it is defined
@@ -870,13 +796,12 @@ ${
           clampNumbers({
             head_limit: [1, 500],
             offset: [0, 10_000],
-          })(queryAsPattern(sourceArgs(args, ctx, GREP_CODE_TOOL), ctx, behavior)),
-        behavior ? behaviorSchema : grepSchema
+          })(queryAsPattern(sourceArgs(args, ctx, GREP_CODE_TOOL), ctx)),
+        grepSchema
       ),
       annotations: ANNOTATIONS,
     },
-    (input: z.infer<typeof behaviorSchema>, toolCtx) =>
-      run(GREP_CODE_TOOL, grepCall(input), toolCtx)
+    (input: z.infer<typeof grepSchema>, toolCtx) => run(GREP_CODE_TOOL, grepCall(input), toolCtx)
   );
 
   server.registerTool(
@@ -917,8 +842,6 @@ ${
     (input: z.infer<typeof readSchema>, toolCtx) => run(READ_CODE_TOOL, readRequest(input), toolCtx)
   );
 
-  registerNavigationTools(server, run, navigation);
-
   server.registerTool(
     FIND_SYMBOL_TOOL,
     {
@@ -928,12 +851,7 @@ ${
 operation:
 - definition: where a symbol is defined, e.g. "createClient", "Client.send" or "tokio::time::timeout". Optional path: a library file that uses the symbol, to pick the right definition
 - references: where a symbol is used. Use at or a reference target to select a binding and scope to filter results. Imports, types and name matches alone do not prove calls.
-${
-  implementations
-    ? `- implementations: types or methods that implement or override a symbol in this repository, as reported by SCIP. Use a qualified name like "ZodType._parse" or set path to a declaration or use with "#L40". Coverage depends on the indexer. At most 50 results per page.
-`
-    : ""
-}- outline: the symbols of the file in path, or the library's exported API without path
+- outline: the symbols of the file in path, or the library's exported API without path
 
 ${THIRD_PARTY}`,
       inputSchema: z.preprocess(
@@ -941,11 +859,11 @@ ${THIRD_PARTY}`,
           clampNumbers({ head_limit: [1, 500], offset: [0, 10_000] })(
             sourceArgs(args, ctx, FIND_SYMBOL_TOOL)
           ),
-        implementations ? implementationsSchema : symbolSchema
+        symbolSchema
       ),
       annotations: ANNOTATIONS,
     },
-    (input: z.infer<typeof implementationsSchema>, toolCtx) =>
+    (input: z.infer<typeof symbolSchema>, toolCtx) =>
       run(FIND_SYMBOL_TOOL, symbolRequest(input), toolCtx)
   );
 }

@@ -38,14 +38,13 @@ import {
   CODE_TOOLS,
   QUERY_DOCS_TOOL,
   RESOLVE_LIBRARY_ID_TOOL,
-  type ResolvedExperimentalTools,
+  type ExperimentalToolSet,
 } from "./lib/tool-names.js";
 import {
   createInstructionsExperiment,
   loadInstructionsExperiment,
 } from "./lib/instructions-experiment.js";
 import { aliasArgs, GLOBAL_ALIASES, QUERY_DOCS_ALIASES } from "./lib/tool-args.js";
-import { resolveExperimentalTools } from "./lib/code-navigation.js";
 import { registerExperimentalTools } from "./lib/experimental-tools.js";
 import { sessionInstructions } from "./lib/server-instructions.js";
 import { queryDocsDescription, resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
@@ -192,7 +191,7 @@ let stdioApiKey: string | undefined;
 let stdioClientInfo: { ide?: string; version?: string } | undefined;
 // One session ID per stdio process.
 let stdioSessionId: string | undefined;
-let stdioExperimentalTools: ResolvedExperimentalTools;
+let stdioExperimentalTools: ExperimentalToolSet;
 
 /**
  * Get the effective client context
@@ -290,17 +289,16 @@ function filterBatchSelfCancellations(body: unknown): {
 }
 
 /**
- * Builds the server for one request (HTTP) or one connection (stdio). `experimentalTools` are
+ * Builds the server for one request (HTTP) or one connection (stdio). `enabled` are
  * the experimental tools to list; `signedIn` says the caller sent a credential, whose dashboard
  * choice can change the list; `teamMember` is the caller in its teamspace, whose skills it serves.
  */
 function createMcpServer(
   mcpContext: McpRequestContext,
-  experimentalTools: ResolvedExperimentalTools,
+  enabled: ExperimentalToolSet,
   signedIn: boolean,
   teamMember?: TeamMember
 ) {
-  const { enabled } = experimentalTools;
   const session = instructionsExperiment.sessionConfig(requestContext.getStore()?.instructionsArm);
   // The lists also differ by arm while the instructions A/B test runs.
   const callerHint =
@@ -340,7 +338,7 @@ function createMcpServer(
       "resources/templates/list": STATIC_CACHE_HINT,
       "server/discover": callerHint,
     },
-    instructions: sessionInstructions(experimentalTools, session),
+    instructions: sessionInstructions(enabled, session),
   };
   const server = mcpInstrumentation
     ? mcpInstrumentation.createServer(serverInfo, serverOptions, mcpContext)
@@ -492,7 +490,7 @@ function createMcpServer(
     }
   );
 
-  registerExperimentalTools(server, getClientContext, experimentalTools, session.toolMeta);
+  registerExperimentalTools(server, getClientContext, enabled, session.toolMeta);
 
   return server;
 }
@@ -588,7 +586,7 @@ async function main() {
         const context = requestContext.getStore();
         return createMcpServer(
           mcpContext,
-          context?.experimentalTools ?? { enabled: new Set(), navigation: [] },
+          context?.experimentalTools ?? new Set(),
           !!context?.apiKey,
           context?.teamMember
         );
@@ -706,7 +704,7 @@ async function main() {
             : isSnapshotEnabled()
               ? snapshotExperimentalTools(apiKey)
               : await fetchExperimentalTools(context);
-        context.experimentalTools = await resolveExperimentalTools(choice);
+        context.experimentalTools = new Set(choice);
         // The caller's teamspace, from the in-memory snapshot: its skills are listed next to
         // context7-mcp. Over stdio, or without the snapshot, there is none.
         context.teamMember = req.method === "POST" ? teamMemberOf(apiKey) : undefined;
@@ -942,7 +940,7 @@ async function main() {
               `Could not read your experimental tools choice: ${cause}. The server lists no experimental tools until it restarts.`
             )
         );
-    stdioExperimentalTools = await resolveExperimentalTools(choice);
+    stdioExperimentalTools = new Set(choice);
     const rawStdioTransport = new StdioServerTransport();
     const stdioTransport = mcpInstrumentation
       ? mcpInstrumentation.instrumentStdioTransport(rawStdioTransport)
