@@ -115,35 +115,164 @@ function parseTomlStringArray(
   throw new Error("Unterminated TOML array in MCP args");
 }
 
+const TOML_BARE_KEY = /[A-Za-z0-9_-]/;
+
+/** One key of a table header at `index`, unquoted, or undefined when it is not valid TOML. */
+function readTomlKey(line: string, index: number): { value: string; end: number } | undefined {
+  const quote = line[index];
+  if (quote === "'") {
+    const end = line.indexOf("'", index + 1);
+    return end === -1 ? undefined : { value: line.slice(index + 1, end), end: end + 1 };
+  }
+  if (quote === '"') {
+    let value = "";
+    let cursor = index + 1;
+    while (cursor < line.length) {
+      const char = line[cursor++];
+      if (char === '"') return { value, end: cursor };
+      if (char !== "\\") {
+        value += char;
+        continue;
+      }
+      const escape = line[cursor++];
+      if (escape === "u" || escape === "U") {
+        const width = escape === "u" ? 4 : 8;
+        const hex = line.slice(cursor, cursor + width);
+        if (!new RegExp(`^[0-9A-Fa-f]{${width}}$`).test(hex)) return undefined;
+        const codePoint = Number.parseInt(hex, 16);
+        if (codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) return undefined;
+        value += String.fromCodePoint(codePoint);
+        cursor += width;
+      } else if (Object.hasOwn(TOML_BASIC_ESCAPES, escape)) {
+        value += TOML_BASIC_ESCAPES[escape];
+      } else {
+        return undefined;
+      }
+    }
+    return undefined;
+  }
+
+  const start = index;
+  while (index < line.length && TOML_BARE_KEY.test(line[index])) index++;
+  return index === start ? undefined : { value: line.slice(start, index), end: index };
+}
+
+/**
+ * The key path of a TOML table header line (`[key.path]` or `[[key.path]]`), unquoted, or
+ * undefined for any other line. Quoted keys, spaces around the dots and a trailing comment are
+ * accepted; an unparsable header is not a table, which keeps a caller from editing past it.
+ */
+export function parseTomlTableHeader(line: string): { path: string[]; array: boolean } | undefined {
+  if (line.endsWith("\r")) line = line.slice(0, -1);
+  let index = 0;
+  const skip = () => {
+    while (index < line.length && /[ \t\uFEFF]/.test(line[index])) index++;
+  };
+
+  skip();
+  if (line[index] !== "[") return undefined;
+  index++;
+  const array = line[index] === "[";
+  if (array) index++;
+
+  const path: string[] = [];
+  for (;;) {
+    skip();
+    const key = readTomlKey(line, index);
+    if (!key) return undefined;
+    path.push(key.value);
+    index = key.end;
+    skip();
+    if (line[index] !== ".") break;
+    index++;
+  }
+
+  if (line[index] !== "]") return undefined;
+  index++;
+  if (array) {
+    if (line[index] !== "]") return undefined;
+    index++;
+  }
+  skip();
+  if (index < line.length && line[index] !== "#") return undefined;
+  return { path, array };
+}
+
+interface TomlTable {
+  /** Offset of the start of the header's line. */
+  start: number;
+  /** Offset of the header line's newline, or of the end of the document. */
+  end: number;
+  path: string[];
+  array: boolean;
+}
+
+/** Every table header of a TOML document, in order. */
+function tomlTables(raw: string): TomlTable[] {
+  const tables: TomlTable[] = [];
+  let start = 0;
+  while (start < raw.length) {
+    const newline = raw.indexOf("\n", start);
+    const end = newline === -1 ? raw.length : newline;
+    const line = raw.slice(start, end).replace(/\r$/, "");
+    const header = parseTomlTableHeader(line);
+    if (header) tables.push({ start, end, ...header });
+    start = end + 1;
+  }
+  return tables;
+}
+
+/**
+ * Where the `[mcp_servers.<serverName>]` table of a TOML document is: the start of its line, the
+ * start of its body and the start of the first following table that is not one of its subtables.
+ * Undefined when the document has no such table. Quoted and spaced key spellings match, like
+ * `patchTomlStdioApiKey`; a header inside a comment or an array of tables does not.
+ */
+export function findTomlServerTable(
+  raw: string,
+  serverName: string
+): { start: number; bodyStart: number; sectionEnd: number } | undefined {
+  const tables = tomlTables(raw);
+  const target = tables.find(
+    (table) =>
+      !table.array &&
+      table.path.length === 2 &&
+      table.path[0] === "mcp_servers" &&
+      table.path[1] === serverName
+  );
+  if (!target) return undefined;
+
+  const next = tables.find(
+    (table) =>
+      table.start > target.start &&
+      !(
+        table.path.length > target.path.length &&
+        target.path.every((key, index) => table.path[index] === key)
+      )
+  );
+
+  return {
+    start: target.start,
+    bodyStart: target.end < raw.length ? target.end + 1 : raw.length,
+    sectionEnd: next?.start ?? raw.length,
+  };
+}
+
 function findTomlServerArgs(
   raw: string,
   serverName: string
 ): { start: number; end: number; tokens: TomlStringToken[] } | null {
-  const escapedName = serverName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const tableKey = `(?:mcp_servers|"mcp_servers"|'mcp_servers')`;
-  const serverKey = `(?:${escapedName}|"${escapedName}"|'${escapedName}')`;
-  const headerRe = new RegExp(
-    `^[\\uFEFF\\t ]*\\[[\\t ]*${tableKey}[\\t ]*\\.[\\t ]*${serverKey}[\\t ]*\\][\\t ]*(?:#.*)?\\r?$`,
-    "m"
-  );
-  const header = headerRe.exec(raw);
-  if (!header) return null;
+  const table = findTomlServerTable(raw, serverName);
+  if (!table) return null;
 
-  const bodyStart = raw.indexOf("\n", header.index + header[0].length) + 1;
-  const effectiveBodyStart = bodyStart === 0 ? raw.length : bodyStart;
-  const nextHeaderRe = /^[\t ]*\[[^\r\n]+\][\t ]*(?:#.*)?\r?$/gm;
-  nextHeaderRe.lastIndex = effectiveBodyStart;
-  const nextHeader = nextHeaderRe.exec(raw);
-  const bodyEnd = nextHeader?.index ?? raw.length;
-
-  const body = raw.slice(effectiveBodyStart, bodyEnd);
+  const body = raw.slice(table.bodyStart, table.sectionEnd);
   const argsRe = /^[\t ]*(?:args|"args"|'args')[\t ]*=[\t ]*/gm;
   const args = argsRe.exec(body);
   if (!args) {
     throw new Error("Existing MCP server has no safely editable args array");
   }
 
-  const start = effectiveBodyStart + args.index + args[0].length;
+  const start = table.bodyStart + args.index + args[0].length;
   const parsed = parseTomlStringArray(raw, start);
   return { start, end: parsed.end, tokens: parsed.tokens };
 }
