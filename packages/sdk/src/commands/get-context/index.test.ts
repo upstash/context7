@@ -49,4 +49,19 @@ describe("GetContextCommand", () => {
       "documentation text"
     );
   });
+
+  test("sends the version and language hints with the query", () => {
+    const command = new GetContextCommand("How to use hooks", "/react/react", {
+      version: "^19.0.0",
+      language: "TypeScript",
+    });
+
+    expect(command.request.query).toMatchObject({
+      query: "How to use hooks",
+      libraryId: "/react/react",
+      type: "json",
+      version: "^19.0.0",
+      language: "TypeScript",
+    });
+  });
 });

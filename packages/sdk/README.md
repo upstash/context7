@@ -60,6 +60,12 @@ console.log(docs[0].title, docs[0].content);
 // Get documentation context as plain text
 const context = await client.getContext("How do I use hooks?", "/reactjs/react.dev", { type: "txt" });
 console.log(context);
+
+// Pass the project's version and language to get matching docs and rank examples in it
+const versioned = await client.getContext("How do I use hooks?", "/reactjs/react.dev", {
+  version: "^19.0.0",
+  language: "TypeScript",
+});
 ```
 
 ## Configuration
