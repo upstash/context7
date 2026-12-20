@@ -122,25 +122,33 @@ describe("@upstash/context7-tools-ai-sdk", () => {
       ]);
     });
 
-    test("should include Context7 tools in generate result", async () => {
-      const agent = new Context7Agent({
-        model,
-        stopWhen: stepCountIs(5),
-      });
-
+    test("resolves a library name with the documentation question", async () => {
+      const agent = new Context7Agent({ model });
       const result = await agent.generate({
-        prompt:
-          "Use resolveLibraryId to search for Next.js, then use queryDocs to get routing documentation",
+        prompt: "How do I use middleware in Next.js?",
       });
 
-      expect(result).toBeDefined();
-
-      const allToolCalls = result.steps.flatMap((step) => step.toolCalls);
-      const toolNames = allToolCalls.map((call) => call.toolName);
-
-      expect(toolNames).toContain("resolveLibraryId");
-      expect(toolNames).toContain("queryDocs");
+      expect(result.steps[0].toolCalls[0]).toMatchObject({
+        toolName: "resolveLibraryId",
+        input: {
+          libraryName: "Next.js",
+          query: expect.stringMatching(/middleware/i),
+        },
+      });
+      expect(result.steps.flatMap((step) => step.toolCalls.map((call) => call.toolName))).toContain(
+        "queryDocs"
+      );
     }, 60000);
+
+    test("queries a user-provided versioned library ID directly", async () => {
+      const agent = new Context7Agent({ model, stopWhen: stepCountIs(1) });
+      const libraryId = "/vercel/next.js/v16.2.9";
+      const result = await agent.generate({
+        prompt: `How do I use middleware in ${libraryId}?`,
+      });
+
+      expect(result.toolCalls).toMatchObject([{ toolName: "queryDocs", input: { libraryId } }]);
+    }, 30000);
   });
 
   describe("Prompt exports", () => {
@@ -150,10 +158,11 @@ describe("@upstash/context7-tools-ai-sdk", () => {
       expect(SYSTEM_PROMPT.length).toBeGreaterThan(0);
     });
 
-    test("should export AGENT_PROMPT", () => {
-      expect(AGENT_PROMPT).toBeDefined();
-      expect(typeof AGENT_PROMPT).toBe("string");
-      expect(AGENT_PROMPT).toContain("Context7");
+    test("AGENT_PROMPT covers both ID formats and both resolver inputs", () => {
+      expect(AGENT_PROMPT).toContain("'/org/project'");
+      expect(AGENT_PROMPT).toContain("'/org/project/version'");
+      expect(AGENT_PROMPT).toContain("libraryName:");
+      expect(AGENT_PROMPT).toContain("query:");
     });
 
     test("should export RESOLVE_LIBRARY_ID_DESCRIPTION", () => {
