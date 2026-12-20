@@ -1127,7 +1127,7 @@ test("feedback needs no teamspace and posts one record", async () => {
   expect(apiCalls[0].headers.get("X-Context7-Tool-Request")).toBe("1");
 });
 
-test("a policy list operation keeps clear, and add still parses", async () => {
+test("policy list edits preserve each operation and reject ambiguous clears", async () => {
   const client = await connect();
   const call = (blockedLibraries: Record<string, unknown>) =>
     client.callTool({
@@ -1135,15 +1135,16 @@ test("a policy list operation keeps clear, and add still parses", async () => {
       arguments: { teamspace: TS, library_filters: { quality: { blockedLibraries } } },
     });
 
-  await call({ clear: true });
-  expect(apiCalls.at(-1)?.body).toMatchObject({
-    libraryFilters: { quality: { blockedLibraries: { clear: true } } },
-  });
+  for (const operation of [{ clear: true }, { add: ["/acme/docs"] }, { remove: ["/acme/docs"] }]) {
+    expect((await call(operation)).isError).toBeFalsy();
+    expect(apiCalls.at(-1)?.body).toMatchObject({
+      libraryFilters: { quality: { blockedLibraries: operation } },
+    });
+  }
 
-  await call({ add: ["/acme/docs"] });
-  expect(apiCalls.at(-1)?.body).toMatchObject({
-    libraryFilters: { quality: { blockedLibraries: { add: ["/acme/docs"] } } },
-  });
+  const mixed = await call({ clear: true, add: ["/acme/docs"] });
+  expect(mixed.isError).toBe(true);
+  expect(apiCalls.filter((request) => request.method === "PATCH")).toHaveLength(3);
 });
 
 describe("subscriptions", () => {
