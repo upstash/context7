@@ -89,8 +89,10 @@ The skill triggers on its own when you ask about a library:
 Searches for libraries and returns Context7-compatible identifiers.
 
 ```
-Input: "next.js"
-Output: { id: "/vercel/next.js", name: "Next.js" }
+Input: { libraryName: "Next.js", query: "app router proxy" }
+Output (excerpt):
+- Title: Next.js
+- Context7-compatible library ID: /vercel/next.js
 ```
 
 ### context7_query-docs
