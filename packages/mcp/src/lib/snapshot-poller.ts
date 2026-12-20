@@ -124,7 +124,9 @@ export function createSnapshotPoller<T extends { version: string }>(options: {
       }
       if (response.status !== 204 && response.status !== 304) {
         if (!response.ok) throw new Error(`the Context7 API answered HTTP ${response.status}`);
-        current = options.parse(await response.json());
+        const body = await response.json();
+        if (readGeneration !== generation) return;
+        current = options.parse(body);
       }
       lastReadAt = Date.now();
       failures.succeeded();

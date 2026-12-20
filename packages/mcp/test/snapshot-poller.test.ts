@@ -31,7 +31,10 @@ afterEach(() => {
 
 describe("snapshot poller", () => {
   test("a stopped poller schedules no more polls", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json({ version: "1" })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json({ version: "1" }))
+    );
     const poller = createPoller();
     await poller.start();
     expect(poller.current).toEqual({ version: "1" });
@@ -44,7 +47,10 @@ describe("snapshot poller", () => {
 
   test("a response that arrives after stop does not restore the snapshot", async () => {
     let answer!: (response: Response) => void;
-    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>((resolve) => (answer = resolve)))
+    );
     const poller = createPoller();
     const started = poller.start();
 
@@ -53,5 +59,29 @@ describe("snapshot poller", () => {
     await started;
 
     expect(poller.current).toBeUndefined();
+    expect(poller.lastReadAt).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test("a restart while reading the body keeps only the new snapshot and timer", async () => {
+    const poller = createPoller();
+    const first = json({ version: "old" });
+    vi.spyOn(first, "json").mockImplementation(async () => {
+      await poller.start();
+      return { version: "old" };
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(first)
+        .mockResolvedValueOnce(json({ version: "new" }))
+    );
+
+    await poller.start();
+
+    expect(poller.current).toEqual({ version: "new" });
+    expect(vi.getTimerCount()).toBe(1);
+    poller.stop();
   });
 });
