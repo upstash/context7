@@ -763,11 +763,11 @@ Depois de salvar, digite no chat `query-docs` seguido do seu Context7 documentat
 </details>
 
 <details>
-<summary><b>Instalar no Rovo Dev CLI</b></summary>
+<summary><b>Instalar no Rovo CLI</b></summary>
 
-Edite sua configuração MCP do Rovo Dev CLI executando o comando abaixo -
+Edite sua configuração MCP do Rovo CLI (`~/.rovo/mcp.json`) executando o comando abaixo -
 ```bash
-acli rovodev mcp
+rovo mcp
 ```
 Configuração de exemplo -
 
@@ -777,7 +777,8 @@ Configuração de exemplo -
 {
   "mcpServers": {
     "context7": {
-      "url": "https://mcp.context7.com/mcp"
+      "url": "https://mcp.context7.com/mcp",
+      "transport": "http"
     }
   }
 }
@@ -790,11 +791,13 @@ Configuração de exemplo -
   "mcpServers": {
     "context7": {
       "command": "npx",
-      "args": ["-y", "@upstash/context7-mcp"]
+      "args": ["-y", "@upstash/context7-mcp"],
+      "transport": "stdio"
     }
   }
 }
 ```
+Ainda usa o Rovo Dev CLI? Execute `acli rovodev mcp`. Ele abre `~/.rovodev/mcp.json`, que aceita as mesmas entradas.
 </details>
 
 <details>
