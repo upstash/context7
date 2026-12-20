@@ -30,6 +30,7 @@ const DEFAULT_TIMEOUT = 30_000;
 type FetchResult = {
   response: Response;
   metadata: Context7ResponseMetadata;
+  rawBody: string;
 };
 
 export class HttpClient implements Requester {
@@ -88,20 +89,16 @@ export class HttpClient implements Requester {
         signal: abortState.signal,
       };
 
-      const { response, metadata } = await this.fetchWithRetry(
+      const { response, metadata, rawBody } = await this.fetchWithRetry(
         buildUrl(this.baseUrl, method, request),
         init,
         method,
         abortState
       );
       if (!response.ok) {
-        await throwResponseError(
-          response,
-          metadata,
-          isTransientStatus(response.status) || this.retry.statuses.has(response.status)
-        );
+        throwResponseError(response, metadata, rawBody, this.isRetryableStatus(response.status));
       }
-      return await parseSuccessResponse<TResult>(response, metadata);
+      return parseSuccessResponse<TResult>(response, metadata, rawBody);
     } catch (error) {
       if (abortState.signal?.aborted && !isContext7AbortError(error)) {
         throw abortError(error, abortState.timedOut());
@@ -118,9 +115,8 @@ export class HttpClient implements Requester {
     method: "GET" | "POST",
     abortState: AbortState
   ): Promise<FetchResult> {
-    const canRetry = method === "GET";
-
     for (let attempt = 0; attempt <= this.retry.retries; attempt++) {
+      const canRetry = method === "GET" && attempt < this.retry.retries;
       if (abortState.signal?.aborted) {
         throw abortError(abortState.signal.reason, abortState.timedOut());
       }
@@ -138,24 +134,34 @@ export class HttpClient implements Requester {
         if (abortState.signal?.aborted) {
           throw abortError(cause, abortState.timedOut());
         }
-        if (canRetry && attempt < this.retry.retries) {
+        if (canRetry) {
           await wait(this.retry.backoff(attempt), abortState.signal);
           continue;
         }
-        throw new Context7Error(errorMessage(cause), {
-          code: "network_error",
-          retryable: true,
-          cause,
-        });
+        throw networkError(cause);
       }
 
       const metadata = extractResponseMetadata(response, attempt);
       this.onResponse?.(metadata);
-      const shouldRetry =
-        canRetry && this.retry.statuses.has(response.status) && attempt < this.retry.retries;
-      if (!shouldRetry) return { response, metadata };
-
-      await response.body?.cancel().catch(() => undefined);
+      if (canRetry && this.retry.statuses.has(response.status)) {
+        await response.body?.cancel().catch(() => undefined);
+      } else {
+        // fetch resolves at headers. Reading the stream can still fail on the network.
+        try {
+          return { response, metadata, rawBody: await response.text() };
+        } catch (cause) {
+          if (abortState.signal?.aborted) {
+            throw abortError(cause, abortState.timedOut());
+          }
+          if (!response.ok || !canRetry) {
+            throw networkError(
+              cause,
+              metadata,
+              response.ok || this.isRetryableStatus(response.status)
+            );
+          }
+        }
+      }
       await wait(
         retryDelay(this.retry.backoff(attempt), metadata.rateLimit?.retryAfter),
         abortState.signal
@@ -163,6 +169,10 @@ export class HttpClient implements Requester {
     }
 
     throw new Error("Unreachable retry state");
+  }
+
+  private isRetryableStatus(status: number): boolean {
+    return isTransientStatus(status) || this.retry.statuses.has(status);
   }
 
   private headersForToken(authToken: string | undefined): Record<string, string> {
@@ -205,6 +215,13 @@ function normalizeCache(cache?: CacheSetting): Exclude<CacheSetting, false> | un
   return cache === false ? undefined : cache;
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+function networkError(cause: unknown, metadata?: Context7ResponseMetadata, retryable = true) {
+  return new Context7Error(cause instanceof Error ? cause.message : String(cause), {
+    code: "network_error",
+    status: metadata?.status,
+    requestId: metadata?.requestId,
+    rateLimit: metadata?.rateLimit,
+    retryable,
+    cause,
+  });
 }
