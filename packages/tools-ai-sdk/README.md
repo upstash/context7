@@ -29,6 +29,8 @@ Get your API key from [Context7](https://context7.com)
 
 ### Using Tools with `generateText`
 
+For this example, install `@ai-sdk/openai` and set `OPENAI_API_KEY`.
+
 ```typescript
 import { resolveLibraryId, queryDocs } from "@upstash/context7-tools-ai-sdk";
 import { generateText, stepCountIs } from "ai";
@@ -49,7 +51,7 @@ console.log(text);
 
 ### Using the Context7 Agent
 
-The package provides a pre-configured agent that handles the multi-step workflow automatically:
+The preconfigured agent handles the multi-step workflow automatically. For this example, install `@ai-sdk/anthropic` and set `ANTHROPIC_API_KEY`.
 
 ```typescript
 import { Context7Agent } from "@upstash/context7-tools-ai-sdk";
@@ -73,13 +75,15 @@ console.log(text);
 Set your API key via environment variable:
 
 ```sh
-CONTEXT7_API_KEY=ctx7sk-...
+export CONTEXT7_API_KEY=ctx7sk-...
 ```
 
 Then use tools and agents without explicit configuration:
 
 ```typescript
-const tool = resolveLibraryId(); // Uses CONTEXT7_API_KEY automatically
+import { resolveLibraryId } from "@upstash/context7-tools-ai-sdk";
+
+const tool = resolveLibraryId();
 ```
 
 ## Docs
