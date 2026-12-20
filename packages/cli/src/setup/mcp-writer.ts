@@ -237,6 +237,20 @@ export function buildTomlServerBlock(serverName: string, entry: Record<string, u
   return lines.join("\n") + "\n";
 }
 
+function editTomlSection(
+  source: string,
+  target: ReturnType<typeof findTomlServerTable>,
+  block = ""
+): string {
+  const bom = source.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const eol = source.includes("\r\n") ? "\r\n" : "\n";
+  const before = source.slice(bom.length, target?.start ?? source.length).replace(/[\r\n]+$/, "");
+  const after = target ? source.slice(target.sectionEnd).replace(/^(?:[ \t]*\r?\n)+/, "") : "";
+  const updated = [before, block.trimEnd().replace(/\n/g, eol)].filter(Boolean).join(eol + eol);
+  if (!updated) return bom + after;
+  return bom + updated + eol + (after ? eol + after : "");
+}
+
 export async function appendTomlServer(
   filePath: CheckedPath<"write">,
   serverName: string,
@@ -251,19 +265,7 @@ export async function appendTomlServer(
 
   const target = findTomlServerTable(existing, serverName);
 
-  if (target) {
-    const rawBefore = existing.slice(0, target.start).replace(/\n+$/, "");
-    const rawAfter = existing.slice(target.sectionEnd).replace(/^\n+/, "");
-    const before = rawBefore.length > 0 ? rawBefore + "\n\n" : "";
-    const after = rawAfter.length > 0 ? "\n" + rawAfter : "";
-    const content = before + block + after;
-    await writeChecked(filePath, content);
-  } else {
-    const separator =
-      existing.length > 0 && !existing.endsWith("\n") ? "\n\n" : existing.length > 0 ? "\n" : "";
-    await writeChecked(filePath, existing + separator + block);
-  }
-
+  await writeChecked(filePath, editTomlSection(existing, target, block));
   return { alreadyExists: target !== undefined };
 }
 
@@ -283,10 +285,6 @@ export async function removeTomlServer(
     return { removed: false };
   }
 
-  const rawBefore = existing.slice(0, target.start).replace(/\n+$/, "");
-  const rawAfter = existing.slice(target.sectionEnd).replace(/^\n+/, "");
-  const content = [rawBefore, rawAfter].filter(Boolean).join("\n\n");
-
-  await writeChecked(filePath, content.length > 0 ? `${content}\n` : "");
+  await writeChecked(filePath, editTomlSection(existing, target));
   return { removed: true };
 }
