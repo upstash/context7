@@ -30,6 +30,18 @@ describe("sessionInstructions", () => {
     expect(sessionInstructions(partial, production)).toBe(serverInstructions({ codeTools: true }));
   });
 
+  test("routes migrations in a partial catalog without hiding the lookup rules", () => {
+    const text = sessionInstructions(new Set(["get-upgrade-guide", "code-tools"]), production);
+    const visible = text.slice(0, CLAUDE_CODE_INSTRUCTIONS_LIMIT);
+    expect(visible.split("\n")[0]).toBe(CODEX_FIRST_LINE);
+    expect(visible).toContain("get-upgrade-guide with both exact versions");
+    expect(visible).toContain("If coverage is unknown, try once");
+    expect(visible).toContain("Instructions from the user or the project");
+    expect(visible).toContain("'find-symbol'.");
+    expect(text).not.toContain("diff-code");
+    expect(sessionInstructions(new Set(), production)).toBe(SERVER_INSTRUCTIONS);
+  });
+
   test("preserves assigned arms and a custom default outside an experiment", () => {
     expect(sessionInstructions(full, { ...production, allowExperimentalGuide: false })).toContain(
       SERVER_INSTRUCTIONS

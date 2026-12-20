@@ -36,6 +36,7 @@ import { maybeElicitAuthSignIn } from "./lib/auth/auth-prompt.js";
 import {
   EXPERIMENTAL_TOOL_NAMES,
   CODE_TOOLS,
+  GET_UPGRADE_GUIDE_TOOL,
   QUERY_DOCS_TOOL,
   RESOLVE_LIBRARY_ID_TOOL,
   type ExperimentalToolSet,
@@ -405,6 +406,7 @@ function createMcpServer(
 
       const resultsText = formatSearchResults(searchResponse, {
         sourceCode: enabled.has(CODE_TOOLS),
+        upgradeGuides: enabled.has(GET_UPGRADE_GUIDE_TOOL),
       });
       const responseText = `Available Libraries:\n\n${resultsText}`;
       maybeElicitAuthSignIn(server, ctx);
