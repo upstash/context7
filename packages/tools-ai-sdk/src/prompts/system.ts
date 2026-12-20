@@ -14,6 +14,8 @@ When answering questions:
 2. Provide code examples when available
 3. Cite your sources by mentioning the library ID used`;
 
+export const MAX_CALLS_PER_TOOL = 3;
+
 /**
  * Detailed multi-step workflow prompt for comprehensive documentation retrieval
  */
@@ -43,7 +45,7 @@ Step 4: Provide a clear answer with code examples from the documentation
 IMPORTANT:
 - You MUST call resolveLibraryId first before calling queryDocs
 - Do NOT skip resolveLibraryId - it helps you find the correct official documentation
-- Do not call either tool more than 3 times per question
+- Do not call either tool more than ${MAX_CALLS_PER_TOOL} times per question
 - Always cite which library ID you used`;
 
 /**
@@ -70,7 +72,7 @@ Response Format:
 
 For ambiguous queries, request clarification before proceeding with a best-guess match.
 
-IMPORTANT: Do not call this tool more than 3 times per question. If you cannot find what you need after 3 calls, use the best result you have.`;
+IMPORTANT: Do not call this tool more than ${MAX_CALLS_PER_TOOL} times per question. If you cannot find what you need after ${MAX_CALLS_PER_TOOL} calls, use the best result you have.`;
 
 /**
  * Query docs tool description
@@ -79,4 +81,4 @@ export const QUERY_DOCS_DESCRIPTION = `Retrieves and queries up-to-date document
 
 You must call 'resolveLibraryId' first to obtain the exact Context7-compatible library ID required to use this tool, UNLESS the user explicitly provides a library ID in the format '/org/project' or '/org/project/version' in their query.
 
-IMPORTANT: Do not call this tool more than 3 times per question. If you cannot find what you need after 3 calls, use the best information you have.`;
+IMPORTANT: Do not call this tool more than ${MAX_CALLS_PER_TOOL} times per question. If you cannot find what you need after ${MAX_CALLS_PER_TOOL} calls, use the best information you have.`;

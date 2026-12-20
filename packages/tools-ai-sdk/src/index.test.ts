@@ -1,4 +1,5 @@
 import { describe, test, expect } from "vitest";
+import { MockLanguageModelV3 } from "ai/test";
 import { generateText, stepCountIs, tool } from "ai";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { z } from "zod";
@@ -99,6 +100,45 @@ describe("@upstash/context7-tools-ai-sdk", () => {
   });
 
   describe("Context7Agent class", () => {
+    test("answers after three sequential calls to each built-in tool", async () => {
+      let step = 0;
+      const model = new MockLanguageModelV3({
+        doGenerate: async () => {
+          const answer = ++step === 7;
+          const resolve = step <= 3;
+          return {
+            content: answer
+              ? [{ type: "text", text: "Routing guide" }]
+              : [
+                  {
+                    type: "tool-call",
+                    toolCallId: String(step),
+                    toolName: resolve ? "resolveLibraryId" : "queryDocs",
+                    input: JSON.stringify({
+                      query: "routing",
+                      ...(resolve ? { libraryName: "Next.js" } : { libraryId: "/vercel/next.js" }),
+                    }),
+                  },
+                ],
+            finishReason: { unified: answer ? "stop" : "tool-calls", raw: undefined },
+            usage: {
+              inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+              outputTokens: { total: 1, text: 1, reasoning: 0 },
+            },
+            warnings: [],
+          };
+        },
+      });
+      const agent = new Context7Agent({ model });
+      agent.tools.resolveLibraryId.execute = async () => "/vercel/next.js";
+      agent.tools.queryDocs.execute = async () => "Routing guide";
+
+      const result = await agent.generate({ prompt: "How does routing work?" });
+
+      expect(result.text).toBe("Routing guide");
+      expect(result.finishReason).toBe("stop");
+    });
+
     test("should accept additional tools alongside Context7 tools", () => {
       const customTool = tool({
         description: "A custom test tool",
