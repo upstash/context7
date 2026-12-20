@@ -8,9 +8,8 @@ describe("formatSearchResults", () => {
   it("keeps the teamspace filter note when no library matched", () => {
     const text = formatSearchResults({ results: [], searchFilterApplied: true });
 
-    expect(text).toContain(FILTER_NOTE);
-    expect(text).toContain("No documentation libraries found matching your query.");
-    expect(text.indexOf(FILTER_NOTE)).toBeLessThan(text.indexOf("No documentation"));
+    expect(text.startsWith(FILTER_NOTE)).toBe(true);
+    expect(text.endsWith("\n\nNo documentation libraries found matching your query.")).toBe(true);
   });
 
   it("shows only the empty message without a filter", () => {
@@ -19,8 +18,9 @@ describe("formatSearchResults", () => {
     );
   });
 
-  it("formats each result with its id and reputation", () => {
+  it.each([true, false])("formats results with filters applied: %s", (searchFilterApplied) => {
     const text = formatSearchResults({
+      searchFilterApplied,
       results: [
         {
           id: "/facebook/react",
@@ -36,6 +36,7 @@ describe("formatSearchResults", () => {
       ],
     });
 
+    expect(text.startsWith(FILTER_NOTE)).toBe(searchFilterApplied);
     expect(text).toContain("- Title: React");
     expect(text).toContain("- Context7-compatible library ID: /facebook/react");
     expect(text).toContain("- Source Reputation: High");

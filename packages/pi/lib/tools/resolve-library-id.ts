@@ -22,10 +22,9 @@ export const resolveLibraryIdTool: ToolDefinition<typeof Params, undefined> = {
   parameters: Params,
   async execute(_toolCallId: string, params: Static<typeof Params>) {
     const searchResponse = await searchLibraries(params.query, params.libraryName);
-    if (!searchResponse.results || searchResponse.results.length === 0) {
-      // formatSearchResults keeps the teamspace filter note when filters hid every match.
-      return toToolResult(searchResponse.error ?? formatSearchResults(searchResponse));
-    }
-    return toToolResult(`Available Libraries:\n\n${formatSearchResults(searchResponse)}`);
+    if (searchResponse.error) return toToolResult(searchResponse.error);
+
+    const text = formatSearchResults(searchResponse);
+    return toToolResult(searchResponse.results?.length ? `Available Libraries:\n\n${text}` : text);
   },
 };
