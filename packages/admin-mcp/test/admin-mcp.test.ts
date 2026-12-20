@@ -1127,6 +1127,25 @@ test("feedback needs no teamspace and posts one record", async () => {
   expect(apiCalls[0].headers.get("X-Context7-Tool-Request")).toBe("1");
 });
 
+test("a policy list operation keeps clear, and add still parses", async () => {
+  const client = await connect();
+  const call = (blockedLibraries: Record<string, unknown>) =>
+    client.callTool({
+      name: "update_library_policies",
+      arguments: { teamspace: TS, library_filters: { quality: { blockedLibraries } } },
+    });
+
+  await call({ clear: true });
+  expect(apiCalls.at(-1)?.body).toMatchObject({
+    libraryFilters: { quality: { blockedLibraries: { clear: true } } },
+  });
+
+  await call({ add: ["/acme/docs"] });
+  expect(apiCalls.at(-1)?.body).toMatchObject({
+    libraryFilters: { quality: { blockedLibraries: { add: ["/acme/docs"] } } },
+  });
+});
+
 describe("subscriptions", () => {
   // The server allows none; Claude Code still asks. The refusal is expected.
   test("a refused subscriptions/listen is answered with an error and not logged", async () => {
