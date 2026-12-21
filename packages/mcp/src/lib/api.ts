@@ -166,6 +166,8 @@ function readPromptSignal(
 ): SignInSignal | undefined {
   if (
     response.status === 429 &&
+    context.lazyAuth &&
+    response.headers.get("X-Context7-Lazy-Auth") === "1" &&
     !context.apiKey &&
     response.headers.get("Context7-Quota-Tier") === "anonymous" &&
     json?.error === "Quota Exceeded"

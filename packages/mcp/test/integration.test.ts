@@ -247,6 +247,11 @@ function startStubApi(): Promise<string> {
       }
       return;
     }
+    if (apiPath === "/internal/mcp/lazy-auth") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ hosted: 100 }));
+      return;
+    }
     if (apiPath === "/internal/mcp/experimental-tools-snapshot") {
       // Stands in for the app's snapshot (the hosted HTTP server holds the assertion key): the
       // ctx7sk-exp-code-N keys' user turned on the code tools by their old name query-code (and an
@@ -383,11 +388,14 @@ function startStubApi(): Promise<string> {
     const query = url.searchParams.get("query");
     if (
       (query === "monthly-block" && !bearer) ||
+      query === "control" ||
       query === "short-limit" ||
       query === "paid-limit"
     ) {
       res.writeHead(429, {
         "Content-Type": "application/json",
+        ...(query !== "control" &&
+          req.headers["x-context7-lazy-auth"] === "1" && { "X-Context7-Lazy-Auth": "1" }),
         "Context7-Quota-Tier": query === "paid-limit" ? "free" : "anonymous",
       });
       res.end(
@@ -2755,12 +2763,10 @@ describe("hosted monthly quota sign-in", () => {
     ["Gemini CLI", "node/1", "/mcp auth context7", "retry"],
     ["gemini-cli-mcp-client-docs", "node/1", "/mcp auth docs", "retry"],
     ["", "gemini-cli-mcp-client-Docs-API/1", "/mcp auth Docs-API", "retry"],
-    ["gemini-cli-mcp-client-docs` extra", "node/1", "https://context7.com/dashboard", "retry"],
     ["gemini-cli-mcp-client-context7", "node/1", "/mcp auth context7", "retry"],
     ["", "gemini-cli-mcp-client-context7/1", "/mcp auth context7", "retry"],
     ["gemini-cli-mcp-client", "node/1", "/mcp auth context7", "retry"],
     ["gemini-cli", "node/1", "/mcp auth context7", "retry"],
-    ["other-editor", "node/1", "https://context7.com/dashboard", "retry"],
     ["", "Claude-Code/2.1", "/mcp", "Authenticate"],
     ["", "claude-code/2.1.185", "/mcp", "Authenticate"],
     ["", "claude-code/2.1.186", "claude mcp login context7", "Authenticate"],
@@ -2863,6 +2869,32 @@ describe("hosted monthly quota sign-in", () => {
     }
   );
 
+  test.each([
+    ["other-editor", "monthly-block"],
+    ["gemini-cli-mcp-client-docs` extra", "monthly-block"],
+    ["vscode", "control"],
+    ["codex", "control"],
+  ])("%s keeps the original tool error for %s", async (name, query) => {
+    const client = new Client(
+      { name, version: "1" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } } }
+    );
+    await client.connect(new StreamableHTTPClientTransport(new URL(server.url)));
+    try {
+      expect((await client.listTools()).tools.some((tool) => tool._meta?.securitySchemes)).toBe(
+        false
+      );
+      const result = await client.callTool({
+        name: QUERY_DOCS_TOOL,
+        arguments: { libraryId: "/vercel/next.js", query },
+      });
+      expect(result).toMatchObject({ isError: true, content: [{ text: query }] });
+      expect(result._meta?.["mcp/www_authenticate"]).toBeUndefined();
+    } finally {
+      await client.close();
+    }
+  });
+
   test.each(["legacy", "modern"])(
     "%s ChatGPT can link its account on the blocked tool result",
     async (era) => {
@@ -2873,6 +2905,9 @@ describe("hosted monthly quota sign-in", () => {
       let token: string | undefined;
       await client.connect(
         new StreamableHTTPClientTransport(new URL(server.url), {
+          requestInit: {
+            headers: { "user-agent": era === "legacy" ? "ChatGPT-User/1.0" : "node/1" },
+          },
           authProvider: { token: async () => token },
         })
       );

@@ -66,12 +66,20 @@ const policies = new Map<string, QuotaSignIn | typeof claudeCode>([
   ["visual-studio-code-insiders", http],
 ]);
 
+export function isChatGPT(meta: unknown, name?: string, userAgent?: string | null) {
+  return (
+    (typeof name === "string" && name.toLowerCase() === "chatgpt") ||
+    /^ChatGPT(?:-User)?(?:[\s/]|$)/i.test(userAgent ?? "") ||
+    !!(meta && typeof meta === "object" && "openai/session" in meta)
+  );
+}
+
 // Identity only selects presentation. Prefer per-call information to a legacy user agent.
 export function quotaSignIn(
   meta: unknown,
   ctx: ClientContext,
   userAgent: string | null
-): QuotaSignIn {
+): QuotaSignIn | undefined {
   const info = envelopeClientInfo(meta);
   const hints = meta && typeof meta === "object" ? meta : {};
   const web = "com.anthropic/session" in hints;
@@ -86,5 +94,5 @@ export function quotaSignIn(
   const policy = policies.get(name?.toLowerCase().replace(/[\s-]+/g, "-") ?? "");
   if (policy) return typeof policy === "function" ? policy(client?.version) : policy;
   if (!("openai/session" in hints) && (web || "vscode.conversationId" in hints)) return http;
-  return tool(fallback, true);
+  if (isChatGPT(meta, name, userAgent)) return tool(fallback, true);
 }

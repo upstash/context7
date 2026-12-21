@@ -32,6 +32,7 @@ import {
   mcpServerCard,
 } from "./lib/constants.js";
 import { withQuotaSignIn, searchAnswer } from "./lib/auth/lookup.js";
+import { offerAccountLinking } from "./lib/auth/quota-discovery.js";
 import { withQuotaChallenge } from "./lib/auth/hosted-quota.js";
 import {
   EXPERIMENTAL_TOOL_NAMES,
@@ -299,13 +300,14 @@ function createMcpServer(
 ) {
   const context = requestContext.getStore();
   const session = instructionsExperiment.sessionConfig(context?.instructionsArm);
-  const toolMeta =
-    context?.mcpAuthMode === "observe"
-      ? { ...session.toolMeta, ...hostedToolAuth }
-      : session.toolMeta;
+  const toolMeta = context?.offerAccountLinking
+    ? { ...session.toolMeta, ...hostedToolAuth }
+    : session.toolMeta;
   // The lists also differ by arm while the instructions A/B test runs.
   const callerHint =
-    signedIn || enabled.size > 0 || session.privateLists ? PRIVATE_CACHE_HINT : STATIC_CACHE_HINT;
+    context?.offerAccountLinking || signedIn || enabled.size > 0 || session.privateLists
+      ? PRIVATE_CACHE_HINT
+      : STATIC_CACHE_HINT;
   const serverInfo = {
     name: "Context7",
     title: SERVER_TITLE,
@@ -630,6 +632,10 @@ async function main() {
         const experimental = experimentalFromQuery(req.query);
         const context: ClientContext = {
           clientIp: req.ip,
+          offerAccountLinking:
+            !apiKey &&
+            enforcementMode === "observe" &&
+            offerAccountLinking(filteredBody.body, req.headers["user-agent"], req.ip),
           apiKey,
           clientInfo: extractClientInfoFromUserAgent(req.headers["user-agent"]),
           mcpAuthMode: enforcementMode,
