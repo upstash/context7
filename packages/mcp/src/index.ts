@@ -32,7 +32,7 @@ import {
   mcpServerCard,
 } from "./lib/constants.js";
 import { withQuotaSignIn, searchAnswer } from "./lib/auth/lookup.js";
-import { offerAccountLinking } from "./lib/auth/quota-discovery.js";
+import { jsonRpcRequestId, type JsonRpcId } from "./lib/json-rpc.js";
 import { withQuotaChallenge } from "./lib/auth/hosted-quota.js";
 import {
   EXPERIMENTAL_TOOL_NAMES,
@@ -214,21 +214,6 @@ function getClientContext(toolCtx: ServerContext): ClientContext {
     conversationId,
     experimentalTools: stdioExperimentalTools,
   };
-}
-
-type JsonRpcId = string | number;
-
-function jsonRpcRequestId(message: unknown): JsonRpcId | undefined {
-  if (!message || typeof message !== "object") return undefined;
-
-  const candidate = message as Record<string, unknown>;
-  if (
-    candidate.jsonrpc === "2.0" &&
-    typeof candidate.method === "string" &&
-    (typeof candidate.id === "string" || typeof candidate.id === "number")
-  ) {
-    return candidate.id;
-  }
 }
 
 function cancellationRequestId(message: unknown): JsonRpcId | undefined {
@@ -631,10 +616,6 @@ async function main() {
         const experimental = experimentalFromQuery(req.query);
         const context: ClientContext = {
           clientIp: req.ip,
-          offerAccountLinking:
-            !apiKey &&
-            enforcementMode === "observe" &&
-            offerAccountLinking(filteredBody.body, req.headers["user-agent"], req.ip),
           apiKey,
           clientInfo: extractClientInfoFromUserAgent(req.headers["user-agent"]),
           mcpAuthMode: enforcementMode,

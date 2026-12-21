@@ -1,11 +1,12 @@
 import { expect, test, vi } from "vitest";
 import {
   discoveryBucket,
-  offerAccountLinking,
+  hostedSignIn,
   startQuotaDiscovery,
 } from "../src/lib/auth/quota-discovery.js";
+import { generateHeaders } from "../src/lib/encryption.js";
+import { POLL_MS } from "../src/lib/snapshot-poller.js";
 
-// Contract vectors shared with the percentage decision on blocked calls.
 test("equivalent addresses fall into the same group", () => {
   expect(discoveryBucket("192.0.2.1")).toBe(64);
   expect(discoveryBucket("::ffff:192.0.2.1")).toBe(64);
@@ -13,18 +14,46 @@ test("equivalent addresses fall into the same group", () => {
   expect(discoveryBucket("unknown")).toBe(100);
 });
 
-test("discovery needs a fresh share, an eligible address and a recognized client", async () => {
-  const body = { method: "tools/list" };
+test("ChatGPT discovery and lookups agree for IPv6 at 50%, including both assignment headers", async () => {
+  const ctx = { mcpAuthMode: "observe", clientIp: "2001:db8:0:1::1" } as const;
+  const ua = "ChatGPT-User/1";
+  const list = { method: "tools/list" };
+  const call = { method: "tools/call", params: { name: "query-docs" } };
   vi.useFakeTimers();
   vi.stubEnv("MCP_CLIENT_IP_ASSERTION_KEY", "10".repeat(32));
-  vi.stubGlobal("fetch", async () => Response.json({ hosted: 64 }));
+  vi.stubGlobal("fetch", async () => Response.json({ hosted: 50 }));
   try {
+    expect(hostedSignIn(call, ctx, ua)).toBeUndefined();
     await startQuotaDiscovery();
-    expect(offerAccountLinking(body, "ChatGPT-User/1", "192.0.2.1")).toBe(false);
-    expect(offerAccountLinking(body, "node", "2001:db8::1")).toBe(false);
-    expect(offerAccountLinking(body, "ChatGPT-User/1", "2001:db8::1")).toBe(true);
-    vi.setSystemTime(Date.now() + 36000);
-    expect(offerAccountLinking(body, "ChatGPT-User/1", "2001:db8::1")).toBe(false);
+    expect(discoveryBucket(ctx.clientIp)).toBe(40);
+    expect(discoveryBucket("2001:0db8:0000:1:0000:0000:0000:1")).toBe(40);
+    expect(hostedSignIn({ ...call, params: { name: "grep-code" } }, ctx, ua)).toBeUndefined();
+    for (const [clientIp, arm] of [
+      [ctx.clientIp, "offered"],
+      ["192.0.2.1", "control"],
+    ] as const) {
+      const client = { ...ctx, clientIp };
+      expect(hostedSignIn(list, client, ua)).toBe(arm === "offered" ? "discovery" : undefined);
+      const decision = hostedSignIn(call, client, ua);
+      if (!decision || decision === "discovery") throw new Error("Missing assignment");
+      expect(generateHeaders({ ...client, lazyAuth: decision.arm })["X-Context7-Lazy-Auth"]).toBe(
+        arm
+      );
+    }
+    for (const client of [
+      { ...ctx, apiKey: "fixture" },
+      { ...ctx, clientIp: "bad" },
+      { ...ctx, mcpAuthMode: "required" as const },
+    ]) {
+      expect(hostedSignIn(list, client, ua)).toBeUndefined();
+      expect(hostedSignIn(call, client, ua)).toBeUndefined();
+    }
+    expect(hostedSignIn([call], ctx, ua)).toBeUndefined();
+    expect(hostedSignIn(call, ctx, "node")).toBeUndefined();
+    expect(hostedSignIn(list, ctx, "node")).toBeUndefined();
+    vi.setSystemTime(Date.now() + 2 * POLL_MS + 6_000);
+    expect(hostedSignIn(call, ctx, ua)).toBeUndefined();
+    expect(hostedSignIn(list, ctx, ua)).toBeUndefined();
   } finally {
     vi.useRealTimers();
     vi.unstubAllEnvs();

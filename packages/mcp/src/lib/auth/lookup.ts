@@ -2,6 +2,7 @@ import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import type { ClientContext, ContextResponse, SearchResponse } from "../types.js";
 import { recordToolCallTelemetry } from "../auth-lifecycle-telemetry.js";
 import { formatSearchResults } from "../utils.js";
+import { quotaToolError } from "./quota-sign-in.js";
 import { maybeElicitAuthSignIn } from "./auth-prompt.js";
 
 export function searchAnswer(response: SearchResponse, sourceCode: boolean): ContextResponse {
@@ -27,10 +28,14 @@ export function withQuotaSignIn<Args>(
 ) {
   return async (args: Args, tool: ServerContext) => {
     const ctx = context(tool);
+    const hosted = ctx.hostedQuota;
     const result = await lookup(args, ctx);
     recordToolCallTelemetry(ctx, result.outcome);
-    if (result.signIn === "quota" && ctx.onQuota) return ctx.onQuota();
-    if (result.signIn === "nudge") maybeElicitAuthSignIn(server, { ...ctx, shouldPrompt: true });
+    if (result.signIn === "quota" && hosted) {
+      if (hosted.policy.kind === "http") hosted.challenge();
+      return quotaToolError(hosted.policy);
+    }
+    maybeElicitAuthSignIn(server, ctx, result.signIn);
     return {
       content: [{ type: "text" as const, text: result.data }],
       ...(result.outcome === "error" && { isError: true }),

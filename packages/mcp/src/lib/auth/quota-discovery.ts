@@ -1,9 +1,13 @@
 import { createHash } from "node:crypto";
 import { isIP, SocketAddress } from "node:net";
-import { createSnapshotPoller } from "../snapshot-poller.js";
+import { createSnapshotPoller, POLL_MS } from "../snapshot-poller.js";
 import { findJsonRpcMessage } from "../json-rpc.js";
-import { envelopeClientInfo } from "../utils.js";
-import { isChatGPT } from "./quota-sign-in.js";
+import { QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL } from "../tool-names.js";
+import type { ClientContext } from "../types.js";
+import { identifyClient } from "./client.js";
+import { quotaSignIn } from "./quota-sign-in.js";
+
+const MAX_SNAPSHOT_AGE = 2 * POLL_MS + 5_000;
 
 // ChatGPT discovers optional OAuth before its first lookup. Discovery alone cannot
 // start a challenge. The blocked lookup still needs a fresh affirmative response.
@@ -30,12 +34,33 @@ export function discoveryBucket(ip: string) {
   return createHash("sha256").update(`lazy-auth-v1:${address}`).digest().readUInt32BE() % 100;
 }
 
-export function offerAccountLinking(body: unknown, userAgent?: string, ip?: string) {
-  const meta = findJsonRpcMessage(body, ["tools/list", "server/discover"])?.params?._meta;
-  if (!isChatGPT(meta, envelopeClientInfo(meta)?.ide, userAgent)) return false;
-  return (
-    !!ip &&
-    Date.now() - discovery.lastReadAt < 35_000 &&
-    discoveryBucket(ip) < (discovery.current?.share ?? 0)
-  );
+// A single request gets one decision. Never replay a batch, even one containing one lookup.
+export function hostedSignIn(body: unknown, ctx: ClientContext, userAgent: string | null) {
+  const share = discovery.current?.share;
+  if (
+    !share ||
+    !ctx.clientIp ||
+    ctx.apiKey ||
+    ctx.mcpAuthMode !== "observe" ||
+    Date.now() - discovery.lastReadAt >= MAX_SNAPSHOT_AGE ||
+    Array.isArray(body)
+  )
+    return;
+  const request = findJsonRpcMessage(body, ["tools/list", "server/discover", "tools/call"]);
+  if (!request) return;
+  // Other tools may stream progress. Pass them straight through without inspecting their SSE.
+  if (
+    request.method === "tools/call" &&
+    request.params?.name !== QUERY_DOCS_TOOL &&
+    request.params?.name !== RESOLVE_LIBRARY_ID_TOOL
+  )
+    return;
+  const client = identifyClient(request.params?._meta, ctx.clientInfo, userAgent);
+  if (!client) return;
+  const bucket = discoveryBucket(ctx.clientIp);
+  if (bucket === 100) return;
+  const arm: "offered" | "control" = bucket < share ? "offered" : "control";
+  if (request.method !== "tools/call")
+    return client.kind === "chatgpt" && arm === "offered" ? "discovery" : undefined;
+  return { arm, policy: quotaSignIn(client) } as const;
 }

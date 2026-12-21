@@ -395,7 +395,7 @@ function startStubApi(): Promise<string> {
       res.writeHead(429, {
         "Content-Type": "application/json",
         ...(query !== "control" &&
-          req.headers["x-context7-lazy-auth"] === "1" && { "X-Context7-Lazy-Auth": "1" }),
+          req.headers["x-context7-lazy-auth"] === "offered" && { "X-Context7-Lazy-Auth": "1" }),
         "Context7-Quota-Tier": query === "paid-limit" ? "free" : "anonymous",
       });
       res.end(

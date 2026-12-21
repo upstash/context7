@@ -1,26 +1,39 @@
 import type { AsyncLocalStorage } from "node:async_hooks";
 import type { McpHttpHandler } from "@modelcontextprotocol/server";
-import { QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL } from "../tool-names.js";
-import { findJsonRpcMessage } from "../json-rpc.js";
+import { createParser } from "eventsource-parser";
+import { jsonRpcRequestId, type JsonRpcId } from "../json-rpc.js";
+import { hostedSignIn } from "./quota-discovery.js";
 import { recordAuthenticationEvent } from "../telemetry-runtime.js";
 import type { ClientContext } from "../types.js";
 import { bearerChallenge } from "../mcp-http-auth.js";
-import { fallback, quotaSignIn, type QuotaSignIn } from "./quota-sign-in.js";
-import { LIMIT } from "./quota.js";
+import { fallback } from "./quota-sign-in.js";
 
-function quotaToolError(policy: QuotaSignIn) {
-  return {
-    isError: true,
-    content: [{ type: "text" as const, text: policy.kind === "http" ? fallback : policy.message }],
-    ...(policy.kind === "tool" &&
-      policy.challenge && {
-        _meta: {
-          "mcp/www_authenticate": [
-            `${bearerChallenge("/mcp")}, error="insufficient_scope", error_description="${LIMIT}"`,
-          ],
-        },
-      }),
-  };
+// Legacy HTTP opens before dispatch. A keepalive, priming event or notification can
+// precede the reply, and the connection can stay open after the reply.
+async function waitForReply(response: Response, id: JsonRpcId) {
+  const reader = response.clone().body!.pipeThrough(new TextDecoderStream()).getReader();
+  let done = false;
+  const parser = createParser({
+    onEvent({ data }) {
+      if (!data.trim()) return;
+      try {
+        const message = JSON.parse(data);
+        if (message?.id === id && ("result" in message || "error" in message)) done = true;
+      } catch {
+        // Pass unrecognized streams through intact.
+        done = true;
+      }
+    },
+  });
+  try {
+    while (!done) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      parser.feed(chunk.value);
+    }
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
 }
 
 export function withQuotaChallenge(
@@ -30,47 +43,35 @@ export function withQuotaChallenge(
   return async (request, options) => {
     const ctx = contexts.getStore();
     const body = options?.parsedBody;
-    // Never replay a batch: another call in it could already have succeeded.
-    if (
-      !ctx ||
-      ctx.apiKey ||
-      ctx.mcpAuthMode !== "observe" ||
-      request.method !== "POST" ||
-      Array.isArray(body) ||
-      !body ||
-      typeof body !== "object" ||
-      !("id" in body) ||
-      (typeof body.id !== "string" && typeof body.id !== "number")
-    ) {
-      return fetch(request, options);
-    }
-    const params = findJsonRpcMessage(body, ["tools/call"])?.params;
-    if (params?.name !== RESOLVE_LIBRARY_ID_TOOL && params?.name !== QUERY_DOCS_TOOL) {
-      return fetch(request, options);
-    }
-    const policy = quotaSignIn(params._meta, ctx, request.headers.get("user-agent"));
-    if (!policy) return fetch(request, options);
+    const id = jsonRpcRequestId(body);
+    if (!ctx || request.method !== "POST" || id === undefined) return fetch(request, options);
+    const decision = hostedSignIn(body, ctx, request.headers.get("user-agent"));
+    if (!decision) return fetch(request, options);
+    if (decision === "discovery")
+      return contexts.run({ ...ctx, offerAccountLinking: true }, () => fetch(request, options));
+
     let challenge = false;
-    const onQuota = () => {
-      challenge = policy.kind === "http";
-      return quotaToolError(policy);
+    const hostedQuota = {
+      policy: decision.policy,
+      challenge: () => {
+        challenge = true;
+      },
     };
-    const response = await contexts.run({ ...ctx, onQuota, lazyAuth: true }, () =>
+    const response = await contexts.run({ ...ctx, lazyAuth: decision.arm, hostedQuota }, () =>
       fetch(request, options)
     );
-    if (policy.kind !== "http" || response.status !== 200) return response;
-
-    // Legacy SSE opens before dispatch. These two tools emit their result first.
-    // Wait only for the first chunk, leaving the original stream intact for the caller.
-    if (response.body && response.headers.get("content-type")?.startsWith("text/event-stream")) {
-      const reader = response.clone().body!.getReader();
-      try {
-        await reader.read();
-      } finally {
-        void reader.cancel().catch(() => {});
-      }
-    }
+    if (decision.arm !== "offered" || decision.policy.kind !== "http") return response;
+    if (
+      response.status === 200 &&
+      response.body &&
+      response.headers.get("content-type")?.startsWith("text/event-stream")
+    )
+      await waitForReply(response, id);
     if (!challenge) return response;
+    if (response.status !== 200) {
+      console.warn("Context7 sign-in challenge skipped for HTTP status", response.status);
+      return response;
+    }
     void response.body?.cancel().catch(() => {});
     recordAuthenticationEvent({
       enforcementMode: "observe",
@@ -82,7 +83,7 @@ export function withQuotaChallenge(
     return Response.json(
       {
         jsonrpc: "2.0",
-        id: body.id,
+        id,
         error: {
           code: -32001,
           message: fallback,
