@@ -135,55 +135,37 @@ describe("ctx7 setup --rovo", () => {
     expect(logOutput.join("\n")).toContain(mcpPath);
   });
 
-  test("--project writes the global MCP config, with the rule and skill in the project", async () => {
+  test("--project is refused and writes nothing", async () => {
     const projectDir = process.cwd();
 
     await run("setup", "--rovo", "--mcp", "--api-key", "ctx7sk-test", "--project", "--yes");
 
-    expect(await exists(join(homeDir, ".rovo", "mcp.json"))).toBe(true);
-    expect(await readFile(join(projectDir, "AGENTS.md"), "utf-8")).toContain("<!-- context7 -->");
-    expect(await exists(join(projectDir, ".agents", "skills", "context7-mcp", "SKILL.md"))).toBe(
-      true
-    );
-    expect(logOutput.join("\n")).toContain(join(homeDir, ".rovo", "mcp.json"));
+    expect(process.exitCode).toBe(1);
+    expect(await exists(join(homeDir, ".rovo"))).toBe(false);
+    expect(await exists(join(projectDir, "AGENTS.md"))).toBe(false);
+    expect(await exists(join(projectDir, ".agents"))).toBe(false);
   });
 
-  test("ctx7 remove --rovo --project undoes a project setup, including the global MCP entry", async () => {
-    const projectDir = process.cwd();
+  test("ctx7 remove --rovo --project is refused and keeps the global setup", async () => {
     const mcpPath = join(homeDir, ".rovo", "mcp.json");
-    await run("setup", "--rovo", "--mcp", "--api-key", "ctx7sk-test", "--project", "--yes");
-    logOutput = [];
+    await run("setup", "--rovo", "--mcp", "--api-key", "ctx7sk-test", "--yes");
 
     await run("remove", "--rovo", "--project", "--yes");
 
-    expect(await readJsonConfig(mcpPath)).not.toHaveProperty("mcpServers.context7");
-    expect(await exists(join(projectDir, "AGENTS.md"))).toBe(false);
-    expect(await exists(join(projectDir, ".agents", "skills", "context7-mcp"))).toBe(false);
-    expect(logOutput.join("\n")).toContain(mcpPath);
+    expect(process.exitCode).toBe(1);
+    expect(await readJsonConfig(mcpPath)).toHaveProperty("mcpServers.context7");
   });
 
-  test("removing another agent keeps the shared project skill that Rovo still uses", async () => {
-    const skillDir = join(process.cwd(), ".agents", "skills", "context7-mcp");
-    await run("setup", "--rovo", "--mcp", "--api-key", "ctx7sk-test", "--project", "--yes");
-    await run("setup", "--vscode", "--mcp", "--api-key", "ctx7sk-test", "--project", "--yes");
-
-    await run("remove", "--vscode", "--mcp", "--project", "--yes");
-
-    expect(await exists(join(skillDir, "SKILL.md"))).toBe(true);
-  });
-
-  test("a global Rovo MCP entry does not hide Rovo's project CLI setup from other removals", async () => {
-    const skillDir = join(process.cwd(), ".agents", "skills", "find-docs");
+  test("ctx7 remove --project keeps the global Rovo setup when other agents share project files", async () => {
+    const mcpPath = join(homeDir, ".rovo", "mcp.json");
     await run("setup", "--rovo", "--mcp", "--api-key", "ctx7sk-test", "--yes");
-    await run("setup", "--rovo", "--cli", "--api-key", "ctx7sk-test", "--project", "--yes");
-    await run("setup", "--vscode", "--cli", "--api-key", "ctx7sk-test", "--project", "--yes");
-
+    await run("setup", "--codex", "--mcp", "--api-key", "ctx7sk-test", "--project", "--yes");
     logOutput = [];
 
-    await run("remove", "--vscode", "--cli", "--project", "--yes");
+    await run("remove", "--project", "--yes");
 
-    expect(await exists(join(skillDir, "SKILL.md"))).toBe(true);
-    expect(logOutput.join("\n")).toMatch(/find-docs kept \(used by [^)]*Rovo CLI/);
+    expect(await readJsonConfig(mcpPath)).toHaveProperty("mcpServers.context7");
+    expect(logOutput.join("\n")).not.toContain("Rovo CLI");
   });
 
   test("ctx7 remove --rovo undoes a global setup and keeps other servers", async () => {

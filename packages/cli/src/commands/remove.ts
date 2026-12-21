@@ -6,15 +6,16 @@ import { log } from "../utils/logger.js";
 import { trackEvent } from "../utils/tracking.js";
 import {
   ALL_AGENT_NAMES,
+  checkScopeSupport,
   LISTED_AGENT_NAMES,
   agentOptionKey,
   type AgentOptionKey,
   findInstalledRule,
   getAgent,
   mcpTarget,
-  setupMcpTarget,
   ruleTarget,
   skillsTarget,
+  supportsScope,
   type Scope,
   type SetupAgent,
 } from "../setup/agents.js";
@@ -154,7 +155,7 @@ async function promptModes(modes: UninstallMode[]): Promise<UninstallMode[] | nu
 
 async function resolveAgents(options: UninstallOptions, scope: Scope): Promise<SetupAgent[]> {
   const explicit = getSelectedAgents(options);
-  if (explicit.length > 0) return explicit;
+  if (explicit.length > 0) return checkScopeSupport(explicit, scope) ? explicit : [];
 
   const detected = await detectConfiguredAgents(scope);
   if (detected.length > 0 && options.yes) return detected;
@@ -201,14 +202,10 @@ async function hasContext7Entry(agentName: SetupAgent, mcpPath: string): Promise
   );
 }
 
-async function hasMcpConfig(
-  agentName: SetupAgent,
-  scope: Scope,
-  resolveTarget: typeof mcpTarget = mcpTarget
-): Promise<boolean> {
-  // By default, agents with no project-level MCP (e.g. Antigravity) only have a
-  // global config — there's nothing to detect at project scope.
-  const mcp = await resolveTarget(agentName, scope);
+async function hasMcpConfig(agentName: SetupAgent, scope: Scope): Promise<boolean> {
+  // Agents with no project-level MCP (e.g. Antigravity) only have a global
+  // config — there's nothing to detect at project scope.
+  const mcp = await mcpTarget(agentName, scope);
   if (!mcp) return false;
 
   try {
@@ -267,6 +264,7 @@ async function detectConfiguredAgents(scope: Scope): Promise<SetupAgent[]> {
   const detected: SetupAgent[] = [];
 
   for (const agent of ALL_AGENT_NAMES) {
+    if (!supportsScope(agent, scope)) continue;
     if (await hasAnyContext7Artifacts(agent, scope)) {
       detected.push(agent);
     }
@@ -305,9 +303,8 @@ async function resolveModes(
 
 async function uninstallMcp(agentName: SetupAgent, scope: Scope): Promise<CleanupStatus> {
   const agent = getAgent(agentName);
-  // Undo what setup wrote: an agent with no project config (Antigravity, Rovo)
-  // gets its MCP entry in the global config, even with --project.
-  const mcp = await setupMcpTarget(agentName, scope);
+  const mcp = await mcpTarget(agentName, scope);
+  if (!mcp) return { status: "not found", path: "" };
 
   try {
     // The path is checked only once there is an entry to remove: a config with
@@ -426,16 +423,12 @@ async function findSharedSkillUsers(
   const users = new Map<string, string[]>();
 
   for (const other of ALL_AGENT_NAMES) {
-    if (removing.includes(other)) continue;
+    if (removing.includes(other) || !supportsScope(other, scope)) continue;
     const skills = skillsTarget(other, scope);
     if (!removingDirs.has(skills.path)) continue;
 
-    // Check the config setup wrote: an agent with no project config (Rovo)
-    // keeps its MCP entry in the global config even for a project setup.
-    const usesMcp = await hasMcpConfig(other, scope, setupMcpTarget);
-    // A rule with no MCP entry in this scope's own config marks a CLI setup. A
-    // global MCP entry does not say which mode the project rule belongs to.
-    const usesCli = !(await hasMcpConfig(other, scope)) && (await hasRule(other, scope));
+    const usesMcp = await hasMcpConfig(other, scope);
+    const usesCli = !usesMcp && (await hasRule(other, scope));
 
     for (const skillName of skillNames) {
       const needed = MODE_SKILLS.mcp.includes(skillName) ? usesMcp : usesCli;

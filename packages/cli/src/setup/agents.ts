@@ -2,6 +2,7 @@ import { readFile, stat } from "fs/promises";
 import { dirname, join } from "path";
 import { homedir } from "os";
 
+import { log } from "../utils/logger.js";
 import { pathExists } from "../utils/path-exists.js";
 import type { CheckedPath } from "../utils/checked-path.js";
 import { assertInsideProject, type ProjectPathUse } from "../utils/project-path.js";
@@ -220,6 +221,12 @@ export interface AgentConfig {
    * They are left out of the setup picker and setup auto-detection.
    */
   hidden?: boolean;
+  /**
+   * The agent reads its MCP config only from the home folder. Setup and remove
+   * refuse `--project` for it, and project-scope scans skip it, so they never
+   * mistake other agents' shared project files (AGENTS.md, .agents/skills) for it.
+   */
+  globalOnly?: boolean;
   setupDescription?: string;
   mcp: {
     projectPaths: string[];
@@ -584,13 +591,12 @@ const agents = {
   },
 
   // Atlassian Rovo CLI (`rovo`, in beta) replaces Rovo Dev CLI (`acli rovodev`).
-  // It reads MCP servers only from ~/.rovo/mcp.json, so projectPaths is empty
-  // and setupAgent falls back to global. In a project it loads AGENTS.md and
-  // skills from .agents/skills. Few users run it, so it is available only
-  // through `--rovo`.
+  // It reads MCP servers only from ~/.rovo/mcp.json, so it is global-only. Few
+  // users run it, so it is available only through `--rovo`.
   rovo: {
     displayName: "Rovo CLI",
     hidden: true,
+    globalOnly: true,
     mcp: {
       projectPaths: [],
       get globalPaths() {
@@ -604,12 +610,12 @@ const agents = {
     },
     rule: {
       kind: "append",
-      file: (scope) => (scope === "global" ? join(rovoDir(), "AGENTS.md") : "AGENTS.md"),
+      file: () => join(rovoDir(), "AGENTS.md"),
       sectionMarker: "<!-- context7 -->",
     },
     skill: {
       name: "context7-mcp",
-      dir: (scope) => (scope === "global" ? join(rovoDir(), "skills") : join(".agents", "skills")),
+      dir: () => join(rovoDir(), "skills"),
     },
     // Hidden agents are never auto-detected, so detect stays empty.
     detect: { projectPaths: [], globalPaths: [] },
@@ -633,6 +639,26 @@ export function getAgent(name: SetupAgent): AgentConfig {
 }
 
 export const ALL_AGENT_NAMES: SetupAgent[] = Object.keys(agents) as SetupAgent[];
+
+/** False when the agent is global-only and the scope is project. */
+export function supportsScope(agentName: SetupAgent, scope: Scope): boolean {
+  return scope === "global" || !getAgent(agentName).globalOnly;
+}
+
+/**
+ * Reports the selected agents that cannot be set up or removed in this scope.
+ * Returns false (and sets a failing exit code) when there are any.
+ */
+export function checkScopeSupport(agentNames: SetupAgent[], scope: Scope): boolean {
+  const unsupported = agentNames.filter((name) => !supportsScope(name, scope));
+  for (const name of unsupported) {
+    log.error(
+      `${getAgent(name).displayName} reads its config only from your home folder. Run the command again without --project.`
+    );
+  }
+  if (unsupported.length > 0) process.exitCode = 1;
+  return unsupported.length === 0;
+}
 
 /** Agents shown in the setup picker and found by setup auto-detection. */
 export const LISTED_AGENT_NAMES: SetupAgent[] = ALL_AGENT_NAMES.filter(
