@@ -210,7 +210,7 @@ export type CodeOperation = (typeof CODE_OPERATIONS)[number];
 
 /**
  * Ranges of the numeric `ctx7 code` flags. The server rejects a number out of
- * its range with a 400, so the command clamps numbers into these ranges first.
+ * its range with a 400. Reject invalid list offsets to avoid repeating a page.
  */
 export const CODE_LIMITS = {
   context: { min: 0, max: 10 },
@@ -218,6 +218,7 @@ export const CODE_LIMITS = {
   behaviorHeadLimit: { min: 1, max: 5 },
   implementationsHeadLimit: { min: 1, max: 50 },
   offset: { min: 0, max: 10_000 },
+  listOffset: { min: 0, max: Number.MAX_SAFE_INTEGER },
 } as const;
 
 /**
