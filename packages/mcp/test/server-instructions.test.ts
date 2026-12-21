@@ -44,7 +44,8 @@ describe("sessionInstructions", () => {
         docsPreference,
       ]);
       expect(visible).toContain("get-upgrade-guide with both exact versions");
-      expect(visible).toContain("Skip it for version checks alone.");
+      expect(visible).toContain("For migration steps or what changed between versions");
+      expect(visible).toContain("compare version numbers only.");
       if (enabled !== guide) expect(visible).toContain("find-symbol");
     }
     expect(sessionInstructions(new Set(), production)).toBe(SERVER_INSTRUCTIONS);
