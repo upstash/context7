@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { Command } from "commander";
 
-import { registerSetupCommand, SETUP_PICKER_ORDER } from "../commands/setup.js";
+import { registerSetupCommand, setupPickerConfig } from "../commands/setup.js";
 import { registerRemoveCommand } from "../commands/remove.js";
 import { ALL_AGENT_NAMES, LISTED_AGENT_NAMES, getAgent } from "../setup/agents.js";
 
@@ -25,7 +25,21 @@ describe("agent command registry", () => {
   });
 
   test("the picker ranks every listed agent and the T3 shortcut exactly once", () => {
-    expect([...SETUP_PICKER_ORDER].sort()).toEqual([...LISTED_AGENT_NAMES, "t3"].sort());
+    const { choices } = setupPickerConfig(24, 80);
+    expect(choices.map((choice) => choice.value).sort()).toEqual(
+      [...LISTED_AGENT_NAMES, "t3"].sort()
+    );
+  });
+
+  test("the picker reserves wrapped rows for the question, hint and shortcuts", () => {
+    const { choices, pageSize } = setupPickerConfig(18, 16);
+    expect(pageSize).toBe(8);
+    expect(choices[0].description).toContain("↑↓ scroll");
+  });
+
+  test("the picker does not reserve a hint when the choices fit exactly", () => {
+    const { choices } = setupPickerConfig(LISTED_AGENT_NAMES.length + 4, 80);
+    expect(choices[0].description).toBeUndefined();
   });
 
   test("file-specific rule formatting belongs to the agent policy", () => {

@@ -4,6 +4,7 @@ import ora from "ora";
 import { password, select } from "@inquirer/prompts";
 import { readFile } from "fs/promises";
 import { dirname } from "path";
+import { stripVTControlCharacters } from "node:util";
 
 import { log } from "../utils/logger.js";
 import { checkboxWithHover } from "../utils/prompts.js";
@@ -83,8 +84,19 @@ function resolveTransport(options: SetupOptions): Transport {
   return options.stdio ? "stdio" : "http";
 }
 
+const pickerHelp = [
+  ["↑↓", "navigate"],
+  ["space", "select"],
+  ["a", "all"],
+  ["i", "invert"],
+  ["⏎", "submit"],
+]
+  .map(([key, action]) => `${pc.bold(key)} ${pc.dim(action)}`)
+  .join(pc.dim(" • "));
+
 const CHECKBOX_THEME = {
   style: {
+    keysHelpTip: () => pickerHelp,
     highlight: (text: string) => pc.green(text),
     disabledChoice: (text: string) => ` ${pc.dim("◯")} ${pc.dim(text)}`,
   },
@@ -312,7 +324,7 @@ async function resolveCliAuth(apiKey?: string): Promise<void> {
 
 // Rank by total calls per client in mcp_telemetry_daily, Sep 18–Dec 20, 2026.
 // Combine client aliases and keep this snapshot local so setup works offline.
-export const SETUP_PICKER_ORDER: readonly (SetupAgent | "t3")[] = [
+const SETUP_PICKER_ORDER: readonly (SetupAgent | "t3")[] = [
   "codex",
   "claude",
   "opencode",
@@ -326,33 +338,35 @@ export const SETUP_PICKER_ORDER: readonly (SetupAgent | "t3")[] = [
   "t3",
 ];
 
-async function promptAgents(): Promise<SetupAgent[] | null> {
+export function setupPickerConfig(rows: number, columns: number) {
+  const message = "Which agents do you want to set up?";
   const names = SETUP_PICKER_ORDER;
-  // Inquirer paginates by terminal lines, including wrapped labels.
-  const columns = process.stdout.columns || 80;
+  const position = (n: number) => `${n} of ${names.length} · ↑↓ scroll`;
+  const height = (text: string) => Math.ceil(text.length / columns);
   const labels = names.map((value) =>
     value === "t3" ? "T3 Code (Claude Code and Codex providers)" : getAgent(value).displayName
   );
-  const lines = labels.reduce((sum, label) => sum + Math.ceil((label.length + 3) / columns), 0);
-  // Reserve space for the question, spacing, position and keyboard shortcuts.
-  const pageSize = Math.max(1, (process.stdout.rows || 24) - 6);
+
+  // Inquirer wraps the question and each choice with their prefixes. It adds
+  // a spacer and moves the cursor down when the last shortcut fills a row.
+  const helpRows = Math.floor(stripVTControlCharacters(pickerHelp).length / columns) + 1;
+  const available = rows - height(`? ${message}`) - 1 - helpRows;
+  const lines = labels.reduce((sum, label) => sum + height(`   ${label}`), 0);
+  const scroll = lines > available;
+  const pageSize = Math.max(1, available - (scroll ? height(position(names.length)) : 0));
   const choices = names.map((value, index) => ({
     name: labels[index],
     value,
-    description: pageSize < lines ? `${index + 1} of ${names.length} · ↑↓ scroll` : undefined,
+    description: scroll ? position(index + 1) : undefined,
   }));
 
-  const message = "Which agents do you want to set up?";
+  return { message, choices, pageSize, loop: false, theme: CHECKBOX_THEME };
+}
 
+async function promptAgents(): Promise<SetupAgent[] | null> {
   try {
     const selected = await checkboxWithHover(
-      {
-        message,
-        choices,
-        pageSize,
-        loop: false,
-        theme: CHECKBOX_THEME,
-      },
+      setupPickerConfig(process.stdout.rows || 24, process.stdout.columns || 80),
       { getName: (a: SetupAgent | "t3") => (a === "t3" ? "T3 Code" : getAgent(a).displayName) }
     );
     return [
