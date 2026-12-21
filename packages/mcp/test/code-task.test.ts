@@ -504,9 +504,16 @@ describe("over MCP", () => {
     fetchMock.mockResolvedValue(indexing202());
     const { result } = await grep(false);
     expect(calledUrl().searchParams.get("task")).toBeNull();
+    // Without a task the call is the only answer, so the API holds it up to 25 s for the index.
+    expect(calledUrl().searchParams.get("wait")).toBe("25");
     expect(result?.resultType).toBe("complete");
     expect(result?.taskId).toBeUndefined();
     expect(JSON.stringify(result?.content)).toContain("answer from query-docs now");
+    // The answer says when a repeat can succeed: the call just waited, and an identical call
+    // before retryAfter gives the same 202.
+    expect(JSON.stringify(result?.content)).toContain(
+      "call grep-code again after about 60 seconds; a call sooner than that gives this same answer"
+    );
     expect(vi.mocked(recordToolCallTelemetry).mock.calls).toEqual([[CALLER, "not_found"]]);
   });
 
@@ -514,6 +521,8 @@ describe("over MCP", () => {
     fetchMock.mockResolvedValue(indexing202(45, API_TASK));
     const { result } = await grep(true);
     expect(calledUrl().searchParams.get("task")).toBe("1");
+    // A task client gets its task at once and waits in the background, so its call is not held.
+    expect(calledUrl().searchParams.get("wait")).toBe("5");
     expect(result).toMatchObject({
       resultType: "task",
       taskId: TASK,
@@ -538,6 +547,7 @@ describe("over MCP", () => {
     );
     expect(result?.taskId).toBe(TASK);
     expect(calledUrl().searchParams.get("context")).toBe("10");
+    expect(calledUrl().searchParams.get("wait")).toBe("5");
     if (capped)
       expect(result?.statusMessage).toContain(`Maximum context for ${capped} is 10 lines`);
     else expect(result?.statusMessage).not.toContain("Maximum context");
@@ -547,8 +557,50 @@ describe("over MCP", () => {
   test("an API that names no task gives the text, also to a client that declared tasks", async () => {
     fetchMock.mockResolvedValue(indexing202());
     const { result } = await grep(true);
+    // The call asked for a task, so it kept the short wait even though no task came back.
+    expect(calledUrl().searchParams.get("wait")).toBe("5");
     expect(result?.resultType).toBe("complete");
     expect(JSON.stringify(result?.content)).toContain("answer from query-docs now");
+  });
+
+  test("a per-caller rate limit says how long to wait before the same call can succeed", async () => {
+    for (const [retryAfter, wait] of [
+      ["20", "20 seconds"],
+      ["120", "2 minutes"],
+      ["43200", "12 hours"],
+    ] as const) {
+      fetchMock.mockResolvedValueOnce(
+        Response.json(
+          { error: "rate_limited", message: "Too many source code requests in a minute." },
+          { status: 429, headers: { "Retry-After": retryAfter } }
+        )
+      );
+      const { result } = await grep(false);
+      expect(JSON.stringify(result?.content)).toContain(
+        `Too many source code requests in a minute. Do not call a code tool again for about ${wait}: until then every call gives this same answer.`
+      );
+    }
+  });
+
+  test("a rate limit without Retry-After keeps the API's message, and a quota 429 is not changed", async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { error: "rate_limited", message: "Too many source code requests in a minute." },
+        { status: 429 }
+      )
+    );
+    expect(JSON.stringify((await grep(false)).result?.content)).toContain(
+      '"Too many source code requests in a minute."'
+    );
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { error: "index_budget", message: "Try again in an hour." },
+        { status: 429, headers: { "Retry-After": "3600" } }
+      )
+    );
+    expect(JSON.stringify((await grep(false)).result?.content)).toContain(
+      '"Try again in an hour."'
+    );
   });
 
   test("any other answer stays synchronous for a client that declared tasks", async () => {
