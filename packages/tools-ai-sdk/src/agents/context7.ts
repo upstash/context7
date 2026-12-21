@@ -16,8 +16,8 @@ export interface Context7AgentConfig extends ToolLoopAgentSettings<never, ToolSe
  * Context7 documentation search agent
  *
  * The agent follows a multi-step workflow:
- * 1. Resolves library names to Context7 library IDs
- * 2. Fetches documentation for the resolved library
+ * 1. Uses an explicit Context7 library ID or resolves a library name
+ * 2. Fetches documentation for that ID
  * 3. Provides answers with code examples
  *
  * @example
