@@ -93,6 +93,10 @@ export function resolvePiAgentDir(
   return override;
 }
 
+function rovoDir(): string {
+  return join(homedir(), ".rovo");
+}
+
 /** Where setup and remove act: the current project, or the user's own config. */
 export type Scope = "project" | "global";
 
@@ -575,6 +579,42 @@ const agents = {
       projectPaths: [".pi"],
       get globalPaths() {
         return [resolvePiAgentDir()];
+      },
+    },
+  },
+
+  // Atlassian Rovo CLI (`rovo`, in beta) replaces Rovo Dev CLI (`acli rovodev`).
+  // It reads MCP servers only from ~/.rovo/mcp.json, so projectPaths is empty
+  // and setupAgent falls back to global. In a project it loads AGENTS.md and
+  // skills from .agents/skills. Few users run it, so it is available only
+  // through `--rovo`.
+  rovo: {
+    displayName: "Rovo CLI",
+    hidden: true,
+    mcp: {
+      projectPaths: [],
+      get globalPaths() {
+        return [join(rovoDir(), "mcp.json")];
+      },
+      configKey: "mcpServers",
+      buildEntry: (auth, transport, mcpUrl) =>
+        transport === "stdio"
+          ? { ...stdioEntry(auth), transport: "stdio" }
+          : withHeaders({ url: mcpUrl, transport: "http" }, auth),
+    },
+    rule: {
+      kind: "append",
+      file: (scope) => (scope === "global" ? join(rovoDir(), "AGENTS.md") : "AGENTS.md"),
+      sectionMarker: "<!-- context7 -->",
+    },
+    skill: {
+      name: "context7-mcp",
+      dir: (scope) => (scope === "global" ? join(rovoDir(), "skills") : join(".agents", "skills")),
+    },
+    detect: {
+      projectPaths: [],
+      get globalPaths() {
+        return [rovoDir()];
       },
     },
   },

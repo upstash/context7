@@ -30,6 +30,7 @@ ctx7 setup --vscode-insiders
 ctx7 setup --devin
 ctx7 setup --copilot
 ctx7 setup --pi
+ctx7 setup --rovo
 ctx7 setup --t3
 ```
 
@@ -149,6 +150,7 @@ ctx7 setup --vscode-insiders
 ctx7 setup --devin
 ctx7 setup --copilot
 ctx7 setup --pi
+ctx7 setup --rovo
 
 # Use an existing API key instead of OAuth
 ctx7 setup --api-key YOUR_API_KEY
