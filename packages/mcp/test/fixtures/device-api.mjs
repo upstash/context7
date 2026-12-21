@@ -18,11 +18,16 @@ globalThis.fetch = async (input, init) => {
     }
     return Response.json({ error: "invalid_grant" }, { status: 400 });
   }
-  if (pathname === "/api/v2/mcp/experimental-tools") return Response.json([]);
+  const auth = new Headers(init.headers).get("authorization");
+  if (pathname === "/api/v2/mcp/experimental-tools") {
+    return Response.json({
+      all: false,
+      tools: auth === "Bearer ctx7sk-fixture" ? ["code-tools"] : [],
+    });
+  }
   if (searchParams.get("query") === "burst") {
     return Response.json({ message: "Too many requests" }, { status: 429 });
   }
-  const auth = new Headers(init.headers).get("authorization");
   if (auth === "Bearer ctx7sk-revoked") {
     return Response.json({ error: "invalid_api_key", message: "Invalid key" }, { status: 401 });
   }

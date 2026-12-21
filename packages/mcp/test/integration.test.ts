@@ -3560,6 +3560,26 @@ describe("local monthly quota sign-in", () => {
     }
   }, 30000);
 
+  test.for([
+    ["ctx7sk-fixture", "Authorized docs", true],
+    ["ctx7sk-revoked", "Monthly quota exceeded.", false],
+  ] as const)(
+    "Cursor uses the saved key for discovery and lookups without prompting (%s)",
+    async ([key, expected, signedIn], { onTestFinished }) => {
+      const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+      onTestFinished(() => rm(dir, { recursive: true, force: true }));
+      await mkdir(path.join(dir, "context7"));
+      await writeFile(path.join(dir, "context7/mcp-key"), key, { mode: 0o600 });
+      const { client, prompts } = await connectLocal(dir, "cursor");
+      onTestFinished(() => client.close());
+      expect((await client.listTools()).tools.some((tool) => tool.name === "grep-code")).toBe(
+        signedIn
+      );
+      expect(await client.callTool(lookup)).toMatchObject({ content: [{ text: expected }] });
+      expect(prompts).toEqual([]);
+    }
+  );
+
   test("recovers from a revoked device key and can sign in again", async ({ onTestFinished }) => {
     const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
     onTestFinished(() => rm(dir, { recursive: true, force: true }));

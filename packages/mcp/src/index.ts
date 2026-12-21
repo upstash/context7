@@ -2,8 +2,7 @@
 
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { Context7StdioTransport } from "./lib/stdio-transport.js";
-import { supportsDeviceLogin } from "./lib/auth/sign-in-mode.js";
-import { localDeviceLogin } from "./lib/auth/device-login.js";
+import { localDeviceLogin, type DeviceLogin } from "./lib/auth/device-login.js";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import {
   McpServer,
@@ -189,7 +188,7 @@ const requestContext = new AsyncLocalStorage<ClientContext>();
 let instructionsExperiment = createInstructionsExperiment(undefined);
 
 // Global state for stdio mode only
-let stdio: { key?: string; login?: ReturnType<typeof localDeviceLogin> } = {};
+let stdio: { key?: string; login?: DeviceLogin } = {};
 function stdioKey() {
   return stdio.key ?? stdio.login?.key;
 }
@@ -212,10 +211,9 @@ function getClientContext(toolCtx: ServerContext): ClientContext {
   }
 
   // stdio mode: envelope (modern clients) or globals (legacy initialize)
-  const clientInfo = requestClientInfo ?? stdioClientInfo;
   return {
-    apiKey: supportsDeviceLogin(clientInfo?.ide) ? stdioKey() : stdio.key,
-    clientInfo,
+    apiKey: stdioKey(),
+    clientInfo: requestClientInfo ?? stdioClientInfo,
     transport: "stdio",
     sessionId: stdioSessionId,
     conversationId,

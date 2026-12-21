@@ -29,6 +29,7 @@ export function withQuotaSignIn<Args>(
   device?: DeviceLogin
 ) {
   return async (args: Args, tool: ServerContext) => {
+    // All local clients can reuse a saved key. Only interactive clients can start or resume login.
     const login = device && supportsDeviceLogin(context(tool).clientInfo?.ide) ? device : undefined;
     const stopped = await login?.resume(tool.mcpReq);
     if (stopped) return stopped;
@@ -41,18 +42,18 @@ export function withQuotaSignIn<Args>(
     let result = await lookup(args, ctx);
     // At most one attempt per effective key. A revoked device key can require
     // both an anonymous lookup and a final lookup after approval.
-    if (login) {
+    if (device) {
       const tried = new Set([ctx.apiKey]);
       while (tried.size < 3) {
-        if (result.signIn === "invalid-key" && ctx.apiKey) login.rejectKey(ctx.apiKey);
-        else if (result.signIn === "quota" && !login.key) {
+        if (result.signIn === "invalid-key" && ctx.apiKey) device.rejectKey(ctx.apiKey);
+        else if (result.signIn === "quota" && login && !login.key) {
           const reply = await login.prompt(ctx, tool.mcpReq, server.server);
           if (reply) {
             recordToolCallTelemetry(ctx, "error");
             return reply;
           }
         }
-        if (!result.signIn || result.signIn === "nudge" || tried.has(login.key)) break;
+        if (!result.signIn || result.signIn === "nudge" || tried.has(device.key)) break;
         ctx = current();
         tried.add(ctx.apiKey);
         result = await lookup(args, ctx);
