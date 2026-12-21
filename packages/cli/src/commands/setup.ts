@@ -344,20 +344,23 @@ export function setupPickerConfig(rows: number, columns: number) {
   const position = (n: number) => `${n} of ${names.length} · ↑↓ scroll`;
   const height = (text: string) => Math.ceil(text.length / columns);
   const labels = names.map((value) =>
-    value === "t3" ? "T3 Code (Claude Code and Codex providers)" : getAgent(value).displayName
+    value === "t3" ? "T3 Code (Claude Code + Codex)" : getAgent(value).displayName
   );
 
   // Inquirer wraps the question and each choice with their prefixes. It adds
   // a spacer and moves the cursor down when the last shortcut fills a row.
   const helpRows = Math.floor(stripVTControlCharacters(pickerHelp).length / columns) + 1;
   const available = rows - height(`? ${message}`) - 1 - helpRows;
-  const lines = labels.reduce((sum, label) => sum + height(`   ${label}`), 0);
-  const scroll = lines > available;
-  const pageSize = Math.max(1, available - (scroll ? height(position(names.length)) : 0));
+  const choiceRows = labels.map((label) => height(`   ${label}`));
+  const lines = choiceRows.reduce((sum, rows) => sum + rows, 0);
+  const hintRows = height(position(names.length));
+  // Give the active choice priority over the hint, even when its label wraps.
+  const showHint = lines > available && available - hintRows >= Math.max(...choiceRows);
+  const pageSize = Math.max(1, available - (showHint ? hintRows : 0));
   const choices = names.map((value, index) => ({
     name: labels[index],
     value,
-    description: scroll ? position(index + 1) : undefined,
+    description: showHint ? position(index + 1) : undefined,
   }));
 
   return { message, choices, pageSize, loop: false, theme: CHECKBOX_THEME };

@@ -37,6 +37,12 @@ describe("agent command registry", () => {
     expect(choices[0].description).toContain("↑↓ scroll");
   });
 
+  test.each([10, 11])("the picker keeps choice rows ahead of the hint at %i×16", (rows) => {
+    const { choices, pageSize } = setupPickerConfig(rows, 16);
+    expect(pageSize).toBe(rows - 8);
+    expect(choices.every((choice) => choice.description === undefined)).toBe(true);
+  });
+
   test("the picker does not reserve a hint when the choices fit exactly", () => {
     const { choices } = setupPickerConfig(LISTED_AGENT_NAMES.length + 4, 80);
     expect(choices[0].description).toBeUndefined();
