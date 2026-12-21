@@ -9,7 +9,7 @@ import {
   QUERY_DOCS_TOOL,
   RESOLVE_LIBRARY_ID_TOOL,
   CODE_TOOLS,
-  CODE_TOOL_NAMES,
+  MCP_TOOL_NAMES,
   DIFF_CODE_TOOL,
   SUBMIT_DOCS_FEEDBACK_TOOL,
   type ExperimentalToolSet,
@@ -21,27 +21,22 @@ export const DOCS_FEEDBACK_INSTRUCTIONS = `After you answer a question with docu
 
 const docsFeedbackSchema = z.object({
   tool: z
-    .enum([
-      QUERY_DOCS_TOOL,
-      RESOLVE_LIBRARY_ID_TOOL,
-      ...CODE_TOOL_NAMES,
-      DIFF_CODE_TOOL,
-      GET_UPGRADE_GUIDE_TOOL,
-    ])
+    .enum(MCP_TOOL_NAMES.filter((name) => name !== SUBMIT_DOCS_FEEDBACK_TOOL))
     .optional()
+    .catch(undefined)
     .describe("The tool whose result you are rating. Omit if unknown."),
   libraryId: z
     .string()
     .describe(
-      "The Context7-compatible library ID the feedback is about, as passed to 'query-docs' (e.g., '/vercel/next.js')."
+      "The ID of a Context7 library you can access (e.g., '/vercel/next.js'). For a repository, use the matching ID from 'resolve-library-id'. Skip feedback if no library matches."
     ),
-  query: z.string().optional().describe("The 'query-docs' query the feedback is about."),
+  query: z.string().optional().describe("The query that produced the result."),
   score: z
     .number()
     .int()
     .min(0)
     .max(5)
-    .describe("How well the docs answered the question, from 0 (useless) to 5 (fully)."),
+    .describe("How well the result answered the question, from 0 (useless) to 5 (fully)."),
   issue: z
     .enum(["missing", "outdated", "incorrect", "irrelevant", "other"])
     .optional()
