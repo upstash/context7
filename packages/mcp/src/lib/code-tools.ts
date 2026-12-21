@@ -787,7 +787,7 @@ export function registerCodeTools(
     GREP_CODE_TOOL,
     {
       title: "Grep Repository Source Code",
-      description: `Searches the contents of a repository's source files at one version (by default the one its Context7 docs describe, or the default branch head), like ripgrep on a checkout of that version. Use it when the docs do not answer an exact question: a signature or type, a default value, an option name, where an error message comes from, or how something works inside. Use query-docs for how-to and setup questions.
+      description: `Use first for exact text, error messages and regexes in a library's source. Copy a given tag exactly; omit version if none is given. Searches the contents of a repository's source files at one version (by default the one its Context7 docs describe, or the default branch head), like ripgrep on a checkout of that version. Use it when the docs do not answer an exact question: a signature or type, a default value, an option name, where an error message comes from, or how something works inside. Use query-docs for how-to and setup questions.
 
 - Full regex syntax (RE2: no lookaround or backreferences), e.g. "log.*Error" or "function\\\\s+\\\\w+". Escape literal braces and parentheses, or set -F
 - Search one identifier or one exact phrase, not several keywords; join alternatives with |
@@ -852,7 +852,7 @@ export function registerCodeTools(
     FIND_SYMBOL_TOOL,
     {
       title: "Find Repository Symbol",
-      description: `Code navigation by symbol name in a repository's source at one version (by default the one its Context7 docs describe, or the default branch head), like an editor's go-to-definition on a checkout of that version.
+      description: `Use first for who calls a function (operation references), where a symbol is defined or implemented (definition), and what a file declares (outline). Copy a given tag exactly; omit version if none is given. Code navigation by symbol name in a repository's source at one version (by default the one its Context7 docs describe, or the default branch head), like an editor's go-to-definition on a checkout of that version.
 
 operation:
 - definition: where a symbol is defined, e.g. "createClient", "Client.send" or "tokio::time::timeout". Optional path: a library file that uses the symbol, to pick the right definition
@@ -887,7 +887,7 @@ export function registerDiffCodeTool(
     DIFF_CODE_TOOL,
     {
       title: "Diff Repository Versions",
-      description: `Compares a repository's source between two versions (git tags), like git diff on the two checkouts: which exported functions, classes and types were added, removed or changed, and the code change. Use it for the exact changes in the source: whether a function, type or option was renamed, removed or changed its signature between two versions, or what changed in one file. For the migration steps of an upgrade (breaking changes, codemods, deprecations from the release notes), use ${GET_UPGRADE_GUIDE_TOOL} when it is listed. Pass the older tag in base and the newer one in version.
+      description: `Use first for what changed between two releases or since a tag. Copy a given tag exactly; omit version if none is given. Compares a repository's source between two versions (git tags), like git diff on the two checkouts: which exported functions, classes and types were added, removed or changed, and the code change. Use it for the exact changes in the source: whether a function, type or option was renamed, removed or changed its signature between two versions, or what changed in one file. For the migration steps of an upgrade (breaking changes, codemods, deprecations from the release notes), use ${GET_UPGRADE_GUIDE_TOOL} when it is listed. Pass the older tag in base and the newer one in version.
 
 - view: "api" lists changed symbols, possibly breaking ones first (default); "name-status" or "stat" lists changed files; "patch" shows the unified diff
 - only_breaking with view "api" gives the short list of possibly breaking changes. "Possibly breaking" comes from signatures only

@@ -58,6 +58,7 @@ Choose the first available tool that answers the question.
 - Public API, setup or examples: resolve-library-id unless given an ID, then query-docs with the requested version. After using docs, submit-docs-feedback once per library with a score from 0 to 5 and a comment.
 - Migration steps: get-upgrade-guide. Exact changes between tags: diff-code.
 - Upstream source: pass owner/repo and tag. Definitions, references or file outline: find-symbol. Exact text or regex: grep-code. File names: glob-code. Known lines: read-code.
+For source questions with owner/repo, start directly with find-symbol (callers: references, implementation: definition) or diff-code (release changes). For package names resolve first. Copy tags exactly. Omit version if unspecified. For usage or setup use query-docs.
 
 Reuse commits and target IDs. Check gaps in source. If indexing, use docs without waiting. State uncertainties.
 
