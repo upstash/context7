@@ -2,7 +2,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { McpServer, CLIENT_CAPABILITIES_META_KEY } from "@modelcontextprotocol/server";
+import {
+  McpServer,
+  CLIENT_CAPABILITIES_META_KEY,
+  InMemoryTransport,
+} from "@modelcontextprotocol/server";
 import { DeviceLogin } from "../src/lib/auth/device-login.js";
 
 // Vitest fakes global timers, but not the node:timers/promises bindings.
@@ -67,6 +71,48 @@ test("only opens the prefilled link after consent and keeps polling after the to
   await vi.advanceTimersByTimeAsync(5000);
   expect(login.key).toBe("ctx7sk-approved");
   expect(new DeviceLogin().key).toBe(login.key);
+});
+
+test.each([
+  ["url", claude],
+  ["form", codex],
+])("a legacy %s prompt can be approved minutes later", async (_mode, ctx) => {
+  const [client, transport] = InMemoryTransport.createLinkedPair();
+  client.onmessage = (message) => {
+    if (!("method" in message) || message.method !== "elicitation/create" || !("id" in message))
+      return;
+    const { id } = message;
+    setTimeout(() => {
+      const result = { action: "accept", content: { choice: "Approve" } };
+      void client.send({ jsonrpc: "2.0", id, result });
+    }, 9 * 60_000);
+  };
+  const server = new McpServer({ name: "test", version: "1" });
+  await server.connect(transport);
+  await client.start();
+  await client.send({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: {
+      protocolVersion: "2025-11-25",
+      capabilities: { elicitation: { form: {}, url: {} } },
+      clientInfo: { name: "test", version: "1" },
+    },
+  });
+  await vi.waitFor(() => expect(server.server.getClientCapabilities()).toBeDefined());
+
+  api.mockResolvedValueOnce(Response.json({ access_token: "ctx7sk-approved" }));
+  const login = new DeviceLogin();
+  const answer = login.lookup(ctx, {}, server.server, async ({ apiKey }) =>
+    apiKey
+      ? { data: "docs", outcome: "success" }
+      : { data: "blocked", outcome: "error", signIn: "quota" }
+  );
+  await vi.advanceTimersByTimeAsync(9 * 60_000 + 5000);
+  expect(await answer).toMatchObject({ result: { data: "docs" } });
+  expect(login.key).toBe("ctx7sk-approved");
+  await server.close();
 });
 
 test("concurrent lookups wait for the existing sign-in prompt", async () => {

@@ -219,7 +219,10 @@ export class DeviceLogin {
           signin.params.mode === "url"
             ? { ...signin.params, elicitationId: randomUUID() }
             : signin.params;
-        const answer = await legacy.elicitInput(params);
+        // The SDK gives up after 60 seconds by default. Wait as long as the code is valid,
+        // since the user may be away while an agent runs.
+        const timeout = this.attempt.expires - Date.now();
+        const answer = await legacy.elicitInput(params, { timeout });
         const notify =
           params.mode === "url" && answer.action === "accept"
             ? legacy.createElicitationCompletionNotifier(params.elicitationId)
