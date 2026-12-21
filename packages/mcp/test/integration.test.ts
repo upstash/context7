@@ -1743,6 +1743,7 @@ describe("experimental tools", () => {
     feedbackBodies.length = 0;
     requests.length = 0;
     const feedback = {
+      tool: "grep-code",
       libraryId: "/vercel/next.js",
       query: "app router caching",
       score: 2,
