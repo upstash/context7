@@ -190,10 +190,19 @@ describe("@upstash/context7-tools-ai-sdk", () => {
       expect(SYSTEM_PROMPT.length).toBeGreaterThan(0);
     });
 
-    test("should export AGENT_PROMPT", () => {
-      expect(AGENT_PROMPT).toBeDefined();
-      expect(typeof AGENT_PROMPT).toBe("string");
-      expect(AGENT_PROMPT).toContain("Context7");
+    test("AGENT_PROMPT names both inputs in the resolver step", () => {
+      const resolver = AGENT_PROMPT.split("\n\n").find((step) => step.includes("resolveLibraryId"));
+      expect(resolver).toBeDefined();
+      expect(resolver).toMatch(/\blibraryName\b/);
+      expect(resolver).toMatch(/\bquery\b/);
+    });
+
+    test("AGENT_PROMPT skips resolution for both explicit ID formats", () => {
+      const directLookup = AGENT_PROMPT.split("\n\n").find((step) => step.includes("/org/project"));
+      expect(directLookup).toBeDefined();
+      expect(directLookup).toMatch(/\/org\/project\b(?!\/)/);
+      expect(directLookup).toContain("/org/project/version");
+      expect(directLookup).toMatch(/\bskip\b/i);
     });
 
     test("should export RESOLVE_LIBRARY_ID_DESCRIPTION", () => {
