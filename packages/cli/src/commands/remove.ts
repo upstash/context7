@@ -6,6 +6,7 @@ import { log } from "../utils/logger.js";
 import { trackEvent } from "../utils/tracking.js";
 import {
   ALL_AGENT_NAMES,
+  checkScopeSupport,
   LISTED_AGENT_NAMES,
   agentOptionKey,
   type AgentOptionKey,
@@ -14,6 +15,7 @@ import {
   mcpTarget,
   ruleTarget,
   skillsTarget,
+  supportsScope,
   type Scope,
   type SetupAgent,
 } from "../setup/agents.js";
@@ -153,7 +155,7 @@ async function promptModes(modes: UninstallMode[]): Promise<UninstallMode[] | nu
 
 async function resolveAgents(options: UninstallOptions, scope: Scope): Promise<SetupAgent[]> {
   const explicit = getSelectedAgents(options);
-  if (explicit.length > 0) return explicit;
+  if (explicit.length > 0) return checkScopeSupport(explicit, scope) ? explicit : [];
 
   const detected = await detectConfiguredAgents(scope);
   if (detected.length > 0 && options.yes) return detected;
@@ -262,6 +264,7 @@ async function detectConfiguredAgents(scope: Scope): Promise<SetupAgent[]> {
   const detected: SetupAgent[] = [];
 
   for (const agent of ALL_AGENT_NAMES) {
+    if (!supportsScope(agent, scope)) continue;
     if (await hasAnyContext7Artifacts(agent, scope)) {
       detected.push(agent);
     }
@@ -420,7 +423,7 @@ async function findSharedSkillUsers(
   const users = new Map<string, string[]>();
 
   for (const other of ALL_AGENT_NAMES) {
-    if (removing.includes(other)) continue;
+    if (removing.includes(other) || !supportsScope(other, scope)) continue;
     const skills = skillsTarget(other, scope);
     if (!removingDirs.has(skills.path)) continue;
 

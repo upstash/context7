@@ -21,6 +21,7 @@ import {
   AUTH_MODE_LABELS,
   type Scope,
   ALL_AGENT_NAMES,
+  checkScopeSupport,
   LISTED_AGENT_NAMES,
   agentOptionKey,
   type AgentOptionKey,
@@ -343,7 +344,7 @@ async function promptAgents(): Promise<SetupAgent[] | null> {
 
 async function resolveAgents(options: SetupOptions, scope: Scope): Promise<SetupAgent[]> {
   const explicit = getSelectedAgents(options);
-  if (explicit.length > 0) return explicit;
+  if (explicit.length > 0) return checkScopeSupport(explicit, scope) ? explicit : [];
 
   const detected = await detectAgents(scope);
 
