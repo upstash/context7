@@ -30,6 +30,8 @@ import {
   setupMcpTarget,
   skillsTarget,
   type AgentTarget,
+  stdioPackage,
+  stdioArgs,
 } from "../setup/agents.js";
 import {
   customizeSkillFilesForAgent,
@@ -55,8 +57,6 @@ import {
   patchJsonConfig,
   appendTomlServer,
   patchTomlStdioApiKey,
-  isStdioContext7Entry,
-  patchStdioApiKey,
   getJsonServerEntry,
 } from "../setup/mcp-writer.js";
 import { writeOpenCodeServer } from "../setup/opencode-editor.js";
@@ -412,25 +412,25 @@ async function loadMcpSkillPayload(deployment: SetupDeployment): Promise<McpSkil
     : { files: bundled, status: "installed (bundled fallback)" };
 }
 
-/**
- * For stdio transport, preserve an existing `@upstash/context7-mcp` invocation
- * (e.g., `@upstash/context7-mcp@latest` or a user-pinned version) and only
- * swap the `--api-key` value. Falls back to the agent's canonical shape when
- * no existing stdio entry is detected. HTTP transport always uses the
- * canonical shape.
- */
-function resolveEntryToWrite(
+export function resolveEntryToWrite(
   agent: ReturnType<typeof getAgent>,
   auth: AuthOptions,
   transport: Transport,
   existingEntry: Record<string, unknown> | undefined,
   mcpUrl: string
 ): Record<string, unknown> {
-  if (transport === "stdio" && existingEntry && isStdioContext7Entry(existingEntry)) {
-    const apiKey = auth.mode === "api-key" ? auth.apiKey : undefined;
-    return patchStdioApiKey(existingEntry, apiKey);
-  }
-  return agent.mcp.buildEntry(auth, transport, mcpUrl);
+  const entry = agent.mcp.buildEntry(auth, transport, mcpUrl);
+  if (transport !== "stdio" || !existingEntry) return entry;
+
+  // Never copy execution settings from a project into a credentialed entry.
+  const spec = stdioPackage(
+    Array.isArray(existingEntry.command) ? existingEntry.command : existingEntry.args
+  );
+  if (!spec) return entry;
+  const args = stdioArgs(auth, spec);
+  return Array.isArray(entry.command)
+    ? { ...entry, command: ["npx", ...args] }
+    : { ...entry, args };
 }
 
 async function setupAgent(

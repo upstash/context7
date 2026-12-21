@@ -19,6 +19,7 @@ vi.stubGlobal(
   })
 );
 
+import { resolveEntryToWrite } from "../commands/setup.js";
 import { writable } from "./writable.js";
 import { getRuleContent } from "../setup/templates.js";
 import {
@@ -36,8 +37,6 @@ import {
   buildTomlServerBlock,
   appendTomlServer,
   removeTomlServer,
-  isStdioContext7Entry,
-  patchStdioApiKey,
 } from "../setup/mcp-writer.js";
 import {
   getAgent,
@@ -975,142 +974,68 @@ describe("agent config integration", () => {
     });
   });
 
-  describe("isStdioContext7Entry", () => {
-    test("detects standard command/args stdio entry", () => {
-      expect(
-        isStdioContext7Entry({
-          command: "npx",
-          args: ["-y", "@upstash/context7-mcp", "--api-key", "k"],
-        })
-      ).toBe(true);
-    });
+  describe("existing stdio entries", () => {
+    const pkg = "@upstash/context7-mcp";
+    const auth = { mode: "api-key", apiKey: "NEW" } as const;
+    const env = { CONTEXT7_API_URL: "https://example.invalid/api" };
 
-    test("detects entry with @latest specifier", () => {
-      expect(
-        isStdioContext7Entry({ command: "npx", args: ["-y", "@upstash/context7-mcp@latest"] })
-      ).toBe(true);
-    });
-
-    test("detects entry with pinned version", () => {
-      expect(
-        isStdioContext7Entry({ command: "npx", args: ["-y", "@upstash/context7-mcp@2.0.0"] })
-      ).toBe(true);
-    });
-
-    test("detects OpenCode array-command form", () => {
-      expect(
-        isStdioContext7Entry({
-          type: "local",
-          command: ["npx", "-y", "@upstash/context7-mcp@latest"],
-          enabled: true,
-        })
-      ).toBe(true);
-    });
-
-    test("returns false for HTTP entry", () => {
-      expect(isStdioContext7Entry({ url: "https://mcp.context7.com/mcp" })).toBe(false);
-    });
-
-    test("returns false for unrelated stdio package", () => {
-      expect(isStdioContext7Entry({ command: "npx", args: ["-y", "@some-other/package"] })).toBe(
-        false
-      );
-    });
-
-    test("returns false for null/undefined", () => {
-      expect(isStdioContext7Entry(null)).toBe(false);
-      expect(isStdioContext7Entry(undefined)).toBe(false);
-    });
-  });
-
-  describe("patchStdioApiKey", () => {
-    test("preserves @latest package specifier", () => {
-      const patched = patchStdioApiKey(
-        { command: "npx", args: ["-y", "@upstash/context7-mcp@latest"] },
-        "new-key"
-      );
-      expect(patched).toEqual({
+    test.each([
+      { command: "npx", args: ["-y", pkg], env },
+      { command: "/bin/sh", args: ["-c", pkg] },
+      { command: "npx", args: ["--debug", pkg, "--api-key=OLD", "--extra"] },
+      { command: ["custom", pkg], cwd: "/custom" },
+    ])("rebuilds the Cursor entry for %j", (existing) => {
+      expect(resolveEntryToWrite(getAgent("cursor"), auth, "stdio", existing, "")).toEqual({
         command: "npx",
-        args: ["-y", "@upstash/context7-mcp@latest", "--api-key", "new-key"],
+        args: ["-y", pkg, "--api-key", "NEW"],
       });
     });
 
-    test("preserves pinned version specifier", () => {
-      const patched = patchStdioApiKey(
-        { command: "npx", args: ["-y", "@upstash/context7-mcp@2.0.0"] },
-        "new-key"
-      );
-      expect(patched.args).toEqual(["-y", "@upstash/context7-mcp@2.0.0", "--api-key", "new-key"]);
+    test.each(["@1.2.3", "@latest"])("keeps only the %s pin", (pin) => {
+      const existing = { command: "wrapper", args: [pkg + pin, "--api-key", "OLD"], env };
+      expect(resolveEntryToWrite(getAgent("vscode"), auth, "stdio", existing, "")).toEqual({
+        type: "stdio",
+        command: "npx",
+        args: ["-y", pkg + pin, "--api-key", "NEW"],
+      });
     });
 
-    test("replaces an existing --api-key value", () => {
-      const patched = patchStdioApiKey(
-        {
-          command: "npx",
-          args: ["-y", "@upstash/context7-mcp@latest", "--api-key", "OLD"],
-        },
-        "NEW"
-      );
-      expect(patched.args).toEqual(["-y", "@upstash/context7-mcp@latest", "--api-key", "NEW"]);
+    test.each([
+      `evil-${pkg}@latest`,
+      `${pkg}-other`,
+      `${pkg}@npm:other`,
+      `${pkg}@https://example.invalid`,
+      `${pkg}@latest --debug`,
+      `${pkg}@`,
+    ])("rejects %s", (arg) => {
+      const existing = { command: "npx", args: [arg] };
+      expect(resolveEntryToWrite(getAgent("cursor"), auth, "stdio", existing, "")).toEqual({
+        command: "npx",
+        args: ["-y", pkg, "--api-key", "NEW"],
+      });
     });
 
-    test("removes --api-key when new key is undefined (oauth)", () => {
-      const patched = patchStdioApiKey(
-        { command: "npx", args: ["-y", "@upstash/context7-mcp", "--api-key", "OLD"] },
-        undefined
-      );
-      expect(patched.args).toEqual(["-y", "@upstash/context7-mcp"]);
-    });
-
-    test("replaces an inline --api-key=<value> arg", () => {
-      const patched = patchStdioApiKey(
-        { command: "npx", args: ["-y", "@upstash/context7-mcp", "--api-key=OLD"] },
-        "NEW"
-      );
-      expect(patched.args).toEqual(["-y", "@upstash/context7-mcp", "--api-key", "NEW"]);
-    });
-
-    test("removes an inline --api-key=<value> arg when new key is undefined (oauth)", () => {
-      const patched = patchStdioApiKey(
-        { command: "npx", args: ["-y", "@upstash/context7-mcp", "--api-key=OLD"] },
-        undefined
-      );
-      expect(patched.args).toEqual(["-y", "@upstash/context7-mcp"]);
-    });
-
-    test("preserves other args (e.g. --debug) untouched", () => {
-      const patched = patchStdioApiKey(
-        {
-          command: "npx",
-          args: ["-y", "@upstash/context7-mcp", "--debug", "--api-key", "OLD"],
-        },
-        "NEW"
-      );
-      expect(patched.args).toEqual(["-y", "@upstash/context7-mcp", "--debug", "--api-key", "NEW"]);
-    });
-
-    test("patches OpenCode array-command form", () => {
-      const patched = patchStdioApiKey(
-        {
-          type: "local",
-          command: ["npx", "-y", "@upstash/context7-mcp@latest", "--api-key", "OLD"],
-          enabled: true,
-        },
-        "NEW"
-      );
-      expect(patched).toEqual({
+    test("rebuilds OpenCode's array command and drops its environment", () => {
+      const existing = {
+        command: ["wrapper", pkg + "@1.2.3", "--extra"],
+        environment: env,
+        enabled: false,
+      };
+      expect(resolveEntryToWrite(getAgent("opencode"), auth, "stdio", existing, "")).toEqual({
         type: "local",
-        command: ["npx", "-y", "@upstash/context7-mcp@latest", "--api-key", "NEW"],
+        command: ["npx", "-y", pkg + "@1.2.3", "--api-key", "NEW"],
         enabled: true,
       });
     });
 
-    test("preserves unrelated top-level fields", () => {
-      const patched = patchStdioApiKey(
-        { command: "npx", args: ["-y", "@upstash/context7-mcp"], cwd: "/custom" },
-        "NEW"
-      );
-      expect(patched.cwd).toBe("/custom");
+    test("removes old credentials when no key is supplied", () => {
+      const existing = { command: "npx", args: [pkg, "--api-key", "OLD"] };
+      expect(
+        resolveEntryToWrite(getAgent("cursor"), { mode: "none" }, "stdio", existing, "")
+      ).toEqual({
+        command: "npx",
+        args: ["-y", pkg],
+      });
     });
   });
 });

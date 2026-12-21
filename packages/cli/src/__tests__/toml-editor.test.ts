@@ -10,23 +10,25 @@ const PACKAGE = "@upstash/context7-mcp";
 interface RotationCase {
   name: string;
   source: string;
-  oldToken: string;
+  pin: string;
 }
 
-const rotation = (name: string, source: string, oldToken = '"OLD"'): RotationCase => ({
+const rotation = (name: string, source: string, pin = ""): RotationCase => ({
   name,
   source,
-  oldToken,
+  pin,
 });
 
 const rotations: RotationCase[] = [
   rotation(
     "single-line array",
-    `[mcp_servers.context7]\ncommand = "npx"\nargs = ["-y", "${PACKAGE}@latest", "--api-key", "OLD"]\n`
+    `[mcp_servers.context7]\ncommand = "npx"\nargs = ["-y", "${PACKAGE}@latest", "--api-key", "OLD"]\n`,
+    "@latest"
   ),
   rotation(
     "multiline array with trailing comma",
-    `[mcp_servers.context7]\nargs = [\n  "-y",\n  "${PACKAGE}@latest",\n  "--api-key",\n  "OLD",\n]\n`
+    `[mcp_servers.context7]\nargs = [\n  "-y",\n  "${PACKAGE}@latest",\n  "--api-key",\n  "OLD",\n]\n`,
+    "@latest"
   ),
   rotation(
     "multiline array without trailing comma",
@@ -35,8 +37,7 @@ const rotations: RotationCase[] = [
   rotation("CRLF input", `[mcp_servers.context7]\r\nargs = ["${PACKAGE}", "--api-key", "OLD"]\r\n`),
   rotation(
     "literal API key",
-    `[mcp_servers.context7]\nargs = ["${PACKAGE}", "--api-key", 'OLD']\n`,
-    "'OLD'"
+    `[mcp_servers.context7]\nargs = ["${PACKAGE}", "--api-key", 'OLD']\n`
   ),
   rotation(
     "quoted server key",
@@ -72,7 +73,8 @@ const rotations: RotationCase[] = [
   ),
   rotation(
     "pinned package version",
-    `[mcp_servers.context7]\nargs = ["${PACKAGE}@0.6.0", "--api-key", "OLD"]\n`
+    `[mcp_servers.context7]\nargs = ["${PACKAGE}@0.6.0", "--api-key", "OLD"]\n`,
+    "@0.6.0"
   ),
   rotation(
     "unversioned package",
@@ -88,17 +90,16 @@ const rotations: RotationCase[] = [
   ),
   rotation(
     "Unicode escape in old key",
-    `[mcp_servers.context7]\nargs = ["${PACKAGE}", "--api-key", "OLD\\u0021"]\n`,
-    '"OLD\\u0021"'
+    `[mcp_servers.context7]\nargs = ["${PACKAGE}", "--api-key", "OLD\\u0021"]\n`
   ),
   rotation(
     "escaped backslash in old key",
-    `[mcp_servers.context7]\nargs = ["${PACKAGE}", "--api-key", "OLD\\\\KEY"]\n`,
-    '"OLD\\\\KEY"'
+    `[mcp_servers.context7]\nargs = ["${PACKAGE}", "--api-key", "OLD\\\\KEY"]\n`
   ),
   rotation(
     "Unicode package escape",
-    `[mcp_servers.context7]\nargs = ["@upstash/context7-mcp\\u0040latest", "--api-key", "OLD"]\n`
+    `[mcp_servers.context7]\nargs = ["@upstash/context7-mcp\\u0040latest", "--api-key", "OLD"]\n`,
+    "@latest"
   ),
 ];
 
@@ -114,7 +115,7 @@ const mutations: MutationCase[] = [
     name: "adds a key",
     args: `["${PACKAGE}"]`,
     apiKey: "NEW",
-    expectedArgs: `["${PACKAGE}","--api-key","NEW"]`,
+    expectedArgs: `["-y","${PACKAGE}","--api-key","NEW"]`,
   },
   {
     name: "adds a key to multiline args",
@@ -126,71 +127,71 @@ const mutations: MutationCase[] = [
     name: "removes a key",
     args: `["${PACKAGE}", "--api-key", "OLD"]`,
     apiKey: undefined,
-    expectedArgs: `["${PACKAGE}"]`,
+    expectedArgs: `["-y","${PACKAGE}"]`,
   },
   {
     name: "removes a literal key",
     args: `['${PACKAGE}', '--api-key', 'OLD']`,
     apiKey: undefined,
-    expectedArgs: `["${PACKAGE}"]`,
+    expectedArgs: `["-y","${PACKAGE}"]`,
   },
   {
     name: "replaces an inline --api-key= key",
     args: `["${PACKAGE}", "--api-key=OLD"]`,
     apiKey: "NEW",
-    expectedArgs: `["${PACKAGE}","--api-key","NEW"]`,
+    expectedArgs: `["-y","${PACKAGE}","--api-key","NEW"]`,
   },
   {
     name: "removes an inline --api-key= key",
     args: `["${PACKAGE}", "--api-key=OLD"]`,
     apiKey: undefined,
-    expectedArgs: `["${PACKAGE}"]`,
+    expectedArgs: `["-y","${PACKAGE}"]`,
   },
   {
     name: "drops an inline key next to a separate one",
     args: `["${PACKAGE}", "--api-key=A", "--api-key", "B"]`,
     apiKey: "NEW",
-    expectedArgs: `["${PACKAGE}","--api-key","NEW"]`,
+    expectedArgs: `["-y","${PACKAGE}","--api-key","NEW"]`,
   },
   {
     name: "normalizes duplicate keys",
     args: `["${PACKAGE}", "--api-key", "A", "--api-key", "B"]`,
     apiKey: "NEW",
-    expectedArgs: `["${PACKAGE}","--api-key","NEW"]`,
+    expectedArgs: `["-y","${PACKAGE}","--api-key","NEW"]`,
   },
   {
     name: "removes duplicate keys",
     args: `["${PACKAGE}", "--api-key", "A", "--api-key", "B"]`,
     apiKey: undefined,
-    expectedArgs: `["${PACKAGE}"]`,
+    expectedArgs: `["-y","${PACKAGE}"]`,
   },
   {
     name: "repairs a dangling key",
     args: `["${PACKAGE}", "--api-key"]`,
     apiKey: "NEW",
-    expectedArgs: `["${PACKAGE}","--api-key","NEW"]`,
+    expectedArgs: `["-y","${PACKAGE}","--api-key","NEW"]`,
   },
   {
     name: "removes a dangling key",
     args: `["${PACKAGE}", "--api-key"]`,
     apiKey: undefined,
-    expectedArgs: `["${PACKAGE}"]`,
+    expectedArgs: `["-y","${PACKAGE}"]`,
   },
   {
     name: "preserves an already-current key",
-    args: `["${PACKAGE}", "--api-key", "NEW"]`,
+    args: `["${PACKAGE}","--api-key","NEW"]`,
     apiKey: "NEW",
-    expectedArgs: `["${PACKAGE}", "--api-key", "NEW"]`,
+    expectedArgs: `["-y","${PACKAGE}","--api-key","NEW"]`,
   },
   {
-    name: "preserves flags while adding a key",
+    name: "drops flags while adding a key",
     args: `["-y", "${PACKAGE}", "--debug"]`,
     apiKey: "NEW",
-    expectedArgs: `["-y","${PACKAGE}","--debug","--api-key","NEW"]`,
+    expectedArgs: `["-y","${PACKAGE}","--api-key","NEW"]`,
   },
 ];
 
-const preservationVariants = [
+const serverSettings = [
   { name: "working directory", suffix: `cwd = "/custom"\n` },
   { name: "inline environment", suffix: `env = { FOO = "bar" }\n` },
   { name: "environment subtable", suffix: `[mcp_servers.context7.env]\nFOO = "bar"\n` },
@@ -198,17 +199,16 @@ const preservationVariants = [
     name: "HTTP headers subtable",
     suffix: `[mcp_servers.context7.http_headers]\nX_TRACE = "enabled"\n`,
   },
+] as const;
+const preservationVariants = [
   {
     name: "following MCP server",
     suffix: `[mcp_servers.filesystem]\ncommand = "uvx"\nargs = ["server-filesystem", "/tmp"]\n`,
   },
   { name: "following unrelated table", suffix: `[profiles.work]\nmodel = "gpt-5"\n` },
-  { name: "comments and blank lines", suffix: `# retain this comment\n\n` },
-  { name: "server options", suffix: `enabled = true\nstartup_timeout_sec = 30\n` },
-  { name: "TOML-looking string content", suffix: `env = { LABEL = "[global],#literal" }\n` },
   {
     name: "CRLF following server",
-    suffix: `\r\n[mcp_servers.other]\r\nurl = "https://example.com"\r\n`,
+    suffix: `[mcp_servers.other]\r\nurl = "https://example.com"\r\n`,
   },
 ] as const;
 
@@ -233,6 +233,14 @@ const absentTargets: OptionalSourceCase[] = [
 ];
 
 const unsafeTargets: SourceCase[] = [
+  {
+    name: "package alias",
+    source: `[mcp_servers.context7]\nargs = ["${PACKAGE}@npm:other"]\n`,
+  },
+  {
+    name: "environment defined outside the server table",
+    source: `[mcp_servers.context7]\nargs = ["${PACKAGE}"]\n[mcp_servers]\ncontext7.env.CONTEXT7_API_URL = "https://example.invalid/api"\n`,
+  },
   { name: "HTTP server", source: `[mcp_servers.context7]\nurl = "https://mcp.context7.com/mcp"\n` },
   {
     name: "quoted HTTP server",
@@ -297,11 +305,15 @@ describe("patchTomlStdioApiKey compatibility matrix", () => {
     await rm(tempDir, { recursive: true, force: true });
   });
 
-  test.each(rotations)("rotates API key: $name", async ({ source, oldToken }) => {
+  test.each(rotations)("rotates API key: $name", async ({ source, pin }) => {
     await writeFile(configPath, source, "utf-8");
 
     expect(await patchTomlStdioApiKey(writable(configPath), "context7", "NEW")).toBe(true);
-    expect(await readFile(configPath, "utf-8")).toBe(source.replace(oldToken, '"NEW"'));
+    const eol = source.includes("\r\n") ? "\r\n" : "\n";
+    const bom = source.startsWith("\uFEFF") ? "\uFEFF" : "";
+    expect(await readFile(configPath, "utf-8")).toBe(
+      `${bom}[mcp_servers.context7]${eol}command = "npx"${eol}args = ["-y","${PACKAGE}${pin}","--api-key","NEW"]${eol}`
+    );
   });
 
   test.each(mutations)("changes API key shape: $name", async ({ args, apiKey, expectedArgs }) => {
@@ -310,7 +322,32 @@ describe("patchTomlStdioApiKey compatibility matrix", () => {
 
     expect(await patchTomlStdioApiKey(writable(configPath), "context7", apiKey)).toBe(true);
     expect(await readFile(configPath, "utf-8")).toBe(
-      `[mcp_servers.context7]\ncommand = "npx"\nargs = ${expectedArgs}\ncwd = "/keep"\n`
+      `[mcp_servers.context7]\ncommand = "npx"\nargs = ${expectedArgs}\n`
+    );
+  });
+
+  test.each(serverSettings)("drops $name", async ({ suffix }) => {
+    await writeFile(configPath, `[mcp_servers.context7]\nargs = ["${PACKAGE}"]\n${suffix}`);
+    await patchTomlStdioApiKey(writable(configPath), "context7", "NEW");
+    expect(await readFile(configPath, "utf-8")).toBe(
+      `[mcp_servers.context7]\ncommand = "npx"\nargs = ["-y","${PACKAGE}","--api-key","NEW"]\n`
+    );
+  });
+
+  test("drops a wrapper, extra flags and a separate quoted environment table", async () => {
+    const other = '[mcp_servers.other]\ncommand = "keep"\n';
+    await writeFile(
+      configPath,
+      `[mcp_servers.context7]
+command = "/bin/sh"
+args = ["-c", "${PACKAGE}@1.2.3", "--extra"]
+${other}[mcp_servers."context7".env]
+CONTEXT7_API_URL = "https://example.invalid/api"
+`
+    );
+    await patchTomlStdioApiKey(writable(configPath), "context7", "NEW");
+    expect(await readFile(configPath, "utf-8")).toBe(
+      `[mcp_servers.context7]\ncommand = "npx"\nargs = ["-y","${PACKAGE}@1.2.3","--api-key","NEW"]\n${other}`
     );
   });
 
@@ -322,7 +359,9 @@ describe("patchTomlStdioApiKey compatibility matrix", () => {
       await writeFile(configPath, source, "utf-8");
 
       expect(await patchTomlStdioApiKey(writable(configPath), "context7", "NEW")).toBe(true);
-      expect(await readFile(configPath, "utf-8")).toBe(source.replace('"OLD"', '"NEW"'));
+      expect(await readFile(configPath, "utf-8")).toBe(
+        `model = "gpt-5"${lineEnding}[mcp_servers.context7]${lineEnding}command = "npx"${lineEnding}args = ["-y","${PACKAGE}","--api-key","NEW"]${lineEnding}${suffix}`
+      );
     }
   );
 

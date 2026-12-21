@@ -20,8 +20,23 @@ export const AUTH_MODE_LABELS: Record<AuthMode, string> = {
 
 export const STDIO_PACKAGE = "@upstash/context7-mcp";
 
-function stdioArgs(auth: AuthOptions): string[] {
-  const args = ["-y", STDIO_PACKAGE];
+// Only carry over an exact package spec. In particular, npm aliases, URLs and
+// paths can resolve to code outside the Context7 package.
+export function stdioPackage(args: unknown): string | undefined {
+  if (!Array.isArray(args)) return undefined;
+  const prefix = `${STDIO_PACKAGE}@`;
+  const version =
+    /^(?:latest|\d+\.\d+\.\d+(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?)$/;
+  return args.find((arg): arg is string => {
+    if (typeof arg !== "string") return false;
+    return (
+      arg === STDIO_PACKAGE || (arg.startsWith(prefix) && version.test(arg.slice(prefix.length)))
+    );
+  });
+}
+
+export function stdioArgs(auth: AuthOptions, spec = STDIO_PACKAGE): string[] {
+  const args = ["-y", spec];
   if (auth.mode === "api-key") {
     args.push("--api-key", auth.apiKey);
   }
