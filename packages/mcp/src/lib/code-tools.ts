@@ -353,7 +353,9 @@ const globSchema = z.strictObject({
   head_limit: bounded(1, 500).describe("Return only the first N paths. Default: 100."),
   offset: z
     .preprocess(decimalNumber, bounded(0, Number.MAX_SAFE_INTEGER))
-    .describe("Skip the first N paths, for the next page."),
+    .describe(
+      "Skip this many paths. Use a nonnegative whole number or a string of decimal digits."
+    ),
 });
 
 // Older clients send decimal strings and use offset 0 for the first line.

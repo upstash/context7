@@ -531,6 +531,7 @@ describe("over MCP", () => {
     -1,
     1.5,
     "1.5",
+    "1e3",
     "9007199254740990.1",
     "bad",
     Number.MAX_SAFE_INTEGER + 1,
