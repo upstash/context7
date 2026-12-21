@@ -162,18 +162,26 @@ export function codeArgs(
 }
 
 /**
- * Agents often send a number as a string or out of range. The API rejects that with a 400, so
- * the tools move it into the range instead.
+ * `head_limit` takes 1 to 500. Claude Code's Grep treats 0 as "no limit", so agents send 0 for
+ * "everything": it moves to the largest page, as the third element says, not to 1.
  */
-export function clampNumbers(limits: Record<string, readonly [number, number]>) {
+export const HEAD_LIMIT = [1, 500, true] as const;
+
+/**
+ * Agents often send a number as a string or out of range. The API rejects that with a 400, so
+ * the tools move it into the range instead. A range may say that 0 means its maximum.
+ */
+export function clampNumbers(
+  limits: Record<string, readonly [min: number, max: number, zeroIsMax?: boolean]>
+) {
   return (args: unknown): unknown => {
     if (!args || typeof args !== "object") return args;
     const out: Record<string, unknown> = { ...(args as Record<string, unknown>) };
-    for (const [key, [min, max]] of Object.entries(limits)) {
+    for (const [key, [min, max, zeroIsMax]] of Object.entries(limits)) {
       const raw = out[key];
       const value = typeof raw === "string" ? numericArg(raw) : raw;
       if (typeof value !== "number" || !Number.isFinite(value)) continue;
-      out[key] = Math.min(max, Math.max(min, Math.trunc(value)));
+      out[key] = zeroIsMax && value === 0 ? max : Math.min(max, Math.max(min, Math.trunc(value)));
     }
     return out;
   };
