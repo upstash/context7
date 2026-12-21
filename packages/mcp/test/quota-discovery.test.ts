@@ -33,9 +33,9 @@ test("ChatGPT discovery and lookups agree for IPv6 at 50%, including both assign
       ["192.0.2.1", "control"],
     ] as const) {
       const client = { ...ctx, clientIp };
-      expect(hostedSignIn(list, client, ua)).toBe(arm === "offered" ? "discovery" : undefined);
+      expect(hostedSignIn(list, client, ua)).toEqual({ offerAccountLinking: arm === "offered" });
       const decision = hostedSignIn(call, client, ua);
-      if (!decision || decision === "discovery") throw new Error("Missing assignment");
+      if (!decision || "offerAccountLinking" in decision) throw new Error("Missing assignment");
       expect(generateHeaders({ ...client, lazyAuth: decision.arm })["X-Context7-Lazy-Auth"]).toBe(
         arm
       );

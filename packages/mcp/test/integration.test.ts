@@ -122,6 +122,7 @@ const teamSkillsUsageReports: {
   dropped: number;
 }[] = [];
 let stubServer: http.Server;
+let hostedShare = 50;
 let childEnv: Record<string, string>;
 let httpChild: ChildProcess;
 let httpUrl: string;
@@ -250,7 +251,7 @@ function startStubApi(): Promise<string> {
     }
     if (apiPath === "/internal/mcp/lazy-auth") {
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ hosted: 50 }));
+      res.end(JSON.stringify({ hosted: hostedShare }));
       return;
     }
     if (apiPath === "/internal/mcp/experimental-tools-snapshot") {
@@ -2892,26 +2893,54 @@ describe("hosted monthly quota sign-in", () => {
     }
   });
 
-  test.each([
-    ["2001:db8:0:1::1", true],
-    ["192.0.2.1", false],
-  ] as const)("keeps both discovery responses private for ChatGPT at %s", async (ip, offered) => {
+  async function checkDiscovery(
+    url: string,
+    name: string,
+    ip: string,
+    scope: "public" | "private",
+    offered: boolean
+  ) {
     const client = new Client(
-      { name: "ChatGPT", version: "1" },
+      { name, version: "1" },
       { versionNegotiation: { mode: { pin: "2026-07-28" } } }
     );
     await client.connect(
-      new StreamableHTTPClientTransport(new URL(server.url), {
+      new StreamableHTTPClientTransport(new URL(url), {
         requestInit: { headers: { "x-forwarded-for": ip } },
       })
     );
     try {
-      expect(client.getDiscoverResult()).toMatchObject({ cacheScope: "private" });
+      const hint = { cacheScope: scope, ttlMs: scope === "public" ? 3_600_000 : 60_000 };
+      expect(client.getDiscoverResult()).toMatchObject(hint);
       const listing = await client.listTools();
-      expect(listing).toMatchObject({ cacheScope: "private" });
+      expect(listing).toMatchObject(hint);
       expect(listing.tools.some((tool) => !!tool._meta?.securitySchemes)).toBe(offered);
     } finally {
       await client.close();
+    }
+  }
+
+  test("only ChatGPT needs private discovery during rollout", async () => {
+    await checkDiscovery(server.url, "ChatGPT", "2001:db8:0:1::1", "private", true);
+    await checkDiscovery(server.url, "ChatGPT", "192.0.2.1", "private", false);
+    await checkDiscovery(server.url, "codex", "192.0.2.1", "public", false);
+  });
+
+  test("anonymous clients keep public discovery for one hour at zero rollout", async () => {
+    hostedShare = 0;
+    try {
+      const off = await startHttpChild({
+        port: 0,
+        environment: { ...childEnv, MCP_AUTH_ENFORCEMENT: "observe" },
+      });
+      try {
+        for (const name of ["ChatGPT", "codex"])
+          await checkDiscovery(off.url, name, "2001:db8:0:1::1", "public", false);
+      } finally {
+        off.child.kill();
+      }
+    } finally {
+      hostedShare = 50;
     }
   });
 
