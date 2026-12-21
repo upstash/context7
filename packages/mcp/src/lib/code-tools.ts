@@ -791,6 +791,7 @@ export function registerCodeTools(
 
 - Full regex syntax (RE2: no lookaround or backreferences), e.g. "log.*Error" or "function\\\\s+\\\\w+". Escape literal braces and parentheses, or set -F
 - Search one identifier or one exact phrase, not several keywords; join alternatives with |
+- Short or symbol-only patterns may search only the best-ranked chunks. If the result is capped, narrow it with path or glob.
 - Filter files with glob (e.g. "*.js", "src/**/*.tsx") or type (e.g. "py", "go", "rust")
 - output_mode: "content" shows matching lines (default), "files_with_matches" shows file paths, "count" shows match counts
 - A pattern that is a symbol name also lists where it is defined
