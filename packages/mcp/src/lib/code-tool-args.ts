@@ -181,10 +181,7 @@ export function clampNumbers(
       const raw = out[key];
       const value = typeof raw === "string" ? numericArg(raw) : raw;
       if (typeof value !== "number" || !Number.isFinite(value)) continue;
-      out[key] =
-        zeroIsMax && Math.trunc(value) === 0
-          ? max
-          : Math.min(max, Math.max(min, Math.trunc(value)));
+      out[key] = zeroIsMax && value === 0 ? max : Math.min(max, Math.max(min, Math.trunc(value)));
     }
     return out;
   };
