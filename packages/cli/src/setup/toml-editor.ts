@@ -1,7 +1,7 @@
 import { readFile } from "fs/promises";
 import { isDeepStrictEqual } from "util";
 import { parse, type TomlTable } from "smol-toml";
-import { stdioArgs, stdioPackage } from "./agents.js";
+import { stdioArgs, stdioPackage, warnOnStdioReset } from "./agents.js";
 import { writeChecked, type CheckedPath } from "../utils/checked-path.js";
 
 function parseConfig(raw: string): TomlTable {
@@ -56,9 +56,14 @@ export async function patchTomlStdioApiKey(
       .split(/(?=^[\t ]*\[)/m)
       .map((section) => {
         if (!target.test(section)) return section;
-        if (inserted) return "";
+        // Comments before the next header often describe that next table.
+        const lines = section.split("\n");
+        let end = lines.length;
+        while (end > 0 && /^\s*(?:#.*)?\r?$/.test(lines[end - 1])) end--;
+        const trailing = lines.slice(end).join("\n");
+        if (inserted) return trailing;
         inserted = true;
-        return block;
+        return block + trailing;
       })
       .join("");
 
@@ -66,6 +71,9 @@ export async function patchTomlStdioApiKey(
   if (!inserted || !isDeepStrictEqual(parseConfig(content), expected)) {
     throw new Error("Cannot safely replace the Context7 TOML server");
   }
-  if (content !== raw) await writeChecked(filePath, content);
+  if (content !== raw) {
+    warnOnStdioReset(existing);
+    await writeChecked(filePath, content);
+  }
   return true;
 }

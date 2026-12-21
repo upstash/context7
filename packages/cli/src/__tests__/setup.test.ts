@@ -20,6 +20,7 @@ vi.stubGlobal(
 );
 
 import { resolveEntryToWrite } from "../commands/setup.js";
+import { log } from "../utils/logger.js";
 import { writable } from "./writable.js";
 import { getRuleContent } from "../setup/templates.js";
 import {
@@ -991,14 +992,29 @@ describe("agent config integration", () => {
       });
     });
 
-    test.each(["@1.2.3", "@latest"])("keeps only the %s pin", (pin) => {
-      const existing = { command: "wrapper", args: [pkg + pin, "--api-key", "OLD"], env };
-      expect(resolveEntryToWrite(getAgent("vscode"), auth, "stdio", existing, "")).toEqual({
-        type: "stdio",
-        command: "npx",
-        args: ["-y", pkg + pin, "--api-key", "NEW"],
-      });
+    test("warns before resetting a platform-specific command without logging its values", () => {
+      const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
+      try {
+        const existing = { command: "cmd", args: ["/c", "npx", "-y", pkg], env };
+        resolveEntryToWrite(getAgent("cursor"), auth, "stdio", existing, "");
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining("reset the Context7 command"));
+        expect(JSON.stringify(warn.mock.calls)).not.toContain(env.CONTEXT7_API_URL);
+      } finally {
+        warn.mockRestore();
+      }
     });
+
+    test.each(["@1.2.3", "@latest", "@2", "@next", "@^2.0.0", "@~1.2"])(
+      "keeps only the %s pin",
+      (pin) => {
+        const existing = { command: "wrapper", args: [pkg + pin, "--api-key", "OLD"], env };
+        expect(resolveEntryToWrite(getAgent("vscode"), auth, "stdio", existing, "")).toEqual({
+          type: "stdio",
+          command: "npx",
+          args: ["-y", pkg + pin, "--api-key", "NEW"],
+        });
+      }
+    );
 
     test.each([
       `evil-${pkg}@latest`,

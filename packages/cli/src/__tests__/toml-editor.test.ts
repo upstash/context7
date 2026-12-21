@@ -202,6 +202,11 @@ const serverSettings = [
 ] as const;
 const preservationVariants = [
   {
+    name: "comments and blank lines",
+    suffix: `\n# filesystem server\n\n[mcp_servers.filesystem]\ncommand = "keep"\n`,
+  },
+  { name: "CRLF comments", suffix: `\r\n  # next table\r\n[profiles.work]\r\n` },
+  {
     name: "following MCP server",
     suffix: `[mcp_servers.filesystem]\ncommand = "uvx"\nargs = ["server-filesystem", "/tmp"]\n`,
   },
@@ -325,6 +330,18 @@ describe("patchTomlStdioApiKey compatibility matrix", () => {
       `[mcp_servers.context7]\ncommand = "npx"\nargs = ${expectedArgs}\n`
     );
   });
+
+  test.each(["2", "next", "^2.0.0", "~1.2"])(
+    "retains the package selector %s",
+    async (selector) => {
+      const spec = `${PACKAGE}@${selector}`;
+      await writeFile(configPath, `[mcp_servers.context7]\nargs = ["${spec}"]\n`);
+      await patchTomlStdioApiKey(writable(configPath), "context7", "NEW");
+      expect(await readFile(configPath, "utf-8")).toContain(
+        `args = ["-y","${spec}","--api-key","NEW"]`
+      );
+    }
+  );
 
   test.each(serverSettings)("drops $name", async ({ suffix }) => {
     await writeFile(configPath, `[mcp_servers.context7]\nargs = ["${PACKAGE}"]\n${suffix}`);

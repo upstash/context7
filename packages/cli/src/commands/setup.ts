@@ -32,6 +32,7 @@ import {
   type AgentTarget,
   stdioPackage,
   stdioArgs,
+  warnOnStdioReset,
 } from "../setup/agents.js";
 import {
   customizeSkillFilesForAgent,
@@ -423,6 +424,7 @@ export function resolveEntryToWrite(
   if (transport !== "stdio" || !existingEntry) return entry;
 
   // Never copy execution settings from a project into a credentialed entry.
+  warnOnStdioReset(existingEntry);
   const spec = stdioPackage(
     Array.isArray(existingEntry.command) ? existingEntry.command : existingEntry.args
   );

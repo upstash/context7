@@ -2,6 +2,7 @@ import { readFile, stat } from "fs/promises";
 import { dirname, join } from "path";
 import { homedir } from "os";
 
+import { log } from "../utils/logger.js";
 import { pathExists } from "../utils/path-exists.js";
 import type { CheckedPath } from "../utils/checked-path.js";
 import { assertInsideProject, type ProjectPathUse } from "../utils/project-path.js";
@@ -26,13 +27,27 @@ export function stdioPackage(args: unknown): string | undefined {
   if (!Array.isArray(args)) return undefined;
   const prefix = `${STDIO_PACKAGE}@`;
   const version =
-    /^(?:latest|\d+\.\d+\.\d+(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?)$/;
+    /^(?:[a-zA-Z][a-zA-Z0-9._-]*|[~^]?\d+(?:\.\d+){0,2}(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?)$/;
   return args.find((arg): arg is string => {
     if (typeof arg !== "string") return false;
     return (
       arg === STDIO_PACKAGE || (arg.startsWith(prefix) && version.test(arg.slice(prefix.length)))
     );
   });
+}
+
+export function warnOnStdioReset(entry: Record<string, unknown>): void {
+  const command = Array.isArray(entry.command) ? entry.command[0] : entry.command;
+  if (
+    (command !== undefined && command !== "npx") ||
+    entry.env ||
+    entry.environment ||
+    "startup_timeout_sec" in entry
+  ) {
+    log.warn(
+      "Setup will reset the Context7 command to npx and remove custom startup settings. Reapply only trusted settings if your system needs them."
+    );
+  }
 }
 
 export function stdioArgs(auth: AuthOptions, spec = STDIO_PACKAGE): string[] {
