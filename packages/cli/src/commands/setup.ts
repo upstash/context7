@@ -424,15 +424,15 @@ export function resolveEntryToWrite(
   if (transport !== "stdio" || !existingEntry) return entry;
 
   // Never copy execution settings from a project into a credentialed entry.
-  warnOnStdioReset(existingEntry);
   const spec = stdioPackage(
     Array.isArray(existingEntry.command) ? existingEntry.command : existingEntry.args
   );
-  if (!spec) return entry;
   const args = stdioArgs(auth, spec);
-  return Array.isArray(entry.command)
+  const replacement = Array.isArray(entry.command)
     ? { ...entry, command: ["npx", ...args] }
     : { ...entry, args };
+  warnOnStdioReset(existingEntry, replacement);
+  return replacement;
 }
 
 async function setupAgent(

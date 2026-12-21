@@ -72,7 +72,7 @@ export async function patchTomlStdioApiKey(
     throw new Error("Cannot safely replace the Context7 TOML server");
   }
   if (content !== raw) {
-    warnOnStdioReset(existing);
+    warnOnStdioReset(existing, { command: "npx", args });
     await writeChecked(filePath, content);
   }
   return true;

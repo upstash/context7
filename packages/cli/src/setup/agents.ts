@@ -1,5 +1,6 @@
 import { readFile, stat } from "fs/promises";
 import { dirname, join } from "path";
+import { isDeepStrictEqual } from "util";
 import { homedir } from "os";
 
 import { log } from "../utils/logger.js";
@@ -29,21 +30,32 @@ export function stdioPackage(args: unknown): string | undefined {
   const version =
     /^(?:[a-zA-Z][a-zA-Z0-9._-]*|[~^]?\d+(?:\.\d+){0,2}(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?)$/;
   return args.find((arg): arg is string => {
-    if (typeof arg !== "string") return false;
+    // npm treats archive suffixes as local files, even after a package name.
+    if (typeof arg !== "string" || /\.(?:tar|tar\.gz|tgz)$/i.test(arg)) return false;
     return (
       arg === STDIO_PACKAGE || (arg.startsWith(prefix) && version.test(arg.slice(prefix.length)))
     );
   });
 }
 
-export function warnOnStdioReset(entry: Record<string, unknown>): void {
-  const command = Array.isArray(entry.command) ? entry.command[0] : entry.command;
-  if (
-    (command !== undefined && command !== "npx") ||
-    entry.env ||
-    entry.environment ||
-    "startup_timeout_sec" in entry
-  ) {
+function withoutTrailingKey(value: unknown): unknown {
+  return Array.isArray(value) && value.at(-2) === "--api-key" && typeof value.at(-1) === "string"
+    ? value.slice(0, -2)
+    : value;
+}
+
+export function warnOnStdioReset(
+  existing: Record<string, unknown>,
+  replacement: Record<string, unknown>
+): void {
+  // Ignore key rotation and fields added by setup. Warn about any setting lost or changed.
+  const resetsSetting = Object.entries(existing).some(([key, value]) => {
+    if (key === "command" || key === "args") {
+      return !isDeepStrictEqual(withoutTrailingKey(value), withoutTrailingKey(replacement[key]));
+    }
+    return !isDeepStrictEqual(value, replacement[key]);
+  });
+  if (resetsSetting) {
     log.warn(
       "Setup will reset the Context7 command to npx and remove custom startup settings. Reapply only trusted settings if your system needs them."
     );

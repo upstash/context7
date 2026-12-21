@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { mkdtemp, readFile, rm, writeFile } from "fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
+import { log } from "../utils/logger.js";
 import { writable } from "./writable.js";
 import { patchTomlStdioApiKey } from "../setup/toml-editor.js";
 
@@ -238,6 +239,10 @@ const absentTargets: OptionalSourceCase[] = [
 ];
 
 const unsafeTargets: SourceCase[] = [
+  ...["evil.tgz", "1-x.tar", "1.2.3+build.TAR.GZ"].map((selector) => ({
+    name: `archive selector ${selector}`,
+    source: `[mcp_servers.context7]\nargs = ["-y","${PACKAGE}@${selector}"]\n`,
+  })),
   {
     name: "package alias",
     source: `[mcp_servers.context7]\nargs = ["${PACKAGE}@npm:other"]\n`,
@@ -342,6 +347,25 @@ describe("patchTomlStdioApiKey compatibility matrix", () => {
       );
     }
   );
+
+  test.each([
+    'cwd = "/custom"',
+    'env_vars = ["PATH"]',
+    "tool_timeout_sec = 120",
+    "enabled = false",
+  ])("warns when dropping %s", async (setting) => {
+    await writeFile(
+      configPath,
+      `[mcp_servers.context7]\ncommand = "npx"\nargs = ["-y","${PACKAGE}"]\n${setting}\n`
+    );
+    const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
+    try {
+      await patchTomlStdioApiKey(writable(configPath), "context7", "NEW");
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      warn.mockRestore();
+    }
+  });
 
   test.each(serverSettings)("drops $name", async ({ suffix }) => {
     await writeFile(configPath, `[mcp_servers.context7]\nargs = ["${PACKAGE}"]\n${suffix}`);

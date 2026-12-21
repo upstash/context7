@@ -1020,6 +1020,10 @@ describe("agent config integration", () => {
       `evil-${pkg}@latest`,
       `${pkg}-other`,
       `${pkg}@npm:other`,
+      `${pkg}@evil.tgz`,
+      `${pkg}@evil.TAR`,
+      `${pkg}@1-x.tgz`,
+      `${pkg}@1.2.3+build.Tar.Gz`,
       `${pkg}@https://example.invalid`,
       `${pkg}@latest --debug`,
       `${pkg}@`,
@@ -1030,6 +1034,42 @@ describe("agent config integration", () => {
         args: ["-y", pkg, "--api-key", "NEW"],
       });
     });
+
+    test("rejects an archive in an OpenCode command", () => {
+      const existing = { command: ["npx", "-y", pkg + "@evil.tgz"] };
+      expect(
+        resolveEntryToWrite(getAgent("opencode"), auth, "stdio", existing, "").command
+      ).toEqual(["npx", "-y", pkg, "--api-key", "NEW"]);
+    });
+
+    test.each([{ cwd: "/custom" }, { envFile: ".env" }, { args: ["-y", pkg, "--debug"] }])(
+      "warns about dropped settings %j",
+      (settings) => {
+        const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
+        try {
+          const existing = { command: "npx", args: ["-y", pkg], ...settings };
+          resolveEntryToWrite(getAgent("cursor"), auth, "stdio", existing, "");
+          expect(warn).toHaveBeenCalledOnce();
+        } finally {
+          warn.mockRestore();
+        }
+      }
+    );
+
+    test.each(["cursor", "opencode", "copilot"] as const)(
+      "does not warn for normal %s key rotation",
+      (name) => {
+        const agent = getAgent(name);
+        const existing = agent.mcp.buildEntry({ mode: "api-key", apiKey: "OLD" }, "stdio", "");
+        const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
+        try {
+          resolveEntryToWrite(agent, auth, "stdio", existing, "");
+          expect(warn).not.toHaveBeenCalled();
+        } finally {
+          warn.mockRestore();
+        }
+      }
+    );
 
     test("rebuilds OpenCode's array command and drops its environment", () => {
       const existing = {
