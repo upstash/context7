@@ -1,4 +1,4 @@
-import { describe, test, expect } from "vitest";
+import { afterEach, describe, test, expect, vi } from "vitest";
 import { MockLanguageModelV3 } from "ai/test";
 import { generateText, stepCountIs, tool } from "ai";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
@@ -100,11 +100,19 @@ describe("@upstash/context7-tools-ai-sdk", () => {
   });
 
   describe("Context7Agent class", () => {
-    test("answers after three sequential calls to each built-in tool", async () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    test.each([
+      { calls: 6, finishReason: "stop", text: "Routing guide" },
+      { calls: 7, finishReason: "tool-calls", text: "" },
+    ])("limits $calls tool calls to seven steps", async ({ calls, finishReason, text }) => {
+      vi.stubGlobal("fetch", async () => new Response("Next.js routing documentation"));
       let step = 0;
       const model = new MockLanguageModelV3({
         doGenerate: async () => {
-          const answer = ++step === 7;
+          const answer = ++step > calls;
           const resolve = step <= 3;
           return {
             content: answer
@@ -129,14 +137,13 @@ describe("@upstash/context7-tools-ai-sdk", () => {
           };
         },
       });
-      const agent = new Context7Agent({ model });
-      agent.tools.resolveLibraryId.execute = async () => "/vercel/next.js";
-      agent.tools.queryDocs.execute = async () => "Routing guide";
+      const agent = new Context7Agent({ model, apiKey: "ctx7sk-test" });
 
       const result = await agent.generate({ prompt: "How does routing work?" });
 
-      expect(result.text).toBe("Routing guide");
-      expect(result.finishReason).toBe("stop");
+      expect(result.steps).toHaveLength(7);
+      expect(result.text).toBe(text);
+      expect(result.finishReason).toBe(finishReason);
     });
 
     test("should accept additional tools alongside Context7 tools", () => {
