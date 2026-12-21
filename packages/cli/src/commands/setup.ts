@@ -311,13 +311,41 @@ async function resolveCliAuth(apiKey?: string): Promise<void> {
   await performLogin();
 }
 
-async function promptAgents(): Promise<SetupAgent[] | null> {
-  const choices = LISTED_AGENT_NAMES.map((name): { name: string; value: SetupAgent | "t3" } => ({
-    name: getAgent(name).displayName,
-    value: name,
-  }));
+// Total calls by client in mcp_telemetry_daily, Sep 18–Dec 20, 2026. Keep setup offline and
+// preserve registry order for detection and non-interactive commands.
+const usageOrder: SetupAgent[] = [
+  "codex",
+  "claude",
+  "opencode",
+  "cursor",
+  "antigravity",
+  "copilot",
+  "vscode",
+  "pi",
+  "devin",
+  "gemini",
+];
 
-  choices.push({ name: "T3 Code (Claude Code and Codex providers)", value: "t3" });
+async function promptAgents(): Promise<SetupAgent[] | null> {
+  const rank = new Map(usageOrder.map((name, index) => [name, index]));
+  const names: (SetupAgent | "t3")[] = [...LISTED_AGENT_NAMES].sort(
+    (a, b) => (rank.get(a) ?? rank.size) - (rank.get(b) ?? rank.size)
+  );
+  names.push("t3");
+
+  // Inquirer paginates by terminal lines, including wrapped labels.
+  const columns = process.stdout.columns || 80;
+  const labels = names.map((value) =>
+    value === "t3" ? "T3 Code (Claude Code and Codex providers)" : getAgent(value).displayName
+  );
+  const lines = labels.reduce((sum, label) => sum + Math.ceil((label.length + 3) / columns), 0);
+  // Reserve space for the question, spacing, position and keyboard shortcuts.
+  const pageSize = Math.max(1, (process.stdout.rows || 24) - 6);
+  const choices = names.map((value, index) => ({
+    name: labels[index],
+    value,
+    description: pageSize < lines ? `${index + 1} of ${names.length} · ↑↓ scroll` : undefined,
+  }));
 
   const message = "Which agents do you want to set up?";
 
@@ -326,6 +354,7 @@ async function promptAgents(): Promise<SetupAgent[] | null> {
       {
         message,
         choices,
+        pageSize,
         loop: false,
         theme: CHECKBOX_THEME,
       },

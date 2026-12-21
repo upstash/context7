@@ -33,6 +33,8 @@ ctx7 setup --pi
 ctx7 setup --t3
 ```
 
+Grok Build (formerly Cursor) uses `--cursor` and the existing `.cursor` paths.
+
 T3 Code uses its providers’ configuration. `ctx7 setup --t3` configures both Claude Code
 and Codex; use `--claude` or `--codex` to configure just one. This also affects those
 providers outside T3 Code. `ctx7 remove --t3` removes their Context7 setup. Both
@@ -235,7 +237,7 @@ The CLI automatically detects which AI coding agents you have installed and conf
 | ------------------------------------------------------------------- | ----------------- |
 | Universal (Amp, Codex, Gemini CLI, GitHub Copilot, OpenCode + more) | `.agents/skills/` |
 | Claude Code                                                         | `.claude/skills/` |
-| Cursor                                                              | `.cursor/skills/` |
+| Grok Build (formerly Cursor)                                        | `.cursor/skills/` |
 | VS Code                                                             | `.agents/skills/` |
 | Devin                                                               | `.devin/skills/`  |
 | GitHub Copilot CLI                                                  | `.agents/skills/` |

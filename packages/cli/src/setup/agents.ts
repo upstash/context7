@@ -333,7 +333,7 @@ const agents = {
   },
 
   cursor: {
-    displayName: "Cursor",
+    displayName: "Grok Build (formerly Cursor)",
     mcp: {
       projectPaths: [join(".cursor", "mcp.json")],
       globalPaths: [join(homedir(), ".cursor", "mcp.json")],
