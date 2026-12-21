@@ -333,6 +333,9 @@ const grepSchema = z.strictObject({
   offset: bounded(0, 10_000).describe("Skip the first N results, for the next page."),
 });
 
+const decimalNumber = (value: unknown) =>
+  typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : value;
+
 const globSchema = z.strictObject({
   ...libraryFields,
   pattern: z
@@ -348,14 +351,18 @@ const globSchema = z.strictObject({
       "The folder to search in, relative to the repository root. Default: the whole repository."
     ),
   head_limit: bounded(1, 500).describe("Return only the first N paths. Default: 100."),
-  offset: bounded(0, 10_000).describe("Skip the first N paths, for the next page."),
+  offset: z
+    .preprocess(decimalNumber, bounded(0, Number.MAX_SAFE_INTEGER))
+    .describe(
+      "Skip this many paths. Use a nonnegative whole number or a string of decimal digits."
+    ),
 });
 
 // Older clients send decimal strings and use offset 0 for the first line.
 const readNumber = (field: "offset" | "limit", max: number) =>
   z.preprocess(
     (value) => {
-      const n = typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : value;
+      const n = decimalNumber(value);
       return field === "offset" && n === 0 ? 1 : n;
     },
     z
@@ -822,9 +829,7 @@ export function registerCodeTools(
 - Use it when you need files by name, or to count or list them; use ${GREP_CODE_TOOL} to search inside files`,
       inputSchema: z.preprocess(
         (args, ctx) =>
-          clampNumbers({ head_limit: HEAD_LIMIT, offset: [0, 10_000] })(
-            sourceArgs(args, ctx, GLOB_CODE_TOOL)
-          ),
+          clampNumbers({ head_limit: HEAD_LIMIT })(sourceArgs(args, ctx, GLOB_CODE_TOOL)),
         globSchema
       ),
       annotations: ANNOTATIONS,

@@ -523,6 +523,76 @@ describe("over MCP", () => {
     );
   const calledUrl = () => new URL(String(fetchMock.mock.calls[0]![0]));
 
+  test("advertises safe integer offsets for glob-code only", async () => {
+    const { result } = await rpc("tools/list", {});
+    const tools = result?.tools as { name: string; inputSchema: unknown }[];
+    for (const name of ["glob-code", "grep-code", "find-symbol"]) {
+      expect(tools.find((tool) => tool.name === name)?.inputSchema).toMatchObject({
+        properties: {
+          offset: {
+            type: "integer",
+            minimum: 0,
+            maximum: name === "glob-code" ? Number.MAX_SAFE_INTEGER : 10_000,
+          },
+        },
+      });
+    }
+  });
+
+  test.each([
+    [0, null],
+    [10_001, "10001"],
+    [" 0010500 ", "10500"],
+    [Number.MAX_SAFE_INTEGER, "9007199254740991"],
+  ] as const)(
+    "forwards glob-code offset %s without repeating a previous page",
+    async (offset, expected) => {
+      fetchMock.mockResolvedValueOnce(result200());
+      const name = "glob-code";
+      await rpc(
+        "tools/call",
+        { name, arguments: { repo: "a/b", offset, head_limit: 0 } },
+        { name }
+      );
+      const query = calledUrl().searchParams;
+      expect(query.get("operation")).toBe("list");
+      expect(query.get("large_list_offsets")).toBe("true");
+      expect(query.get("offset")).toBe(expected);
+      expect(query.get("head_limit")).toBe("500");
+    }
+  );
+
+  test.each([
+    -1,
+    1.5,
+    "1.5",
+    "1e3",
+    "9007199254740990.1",
+    "bad",
+    Number.MAX_SAFE_INTEGER + 1,
+    "9007199254740993",
+  ])("rejects invalid glob-code offset %s before fetching", async (offset) => {
+    const name = "glob-code";
+    const { result } = await rpc(
+      "tools/call",
+      { name, arguments: { repo: "a/b", offset } },
+      { name }
+    );
+    expect(result?.isError).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test.each(["grep-code", "find-symbol"])("keeps the offset cap for %s", async (name) => {
+    fetchMock.mockResolvedValueOnce(result200());
+    await rpc(
+      "tools/call",
+      { name, arguments: { repo: "a/b", pattern: "serve", offset: 10_001 } },
+      { name }
+    );
+    expect(calledUrl().searchParams.has("large_list_offsets")).toBe(false);
+    expect(calledUrl().searchParams.get("offset")).toBe("10000");
+  });
+
   test("rejects behavior search, which only the removed code navigation group had", async () => {
     const { result } = await rpc(
       "tools/call",
