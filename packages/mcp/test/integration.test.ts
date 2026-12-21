@@ -396,7 +396,7 @@ function startStubApi(): Promise<string> {
       res.writeHead(429, {
         "Content-Type": "application/json",
         ...(query !== "control" &&
-          req.headers["x-context7-lazy-auth"] === "1" && { "X-Context7-Lazy-Auth": "1" }),
+          req.headers["x-context7-lazy-auth"] === "offered" && { "X-Context7-Lazy-Auth": "1" }),
         "Context7-Quota-Tier": query === "paid-limit" ? "free" : "anonymous",
       });
       res.end(
@@ -3596,7 +3596,7 @@ describe("local monthly quota sign-in", () => {
     }
   }, 15000);
 
-  test.for(["antigravity-client", "opencode"])(
+  test.for(["antigravity-client", "Antigravity Client", "opencode"])(
     "%s can sign in without a prompt or a new connection",
     async (name, { onTestFinished }) => {
       const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));

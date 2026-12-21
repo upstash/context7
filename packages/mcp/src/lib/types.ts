@@ -1,3 +1,4 @@
+import type { QuotaSignIn } from "./auth/quota-sign-in.js";
 import type { ExperimentalToolSet, ToolCallOutcome } from "./tool-names.js";
 import type { TeamMember } from "./team-skills-snapshot.js";
 
@@ -138,9 +139,12 @@ export interface ClientContext {
   mcpEndpoint?: "/mcp" | "/mcp/oauth";
   mcpAuthMode?: "observe" | "required";
   offerAccountLinking?: boolean;
-  lazyAuth?: boolean;
-  /** Only a single hosted lookup can request sign-in, never a batch or stdio. */
-  onQuota?: () => import("@modelcontextprotocol/server").CallToolResult;
+  hostedQuota?: {
+    policy: QuotaSignIn;
+    challenge: () => void;
+  };
+  /** Set only by eligible anonymous documentation lookups. */
+  lazyAuth?: "offered" | "control" | "1";
   transport?: "stdio" | "http";
   sessionId?: string;
   /** The client's own conversation ID from the tool call's `_meta`; sent for analytics only. */
@@ -155,7 +159,4 @@ export interface ClientContext {
   instructionsArm?: InstructionsArm;
   /** The caller in its teamspace (`teamMemberOf`), whose skills are served next to context7-mcp. */
   teamMember?: TeamMember;
-  /** Mutable: set by the upstream API layer when the backend signals the
-   *  client should be prompted to sign in. Read by the auth-prompt wrapper. */
-  shouldPrompt?: boolean;
 }

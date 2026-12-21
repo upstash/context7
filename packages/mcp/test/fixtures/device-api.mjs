@@ -3,6 +3,7 @@ let clientId, releaseBlocked;
 globalThis.fetch = async (input, init) => {
   const { pathname, searchParams } = new URL(input);
   if (pathname === "/api/oauth/device/code") {
+    if (init.body.get("source") !== "mcp") return new Response(null, { status: 400 });
     clientId = init.body.get("client_id");
     return Response.json({ user_code: "BCDF-GHJK", device_code: "private", expires_in: 600 });
   }

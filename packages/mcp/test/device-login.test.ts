@@ -21,6 +21,7 @@ const accept = {
   ...request,
   inputResponses: { signin: { action: "accept", content: { choice: "Approve" } } },
 };
+const claude = { clientInfo: { ide: "claude-code" } };
 const codex = { clientInfo: { ide: "codex-mcp-client" } };
 const api = vi.fn<typeof fetch>();
 let dir: string;
@@ -48,6 +49,7 @@ afterEach(async () => {
 test("only opens the prefilled link after consent and keeps polling after the tool returns", async () => {
   const login = new DeviceLogin();
   await login.prompt(codex, request);
+  expect((api.mock.calls[0][1]?.body as URLSearchParams).get("source")).toBe("mcp");
   expect(open).not.toHaveBeenCalled();
   api.mockResolvedValueOnce(Response.json({ error: "slow_down" }, { status: 400 }));
   for (let n = 0; n < 2; n++) {
@@ -69,10 +71,10 @@ test("only opens the prefilled link after consent and keeps polling after the to
 
 test("concurrent lookups wait for the existing sign-in prompt", async () => {
   const login = new DeviceLogin();
-  const first = login.prompt({}, request);
-  const starting = await login.prompt({}, request);
+  const first = login.prompt(claude, request);
+  const starting = await login.prompt(claude, request);
   await first;
-  for (const reply of [starting, await login.prompt({}, request)]) {
+  for (const reply of [starting, await login.prompt(claude, request)]) {
     expect(reply).toMatchObject({
       content: [{ text: expect.stringContaining("finish it and retry") }],
     });
@@ -82,7 +84,7 @@ test("concurrent lookups wait for the existing sign-in prompt", async () => {
 
 test("a slow URL approval stays pending across retries", async () => {
   const login = new DeviceLogin();
-  await login.prompt({}, request);
+  await login.prompt(claude, request);
   for (let n = 0; n < 7; n++) {
     api.mockResolvedValueOnce(Response.json({ error: "authorization_pending" }, { status: 400 }));
   }
@@ -93,7 +95,7 @@ test("a slow URL approval stays pending across retries", async () => {
   expect(pending?.content[0].text).toMatch(
     /^Sign in free for 1,000 API calls\/month\..*Finish signing in/
   );
-  expect(await login.prompt({}, request)).toEqual(pending);
+  expect(await login.prompt(claude, request)).toEqual(pending);
   await vi.advanceTimersByTimeAsync(5000);
   expect(login.key).toBe("ctx7sk-approved");
 });
@@ -166,7 +168,7 @@ test("an expired prompt cannot start a login", async () => {
 
 test("browser denial does not sign in even when the client sends accept", async () => {
   const login = new DeviceLogin();
-  await login.prompt({}, request);
+  await login.prompt(claude, request);
   api.mockResolvedValueOnce(Response.json({ error: "access_denied" }, { status: 400 }));
   expect(
     await login.resume({ ...request, inputResponses: { signin: { action: "accept" } } })
@@ -205,12 +207,9 @@ test.each(["opencode", "antigravity-client"])(
 
 test("an empty elicitation declaration supports form prompts", async () => {
   const login = new DeviceLogin();
-  const reply = await login.prompt(
-    {},
-    {
-      envelope: { [CLIENT_CAPABILITIES_META_KEY]: { elicitation: {} } },
-    }
-  );
+  const reply = await login.prompt(claude, {
+    envelope: { [CLIENT_CAPABILITIES_META_KEY]: { elicitation: {} } },
+  });
   expect(reply).toMatchObject({
     inputRequests: { signin: { params: { requestedSchema: { type: "object" } } } },
   });

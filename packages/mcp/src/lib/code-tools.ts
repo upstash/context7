@@ -735,7 +735,7 @@ async function recordedAnswer(
   answer: Promise<ContextResponse>
 ): Promise<ContextResponse> {
   const response = await answer;
-  maybeElicitAuthSignIn(server, ctx);
+  maybeElicitAuthSignIn(server, ctx, response.signIn);
   recordToolCallTelemetry(ctx, response.outcome);
   return response;
 }

@@ -1,5 +1,6 @@
-import type { ClientContext } from "../types.js";
-import { envelopeClientInfo } from "../utils.js";
+import { bearerChallenge } from "../mcp-http-auth.js";
+import { RESOURCE_URL } from "../constants.js";
+import { clientKind, type SignInClient } from "./client.js";
 import { LIMIT } from "./quota.js";
 
 export type QuotaSignIn = { kind: "http" } | { kind: "tool"; challenge: boolean; message: string };
@@ -14,7 +15,7 @@ const serverHint = "Use your configured server name if it differs from context7.
 const cloud = tool(`**Context7 anonymous limit reached.** Sign in for 1,000 free calls/month.
 
 1. **Plugins → Add → Add custom connector**
-2. Paste \`https://mcp.context7.com/mcp/oauth\`
+2. Paste \`${new URL("/mcp/oauth", RESOURCE_URL).href}\`
 3. Click **Continue** and sign in.
 
 Reply \`retry\` when done.`);
@@ -42,54 +43,43 @@ function gemini(server?: string) {
   );
 }
 
-const policies = new Map<string, QuotaSignIn | typeof claudeCode>([
-  ["claudecode", claudeCode],
-  ["claude-code", claudeCode],
-  ["codex-cli", codex],
-  ["codex", codex],
-  ["codex-mcp-client", codex],
-  ["gemini-cli-mcp-client", gemini()],
-  ["gemini-cli", gemini()],
-  ["opencode", tool(fallback)],
-  ["claude", http],
-  ["claude-ai", http],
-  ["claude.ai", http],
-  ["claude-desktop", http],
-  ["claude-user", http],
-  ["vscode", http],
-  ["vs-code", http],
-  ["vscode-insiders", http],
-  ["visual-studio-code", http],
-  ["visual-studio-code-insiders", http],
-]);
-
-export function isChatGPT(meta: unknown, name?: string, userAgent?: string | null) {
-  return (
-    (typeof name === "string" && name.toLowerCase() === "chatgpt") ||
-    /^ChatGPT(?:-User)?(?:[\s/]|$)/i.test(userAgent ?? "") ||
-    !!(meta && typeof meta === "object" && "openai/session" in meta)
-  );
+interface SignInPolicy {
+  hosted?: (client: SignInClient) => QuotaSignIn;
+  local?: "auto" | "form" | "link" | "auto-or-link";
 }
 
-// Identity only selects presentation. Prefer per-call information to a legacy user agent.
-export function quotaSignIn(
-  meta: unknown,
-  ctx: ClientContext,
-  userAgent: string | null
-): QuotaSignIn | undefined {
-  const info = envelopeClientInfo(meta);
-  const hints = meta && typeof meta === "object" ? meta : {};
-  const web = "com.anthropic/session" in hints;
-  // Desktop Cloud cannot open a 401 prompt. Web sends a session key and Local omits the per-call name.
-  if (userAgent && /^Claude-User(?:[\s/]|$)/i.test(userAgent))
-    return info?.ide === "claude-code" && !web ? cloud : http;
-  const client = typeof info?.ide === "string" && info.ide.trim() ? info : ctx.clientInfo;
-  const name = client?.ide?.trim();
-  // Only render a safe single command argument. Preserve case for configured server names.
-  const server = name?.match(/^gemini-cli-mcp-client-([a-z0-9][a-z0-9._-]{0,127})$/i)?.[1];
-  if (server) return gemini(server);
-  const policy = policies.get(name?.toLowerCase().replace(/[\s-]+/g, "-") ?? "");
-  if (policy) return typeof policy === "function" ? policy(client?.version) : policy;
-  if (!("openai/session" in hints) && (web || "vscode.conversationId" in hints)) return http;
-  if (isChatGPT(meta, name, userAgent)) return tool(fallback, true);
+const policies: Record<SignInClient["kind"], SignInPolicy> = {
+  "claude-code": { hosted: ({ version }) => claudeCode(version), local: "auto" },
+  "claude-cloud": { hosted: () => cloud },
+  claude: { hosted: () => http },
+  vscode: { hosted: () => http },
+  codex: { hosted: () => codex, local: "form" },
+  gemini: { hosted: ({ server }) => gemini(server) },
+  opencode: { hosted: () => tool(fallback), local: "auto-or-link" },
+  chatgpt: { hosted: () => tool(fallback, true) },
+  antigravity: { local: "link" },
+};
+
+export function quotaSignIn(client: SignInClient) {
+  return policies[client.kind].hosted?.(client);
+}
+
+export function localSignIn(ide?: string) {
+  const kind = clientKind(ide);
+  return kind && policies[kind].local;
+}
+
+export function quotaToolError(policy: QuotaSignIn) {
+  return {
+    isError: true,
+    content: [{ type: "text" as const, text: policy.kind === "http" ? fallback : policy.message }],
+    ...(policy.kind === "tool" &&
+      policy.challenge && {
+        _meta: {
+          "mcp/www_authenticate": [
+            `${bearerChallenge("/mcp")}, error="insufficient_scope", error_description="${LIMIT}"`,
+          ],
+        },
+      }),
+  };
 }

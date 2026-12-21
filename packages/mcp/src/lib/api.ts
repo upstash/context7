@@ -63,13 +63,12 @@ async function readJson<T>(response: Response): Promise<T | undefined> {
  * @returns Error message string
  */
 async function parseErrorResponse(response: Response, context: ClientContext): Promise<string> {
-  return errorMessage(response, context, await readJson<ApiError>(response));
+  return errorMessage(response.status, context, await readJson<ApiError>(response));
 }
 
 type ApiError = { error?: string; message?: string };
 
-function errorMessage(response: Response, context: ClientContext, json?: ApiError): string {
-  const { status } = response;
+function errorMessage(status: number, context: ClientContext, json?: ApiError): string {
   const { apiKey } = context;
   // On the hosted transport the auth gate answers the next request with an HTTP
   // 401 so the client refreshes its sign-in; the tool text should say so rather
@@ -159,6 +158,10 @@ if (PROXY_URL && !PROXY_URL.startsWith("$") && /^(http|https):\/\//i.test(PROXY_
   }
 }
 
+function readNudge(response: Response): "nudge" | undefined {
+  if (response.headers.get("X-Context7-Auth-Prompt") === "1") return "nudge";
+}
+
 function readPromptSignal(
   response: Response,
   context: ClientContext,
@@ -167,19 +170,18 @@ function readPromptSignal(
   if (response.status === 401 && json?.error === "invalid_api_key") return "invalid-key";
   if (
     response.status === 429 &&
-    context.lazyAuth &&
+    (context.lazyAuth === "offered" || context.lazyAuth === "1") &&
     response.headers.get("X-Context7-Lazy-Auth") === "1" &&
-    !context.apiKey &&
     response.headers.get("Context7-Quota-Tier") === "anonymous" &&
     json?.error === "Quota Exceeded"
   )
     return "quota";
-  if (response.headers.get("X-Context7-Auth-Prompt") === "1") return "nudge";
+  return readNudge(response);
 }
 
 async function lookupError(response: Response, context: ClientContext) {
   const body = await readJson<ApiError>(response);
-  const message = errorMessage(response, context, body);
+  const message = errorMessage(response.status, context, body);
   console.error(message);
   return { message, signIn: readPromptSignal(response, context, body) };
 }
@@ -424,7 +426,7 @@ async function codeErrorAnswer(
   const message =
     response.status === 404 && code && code !== "library_not_found" && !body?.message
       ? `Not found (${code}). Check the path or symbol you passed, or answer from query-docs.`
-      : errorMessage(response, context, body) + rateLimitedWait(response, code);
+      : errorMessage(response.status, context, body) + rateLimitedWait(response, code);
   // `index_pending` ends the wait for an index that is not coming soon (the API counts it as
   // pending, not as a failure). Any other 5xx, such as a busy code store or a gateway error, can
   // pass, so a task waits on through it.
@@ -576,7 +578,7 @@ async function codeAnswer(
   tool: McpTool,
   indexFailedHint?: string
 ): Promise<CodeAnswer> {
-  context.shouldPrompt = readPromptSignal(response, context) === "nudge";
+  const signIn = readNudge(response);
   if (response.status === 202) {
     const body = (await response.json().catch(() => ({}))) as {
       message?: string;
@@ -587,6 +589,7 @@ async function codeAnswer(
     const retryAfter = typeof body.retryAfter === "number" ? body.retryAfter : undefined;
     return {
       data: indexingAnswer(body.message, tool, retryAfter, retryMinutes(body)),
+      signIn,
       // Keep the existing MCP outcome. The code request metric separates index waits.
       outcome: "not_found",
       indexing: {
@@ -599,13 +602,13 @@ async function codeAnswer(
   if (!response.ok) {
     const answer = await codeErrorAnswer(response, context, indexFailedHint);
     if (answer.outcome === "error") console.error(answer.data);
-    return answer;
+    return { ...answer, signIn };
   }
   const text = await response.text();
-  if (!text) return { data: "No source results for this query.", outcome: "not_found" };
+  if (!text) return { data: "No source results for this query.", outcome: "not_found", signIn };
   const navigation = navigationAnswer(response.headers.get("X-Context7-Code-Outcome"));
-  if (navigation) return { data: text, outcome: navigation.outcome };
-  return { data: text, outcome: isEmptyCodeResult(text) ? "not_found" : "success" };
+  const outcome = navigation?.outcome ?? (isEmptyCodeResult(text) ? "not_found" : "success");
+  return { data: text, outcome, signIn };
 }
 
 /** What the API answered for a task (GET or DELETE /v2/code/tasks/{id}). */
@@ -649,8 +652,8 @@ export async function fetchCodeTask(
           if (method === "GET") {
             const code = (await readJson<ApiError>(response.clone()))?.error;
             if (typeof code === "string" && code !== "task_not_found") {
-              context.shouldPrompt = readPromptSignal(response, context) === "nudge";
-              return { ...(await codeErrorAnswer(response, context)), createdAt, stored };
+              const answer = await codeErrorAnswer(response, context);
+              return { ...answer, signIn: readNudge(response), createdAt, stored };
             }
           }
           return { data: "", outcome: "not_found", ended: "unknown" };

@@ -21,7 +21,7 @@ import {
 } from "./device-flow.js";
 import { LIMIT } from "./quota.js";
 import { CONTEXT7_API_BASE_URL, CONTEXT7_BASE_URL, HOSTED_API_URL } from "../constants.js";
-import type { ClientContext } from "../types.js";
+import type { ClientContext, ContextResponse } from "../types.js";
 
 const CLIENT_ID = "context7-mcp";
 const authorization = z.object({
@@ -94,7 +94,43 @@ export class DeviceLogin {
     this.key = saved === rejected ? undefined : saved;
   }
 
-  promptMode(ctx: ClientContext, req: LoginRequest, legacy?: McpServer["server"]) {
+  // Any local client can use the saved key, but only interactive clients can start or resume login.
+  async lookup(
+    initial: ClientContext,
+    req: LoginRequest,
+    legacy: McpServer["server"],
+    run: (ctx: ClientContext) => Promise<ContextResponse>
+  ) {
+    const presentation = this.promptMode(initial, req, legacy);
+    if (presentation.mode) {
+      const reply = await this.resume(req);
+      if (reply) return { reply };
+    }
+
+    // At most one try per identity: a revoked key, anonymous, then a newly approved key.
+    const tried = new Set<string | undefined>();
+    for (;;) {
+      const apiKey = this.key;
+      tried.add(apiKey);
+      const ctx: ClientContext = {
+        ...initial,
+        apiKey,
+        lazyAuth: !apiKey && presentation.mode ? "1" : undefined,
+      };
+      const result = await run(ctx);
+      if (tried.size === 3) return { ctx, result };
+      if (result.signIn === "invalid-key" && apiKey) this.rejectKey(apiKey);
+      else if (result.signIn === "quota" && presentation.mode) {
+        if (!this.key) {
+          const reply = await this.prompt(ctx, req, legacy, presentation);
+          if (reply) return { reply };
+        }
+      } else return { ctx, result };
+      if (tried.has(this.key)) return { ctx, result };
+    }
+  }
+
+  private promptMode(ctx: ClientContext, req: LoginRequest, legacy?: McpServer["server"]) {
     // Legacy clients advertise capabilities at initialize.
     const envelope = req.envelope as Record<string, ClientCapabilities> | undefined;
     const caps = (
@@ -104,7 +140,12 @@ export class DeviceLogin {
     return { caps, mode } as const;
   }
 
-  async prompt(ctx: ClientContext, req: LoginRequest, legacy?: McpServer["server"]) {
+  async prompt(
+    ctx: ClientContext,
+    req: LoginRequest,
+    legacy?: McpServer["server"],
+    presentation = this.promptMode(ctx, req, legacy)
+  ) {
     const attempt = this.attempt;
     if (attempt === "finished") return failure();
     if (typeof attempt === "object") {
@@ -117,15 +158,14 @@ export class DeviceLogin {
         `${LIMIT} If you see a Context7 sign-in prompt, finish it and retry the lookup. If no prompt appeared, configure a free API key from https://context7.com/dashboard in your MCP client.`
       );
     }
-    const { caps, mode } = this.promptMode(ctx, req, legacy);
+    const { caps, mode } = presentation;
     if (!mode) return failure();
     const urlMode = mode === "url";
     this.attempt = "starting";
     try {
-      const response = await post(
-        `${HOSTED_API_URL}/oauth/device/code`,
-        deviceCodeParams(CLIENT_ID)
-      );
+      const params = deviceCodeParams(CLIENT_ID);
+      params.set("source", "mcp");
+      const response = await post(`${HOSTED_API_URL}/oauth/device/code`, params);
       if (!response.ok) throw new Error("Device login unavailable");
       const { user_code, device_code, expires_in, interval } = authorization.parse(
         await response.json()
