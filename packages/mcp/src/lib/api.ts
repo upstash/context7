@@ -302,7 +302,7 @@ export function indexingAnswer(
   const bound = minutes
     ? `, for up to ${minutes} ${minutes === 1 ? "minute" : "minutes"}. After that, answer from query-docs only.`
     : ".";
-  return `${base} This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. If the source is still needed at the end of the task, call ${tool} again${after}${after ? "; a call sooner than that gives this same answer" : ""}. A large repository can take several such calls${bound}`;
+  return `${base} This is not an error. Do not wait: answer from query-docs now. If the source is still needed at the end of the task, call ${tool} again${after}${after ? "; a call sooner than that gives this same answer" : ""}. A large repository can take several such calls${bound}`;
 }
 
 /**
@@ -375,7 +375,12 @@ async function codeErrorAnswer(
       typeof body?.message === "string" && body.message.trim() ? body.message : navigation.fallback;
     return { data, outcome: navigation.outcome };
   }
-  const message = errorMessage(response.status, context, body);
+  // A 404 with another code than a missing library and no message (a task's final answer, such
+  // as a symbol that is not indexed) must not read as "the library does not exist".
+  const message =
+    response.status === 404 && code && code !== "library_not_found" && !body?.message
+      ? `Not found (${code}). Check the path or symbol you passed, or answer from query-docs.`
+      : errorMessage(response.status, context, body);
   // `index_pending` ends the wait for an index that is not coming soon (the API counts it as
   // pending, not as a failure). Any other 5xx, such as a busy code store or a gateway error, can
   // pass, so a task waits on through it.
@@ -594,12 +599,14 @@ export async function fetchCodeTask(
         const stored = response.headers.get("X-Context7-Task-Stored") === "1";
         if (response.status === 404) {
           // DELETE checks ownership and cancels without replaying the operation.
-          // Only a live GET can return the operation's own 404.
+          // Only a live GET can return the operation's own 404 (the task's final answer, such as
+          // a path that is not indexed). The API names a missing task `task_not_found`; a 404
+          // without an error code does not come from the API at all, so it reads as unknown too.
           if (method === "GET") {
-            const answer = await codeErrorAnswer(response, context);
-            if (answer.outcome === "unavailable") {
+            const code = (await readJson<ApiError>(response.clone()))?.error;
+            if (typeof code === "string" && code !== "task_not_found") {
               readPromptSignal(response, context);
-              return { ...answer, createdAt, stored };
+              return { ...(await codeErrorAnswer(response, context)), createdAt, stored };
             }
           }
           return { data: "", outcome: "not_found", ended: "unknown" };
