@@ -172,6 +172,20 @@ describe("ctx7 setup --rovo", () => {
     expect(await exists(join(skillDir, "SKILL.md"))).toBe(true);
   });
 
+  test("a global Rovo MCP entry does not hide Rovo's project CLI setup from other removals", async () => {
+    const skillDir = join(process.cwd(), ".agents", "skills", "find-docs");
+    await run("setup", "--rovo", "--mcp", "--api-key", "ctx7sk-test", "--yes");
+    await run("setup", "--rovo", "--cli", "--api-key", "ctx7sk-test", "--project", "--yes");
+    await run("setup", "--vscode", "--cli", "--api-key", "ctx7sk-test", "--project", "--yes");
+
+    logOutput = [];
+
+    await run("remove", "--vscode", "--cli", "--project", "--yes");
+
+    expect(await exists(join(skillDir, "SKILL.md"))).toBe(true);
+    expect(logOutput.join("\n")).toMatch(/find-docs kept \(used by [^)]*Rovo CLI/);
+  });
+
   test("ctx7 remove --rovo undoes a global setup and keeps other servers", async () => {
     const rovoDir = join(homeDir, ".rovo");
     await mkdir(rovoDir, { recursive: true });

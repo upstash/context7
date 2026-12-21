@@ -433,7 +433,9 @@ async function findSharedSkillUsers(
     // Check the config setup wrote: an agent with no project config (Rovo)
     // keeps its MCP entry in the global config even for a project setup.
     const usesMcp = await hasMcpConfig(other, scope, setupMcpTarget);
-    const usesCli = !usesMcp && (await hasRule(other, scope));
+    // A rule with no MCP entry in this scope's own config marks a CLI setup. A
+    // global MCP entry does not say which mode the project rule belongs to.
+    const usesCli = !(await hasMcpConfig(other, scope)) && (await hasRule(other, scope));
 
     for (const skillName of skillNames) {
       const needed = MODE_SKILLS.mcp.includes(skillName) ? usesMcp : usesCli;
