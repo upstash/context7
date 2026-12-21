@@ -611,12 +611,8 @@ const agents = {
       name: "context7-mcp",
       dir: (scope) => (scope === "global" ? join(rovoDir(), "skills") : join(".agents", "skills")),
     },
-    detect: {
-      projectPaths: [],
-      get globalPaths() {
-        return [rovoDir()];
-      },
-    },
+    // Hidden agents are never auto-detected, so detect stays empty.
+    detect: { projectPaths: [], globalPaths: [] },
   },
 } satisfies Record<string, AgentConfig>;
 

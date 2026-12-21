@@ -12,6 +12,7 @@ import {
   findInstalledRule,
   getAgent,
   mcpTarget,
+  setupMcpTarget,
   ruleTarget,
   skillsTarget,
   type Scope,
@@ -300,8 +301,9 @@ async function resolveModes(
 
 async function uninstallMcp(agentName: SetupAgent, scope: Scope): Promise<CleanupStatus> {
   const agent = getAgent(agentName);
-  const mcp = await mcpTarget(agentName, scope);
-  if (!mcp) return { status: "not found", path: "" };
+  // Undo what setup wrote: an agent with no project config (Antigravity, Rovo)
+  // gets its MCP entry in the global config, even with --project.
+  const mcp = await setupMcpTarget(agentName, scope);
 
   try {
     // The path is checked only once there is an entry to remove: a config with
