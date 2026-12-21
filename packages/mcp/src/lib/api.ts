@@ -424,6 +424,7 @@ export async function fetchLibraryCode(
   const params = new URLSearchParams({ libraryId: request.libraryId });
   if (request.version) params.set("version", request.version);
   if (request.operation) params.set("operation", request.operation);
+  if (request.operation === "list") params.set("large_list_offsets", "true");
   for (const field of ["scope", "target", "include_owner"] as const) {
     if (request[field] !== undefined) params.set(field, String(request[field]));
   }

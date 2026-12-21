@@ -522,6 +522,7 @@ describe("over MCP", () => {
       );
       const query = calledUrl().searchParams;
       expect(query.get("operation")).toBe("list");
+      expect(query.get("large_list_offsets")).toBe("true");
       expect(query.get("offset")).toBe(expected);
       expect(query.get("head_limit")).toBe("500");
     }
@@ -554,6 +555,7 @@ describe("over MCP", () => {
       { name, arguments: { repo: "a/b", pattern: "serve", offset: 10_001 } },
       { name }
     );
+    expect(calledUrl().searchParams.has("large_list_offsets")).toBe(false);
     expect(calledUrl().searchParams.get("offset")).toBe("10000");
   });
 
