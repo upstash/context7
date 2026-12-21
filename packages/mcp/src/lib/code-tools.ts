@@ -24,6 +24,7 @@ import {
   GET_UPGRADE_GUIDE_TOOL,
   GLOB_CODE_TOOL,
   GREP_CODE_TOOL,
+  QUERY_DOCS_TOOL,
   READ_CODE_TOOL,
   type CodeTool,
 } from "./tool-names.js";
@@ -45,9 +46,10 @@ import {
 /**
  * Added to the server instructions with the code tools on. Clients such as Claude Code load MCP
  * tools on demand and show the agent only their names and these instructions, so without it the
- * agent searches the user's project for a library's code first.
+ * agent searches the user's project for a library's code first. Keep it short: with the base text
+ * it must fit CLAUDE_CODE_INSTRUCTIONS_LIMIT, and a longer text gave fewer correct answers (CTX7-4802).
  */
-export const CODE_TOOLS_INSTRUCTIONS = `When the docs do not answer an exact question about a library (a signature or type, a default value, an option name, where an error message comes from, or how something works inside), read the repository's source with '${GREP_CODE_TOOL}', '${GLOB_CODE_TOOL}', '${READ_CODE_TOOL}' and '${FIND_SYMBOL_TOOL}'. They work like your own Grep, Glob and Read tools, but on the repository's source at one version, so use them when the repository's source is not in the user's project. Pass the GitHub repository in 'repo' ('owner/repo'): any public GitHub repository works, or a library ID from 'resolve-library-id' (one marked "Source code"). Pass the version's git tag in 'version'. If a tool says the source is being indexed, do not wait for it: answer from 'query-docs'.`;
+export const CODE_TOOLS_INSTRUCTIONS = `For how a repository works inside, exact defaults or error origins, use '${GREP_CODE_TOOL}', '${GLOB_CODE_TOOL}' and '${READ_CODE_TOOL}' first. Pass 'owner/repo' in 'repo'. Copy a given git tag into 'version', else omit it. For usage and setup, use '${QUERY_DOCS_TOOL}', also while the source is being indexed.`;
 
 /** The most lines one read returns (the API's limit). */
 export const MAX_READ_LINES = 200;

@@ -83,7 +83,10 @@ export const TOOL_SUMMARIES: ToolSummaries = {
     "Use this whenever you write code that uses a library, framework, SDK, API, CLI tool, or cloud service, or answer a question about one, even when you are confident: your training data can be out of date. Skip it for general concepts, edits that use only the library APIs already in the user's code, and docs the user pasted. Retrieves up-to-date documentation and code examples from Context7.",
 };
 
-/** Claude Code cuts server instructions after this many characters (CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH). */
+/**
+ * Claude Code 2.1.84 to 2.1.295 cuts server instructions after this many characters. Later versions
+ * keep 4096 (CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH), but shorter texts still work better.
+ */
 export const CLAUDE_CODE_INSTRUCTIONS_LIMIT = 2048;
 
 /**
@@ -91,10 +94,8 @@ export const CLAUDE_CODE_INSTRUCTIONS_LIMIT = 2048;
  * another), then the sections of the experimental tools the caller has on. Claude Code keeps
  * the first 2048 characters, so the base text comes first.
  *
- * With all experimental sections on, the text is longer than 2048 characters. Claude Code then
- * keeps the first sentence of the code tools section, which says when to read library source, and
- * cuts the rest. The details it cuts are also in the code tools' parameter descriptions, and the
- * feedback request is also in the 'submit-docs-feedback' tool description.
+ * The base text and the code tools section fit together. The feedback request does not fit after
+ * both, so older Claude Code versions cut it; it is also in the 'submit-docs-feedback' tool description.
  */
 export function serverInstructions(
   options: {
