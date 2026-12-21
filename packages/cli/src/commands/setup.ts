@@ -21,7 +21,6 @@ import {
   AUTH_MODE_LABELS,
   type Scope,
   ALL_AGENT_NAMES,
-  LISTED_AGENT_NAMES,
   agentOptionKey,
   type AgentOptionKey,
   getAgent,
@@ -311,9 +310,9 @@ async function resolveCliAuth(apiKey?: string): Promise<void> {
   await performLogin();
 }
 
-// Total calls by client in mcp_telemetry_daily, Sep 18–Dec 20, 2026. Keep setup offline and
-// preserve registry order for detection and non-interactive commands.
-const usageOrder: SetupAgent[] = [
+// Rank by total calls per client in mcp_telemetry_daily, Sep 18–Dec 20, 2026.
+// Combine client aliases and keep this snapshot local so setup works offline.
+export const SETUP_PICKER_ORDER: readonly (SetupAgent | "t3")[] = [
   "codex",
   "claude",
   "opencode",
@@ -324,15 +323,11 @@ const usageOrder: SetupAgent[] = [
   "pi",
   "devin",
   "gemini",
+  "t3",
 ];
 
 async function promptAgents(): Promise<SetupAgent[] | null> {
-  const rank = new Map(usageOrder.map((name, index) => [name, index]));
-  const names: (SetupAgent | "t3")[] = [...LISTED_AGENT_NAMES].sort(
-    (a, b) => (rank.get(a) ?? rank.size) - (rank.get(b) ?? rank.size)
-  );
-  names.push("t3");
-
+  const names = SETUP_PICKER_ORDER;
   // Inquirer paginates by terminal lines, including wrapped labels.
   const columns = process.stdout.columns || 80;
   const labels = names.map((value) =>

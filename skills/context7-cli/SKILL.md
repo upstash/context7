@@ -22,7 +22,7 @@ npx ctx7@latest <command>
 ## What this skill covers
 
 - **[Documentation](references/docs.md)** — Fetch current docs for any library. Use when writing code, verifying API signatures, or when training data may be outdated.
-- **[Setup](references/setup.md)** — Configure Context7 MCP for Claude Code / Cursor / OpenCode.
+- **[Setup](references/setup.md)** — Configure Context7 MCP for Claude Code / Grok Build (formerly Cursor) / OpenCode.
 
 ## Quick Reference
 
