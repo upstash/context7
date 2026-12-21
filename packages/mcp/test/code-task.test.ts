@@ -321,6 +321,40 @@ describe("getCodeTask", () => {
     );
   });
 
+  test("respects the throttle delay and stops if it outlasts the task", async () => {
+    for (const delay of [59, 600, 3600]) {
+      fetchMock.mockResolvedValueOnce(
+        Response.json(
+          { error: "rate_limited", message: "Too many requests." },
+          { status: 429, headers: { "Retry-After": String(delay) } }
+        )
+      );
+      expect(await poll(60)).toMatchObject(
+        delay < 3600
+          ? {
+              status: "working",
+              pollIntervalMs: delay * 1000,
+              statusMessage: "Too many requests. Continue with query-docs meanwhile.",
+            }
+          : { status: "completed" }
+      );
+    }
+  });
+
+  test("bounds the throttle message and gives query-docs advice once", async () => {
+    for (const message of ["Too many requests. Use query-docs while you wait.", "x".repeat(500)]) {
+      fetchMock.mockResolvedValueOnce(
+        Response.json(
+          { error: "rate_limited", message },
+          { status: 429, headers: created({ "Retry-After": "60" }) }
+        )
+      );
+      const view = await poll(60);
+      expect(view.statusMessage!.length).toBeLessThanOrEqual(300);
+      expect(view.statusMessage!.match(/query-docs/g)).toHaveLength(1);
+    }
+  });
+
   test("waits on after the API's per-caller rate limit", async () => {
     fetchMock.mockResolvedValue(
       Response.json(
