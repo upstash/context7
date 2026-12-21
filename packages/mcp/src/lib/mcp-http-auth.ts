@@ -226,7 +226,7 @@ export function bearerChallenge(endpoint: McpEndpoint, errorDescription?: string
 const oauthScopes = ["profile", "email"];
 
 // ChatGPT discovers optional account linking at tools/list, before we know which
-// client will call the tool. Keep the public tool list identical for all clients.
+// client will call the tool. A list with this hint is private.
 export const hostedToolAuth = {
   securitySchemes: [{ type: "noauth" }, { type: "oauth2", scopes: oauthScopes }],
 };

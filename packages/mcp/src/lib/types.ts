@@ -137,6 +137,8 @@ export interface ClientContext {
   plugin?: string;
   mcpEndpoint?: "/mcp" | "/mcp/oauth";
   mcpAuthMode?: "observe" | "required";
+  offerAccountLinking?: boolean;
+  lazyAuth?: boolean;
   /** Only a single hosted lookup can request sign-in, never a batch or stdio. */
   onQuota?: () => import("@modelcontextprotocol/server").CallToolResult;
   transport?: "stdio" | "http";

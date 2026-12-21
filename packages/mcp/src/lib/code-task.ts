@@ -110,7 +110,7 @@ function view(
     pollIntervalMs: pollSeconds(fields.retryAfter) * 1000,
     ...(status === "working"
       ? {
-          statusMessage: `${(fields.message ?? "The library source is being indexed.").slice(0, MAX_STATUS_MESSAGE_LENGTH)} Context7 gives the result of this call when the index is done. Until then, do not call the code tools for this version again: continue with query-docs.`,
+          statusMessage: `${(fields.message ?? "The library source is being indexed.").slice(0, MAX_STATUS_MESSAGE_LENGTH)} Context7 gives the result of this call when the index is done. Continue with query-docs meanwhile.`,
         }
       : {}),
     ...(status === "completed" ? { result: fields.result } : {}),

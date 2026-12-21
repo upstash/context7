@@ -49,12 +49,15 @@ export function withQuotaChallenge(
       return fetch(request, options);
     }
     const policy = quotaSignIn(params._meta, ctx, request.headers.get("user-agent"));
+    if (!policy) return fetch(request, options);
     let challenge = false;
     const onQuota = () => {
       challenge = policy.kind === "http";
       return quotaToolError(policy);
     };
-    const response = await contexts.run({ ...ctx, onQuota }, () => fetch(request, options));
+    const response = await contexts.run({ ...ctx, onQuota, lazyAuth: true }, () =>
+      fetch(request, options)
+    );
     if (policy.kind !== "http" || response.status !== 200) return response;
 
     // Legacy SSE opens before dispatch. These two tools emit their result first.

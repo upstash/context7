@@ -83,7 +83,7 @@ The local server saves the teamspace key in `~/.config/context7/mcp-key` (or `$X
 
 ### Hosted sign-in at the monthly limit
 
-When the monthly anonymous allowance runs out on `https://mcp.context7.com/mcp`, follow the sign-in prompt or the steps in the tool reply. Sign-in gives you 1,000 free calls per month. For OpenCode, see [CLI sign-in](../cli/README.md#sign-in-from-opencode).
+When the monthly anonymous allowance runs out on `https://mcp.context7.com/mcp`, supported clients may offer sign-in during the gradual rollout. Follow the prompt or the steps in the tool reply. Sign-in gives you 1,000 free calls per month. For OpenCode, see [CLI sign-in](../cli/README.md#sign-in-from-opencode).
 
 Use your configured server name if it differs from `context7`. Approve in your browser, then ask the agent to retry if it doesn't resume. If your client doesn't support sign-in, configure a [free API key](https://context7.com/dashboard).
 
@@ -1440,6 +1440,7 @@ Context7 MCP provides the following tools that LLMs can use:
   - `libraryId` (required): Exact Context7-compatible library ID (e.g., `/mongodb/docs`, `/vercel/next.js`)
   - `query` (required): The concept to look up, scoped to a single topic
   - `language` (optional): The programming language you write in, used to rank code examples in that language first
+  - `version` (optional): The library version your project uses (e.g., `15.4.3`, `^15.4.3`, or `14`). Context7 returns docs for that version or the closest available match. Omit for the latest docs.
 
 - `grep-code`, `glob-code`, `read-code` and `find-symbol` (experimental): Search and read the source code of a Context7 library at the version its docs describe, or of any public GitHub repository. They take the parameters of the Grep, Glob and Read tools that coding agents have, with `repo` (`owner/repo`, a GitHub URL or a library ID) and an optional `version` (a git tag) added. Listed only when the code tools are on: turn them on at [Dashboard > Settings > MCP Tools](https://context7.com/dashboard?tab=settings) for a signed-in client, or turn on every experimental tool with `--experimental` or `CONTEXT7_EXPERIMENTAL=1` (stdio), or `?experimental=1` on the MCP URL (HTTP).
   - `grep-code`: ripgrep over the source. A line anchor in `path` searches the entire file or folder. Use `read-code` for line ranges. `pattern` (required), `path`, `glob`, `type`, `output_mode` (`content`, `files_with_matches`, `count`), `include_owner` (`true` shows the enclosing declaration when available. Use only in `content` mode.), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `multiline`, `head_limit`, `offset`
