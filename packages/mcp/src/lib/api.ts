@@ -269,9 +269,15 @@ export async function submitDocsFeedback(
 
 /**
  * Seconds a code tool request lets the API wait for an index before it answers "being indexed".
- * The API would otherwise hold it up to 40 s; the agent goes on with query-docs instead.
+ * About 80% of first indexes finish within 25 s, so most first calls get their answer; the rest
+ * do not hold the agent the API's full 40 s, and it goes on with query-docs instead.
  */
-export const CODE_INDEX_WAIT_SECONDS = 5;
+export const CODE_INDEX_WAIT_SECONDS = 25;
+/**
+ * The same wait for a client that declared the Tasks extension: the API waits up to 5 s, and if
+ * the index is still pending, the call returns a task that the client waits on in the background.
+ */
+export const CODE_TASK_WAIT_SECONDS = 5;
 
 /** The server's bound on calling again, in its 202 message: "for up to N minutes". */
 const RETRY_BOUND = /\bfor up to (\d+) minutes?\b/i;
@@ -301,9 +307,10 @@ export function indexingMessage(message: string | undefined): string {
 }
 
 /**
- * The answer while a library's source is being indexed. The code tools never make the agent
- * wait: an index can take minutes, or stall, and the user's session must go on. So the server's
- * own "keep calling" advice is dropped, and the agent answers from query-docs now. The server's
+ * The answer while a library's source is still being indexed after the call's wait
+ * (CODE_INDEX_WAIT_SECONDS). The code tools make the agent wait no longer: an index can take
+ * minutes, or stall, and the user's session must go on. So the server's own "keep calling" advice
+ * is dropped, and the agent answers from query-docs now. The server's
  * message says how long indexing has run, and `retryAfter` (its Retry-After) when to call again:
  * a large repository takes more than one more call, so the answer keeps the server's bound
  * (`minutes`, see retryMinutes). A call before the wait gives the same answer and may count
@@ -377,6 +384,24 @@ export function codeResult(answer: CodeAnswer): CodeRequestObservation["result"]
 }
 
 /**
+ * When a caller can try again after a per-caller rate limit (429 `rate_limited`), from the API's
+ * Retry-After header. The message only says "wait and try again", so agents repeated the same
+ * call at once, and it gave the same answer.
+ */
+function rateLimitedWait(response: Response, code?: string): string {
+  if (response.status !== 429 || code !== "rate_limited") return "";
+  const seconds = Math.ceil(Number(response.headers.get("Retry-After")));
+  if (!(seconds > 0)) return "";
+  const wait =
+    seconds < 90
+      ? `${seconds} seconds`
+      : seconds < 5400
+        ? `${Math.ceil(seconds / 60)} minutes`
+        : `${Math.ceil(seconds / 3600)} hours`;
+  return ` Do not call a code tool again for about ${wait}: until then every call gives this same answer.`;
+}
+
+/**
  * The answer for a failed /v2/code call. The next step comes from the HTTP status and the error
  * code in the JSON body, not from the message text.
  */
@@ -398,7 +423,7 @@ async function codeErrorAnswer(
   const message =
     response.status === 404 && code && code !== "library_not_found" && !body?.message
       ? `Not found (${code}). Check the path or symbol you passed, or answer from query-docs.`
-      : errorMessage(response, context, body);
+      : errorMessage(response, context, body) + rateLimitedWait(response, code);
   // `index_pending` ends the wait for an index that is not coming soon (the API counts it as
   // pending, not as a failure). Any other 5xx, such as a busy code store or a gateway error, can
   // pass, so a task waits on through it.
@@ -461,7 +486,7 @@ export async function fetchLibraryCode(
   if (request.output_mode) params.set("output_mode", request.output_mode);
   if (request.head_limit !== undefined) params.set("head_limit", String(request.head_limit));
   if (request.offset) params.set("offset", String(request.offset));
-  params.set("wait", String(CODE_INDEX_WAIT_SECONDS));
+  params.set("wait", String(options.task ? CODE_TASK_WAIT_SECONDS : CODE_INDEX_WAIT_SECONDS));
   if (options.task) params.set("task", "1");
 
   // A task's replay does not repeat its request: its message names the docs versions anyway.
