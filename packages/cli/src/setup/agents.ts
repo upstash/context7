@@ -48,6 +48,9 @@ export function warnOnStdioReset(
   existing: Record<string, unknown>,
   replacement: Record<string, unknown>
 ): void {
+  // An HTTP entry has no stdio invocation to reset.
+  if (!("command" in existing) && !("args" in existing)) return;
+
   // Ignore key rotation and fields added by setup. Warn about any setting lost or changed.
   const resetsSetting = Object.entries(existing).some(([key, value]) => {
     if (key === "command" || key === "args") {

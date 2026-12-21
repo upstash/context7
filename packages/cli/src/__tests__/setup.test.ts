@@ -1056,6 +1056,20 @@ describe("agent config integration", () => {
       }
     );
 
+    test.each(ALL_AGENT_NAMES)("switches %s from HTTP to stdio without a reset warning", (name) => {
+      const agent = getAgent(name);
+      const existing = agent.mcp.buildEntry(auth, "http", "https://mcp.context7.com/mcp");
+      const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
+      try {
+        expect(resolveEntryToWrite(agent, auth, "stdio", existing, "")).toEqual(
+          agent.mcp.buildEntry(auth, "stdio", "")
+        );
+        expect(warn).not.toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
     test.each(["cursor", "opencode", "copilot"] as const)(
       "does not warn for normal %s key rotation",
       (name) => {
