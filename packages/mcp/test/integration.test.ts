@@ -2754,8 +2754,8 @@ describe("hosted monthly quota sign-in", () => {
     ["claude-code", "codex-mcp-client/1", "/mcp", "Authenticate"],
     ["codex-mcp-client", "claude-code/1", "codex mcp login context7", "retry"],
     ["claude-code", "Claude-User", "Plugins → Add → Add custom connector", "retry"],
-    ["opencode", "node/1", "!ctx7 login --opencode", "retry"],
-    ["", "opencode/1.19.6", "!ctx7 login --opencode", "retry"],
+    ["opencode", "node/1", "https://context7.com/dashboard", "retry"],
+    ["", "opencode/1.19.6", "https://context7.com/dashboard", "retry"],
     ["Claude Code", "node/1", "/mcp", "Authenticate"],
     ["codex", "node/1", "codex mcp login context7", "retry"],
     ["codex-cli", "node/1", "codex mcp login context7", "retry"],
@@ -2834,7 +2834,7 @@ describe("hosted monthly quota sign-in", () => {
               "Codex CLI only: type `/mcp login context7` in the current chat."
             );
             expect(text).toContain("T3 Code or other clients without that command:");
-          } else if (!command.startsWith("https://")) {
+          } else {
             expect(challenge).toBeUndefined();
           }
           const aliasHint = "Use your configured server name";
@@ -2844,13 +2844,9 @@ describe("hosted monthly quota sign-in", () => {
             expect(text).toContain("Paste `https://mcp.context7.com/mcp/oauth`");
             expect(text).toContain("Click **Continue** and sign in");
             expect(text).not.toContain("claude mcp login");
-          } else if (command === "!ctx7 login --opencode") {
-            expect(text).toContain("Sign in with `!ctx7 login --opencode` in this chat");
-            expect(text).toContain(
-              "If ctx7 is missing or reports an unknown --opencode option, use `!npx -y ctx7@latest login --opencode` instead."
-            );
-            expect(text).toContain("Approve in your browser");
-            expect(text).not.toContain("opencode mcp auth context7");
+          } else if (command === "https://context7.com/dashboard") {
+            expect(text).toContain("Sign in through your MCP client or configure an API key");
+            expect(text).not.toContain("--opencode");
           } else if (command === "/mcp auth docs") {
             expect(result.content).toMatchObject([
               { text: expect.not.stringContaining(aliasHint) },
@@ -3160,20 +3156,6 @@ describe("hosted HTTP authentication", () => {
       environment: { ...childEnv, MCP_AUTH_ENFORCEMENT: "observe" },
     });
     try {
-      const explicit = await postMcp(observeServer.url, { "X-Context7-Auth": "oauth" });
-      expect(explicit.status).toBe(401);
-      expect(explicit.wwwAuthenticate).toContain(
-        'resource_metadata="https://mcp.context7.com/.well-known/oauth-protected-resource/mcp"'
-      );
-      expect((await postMcp(observeServer.url)).status).toBe(200);
-      expect(
-        (
-          await postMcp(observeServer.url, {
-            "X-Context7-Auth": "oauth",
-            Authorization: "Bearer ctx7sk-local-test",
-          })
-        ).status
-      ).toBe(200);
       const oauthRes = await postMcp(observeServer.url.replace(/\/mcp$/, "/mcp/oauth"));
       expect(oauthRes.status).toBe(401);
       expect(oauthRes.wwwAuthenticate).toContain(

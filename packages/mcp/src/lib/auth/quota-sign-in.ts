@@ -18,9 +18,6 @@ const cloud = tool(`**Context7 anonymous limit reached.** Sign in for 1,000 free
 3. Click **Continue** and sign in.
 
 Reply \`retry\` when done.`);
-const opencode = tool(
-  `${LIMIT} Sign in with \`!ctx7 login --opencode\` in this chat. If ctx7 is missing or reports an unknown --opencode option, use \`!npx -y ctx7@latest login --opencode\` instead. Approve in your browser, then reply “retry” in this chat. If the server is named differently, append its name after --opencode.`
-);
 // CLI, Desktop and T3 share a Codex identity. Include both routes when Reconnect is unavailable.
 const codex = tool(
   `${LIMIT} Choose Reconnect if shown. Codex CLI only: type \`/mcp login context7\` in the current chat. T3 Code or other clients without that command: run \`codex mcp login context7\` in a terminal on the machine running Codex. For remote Codex, add \`--no-browser\` to the terminal command. Approve in your browser, then retry. If T3 Code still reports the limit, use “Restart agent session” in the command palette and reply “retry” in the same thread. ${serverHint}`,
@@ -53,7 +50,7 @@ const policies = new Map<string, QuotaSignIn | typeof claudeCode>([
   ["codex-mcp-client", codex],
   ["gemini-cli-mcp-client", gemini()],
   ["gemini-cli", gemini()],
-  ["opencode", opencode],
+  ["opencode", tool(fallback)],
   ["claude", http],
   ["claude-ai", http],
   ["claude.ai", http],

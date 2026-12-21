@@ -93,12 +93,9 @@ export function effectiveMcpAuthMode(
   mode: McpAuthMode,
   endpoint: McpEndpoint,
   plugin: string | undefined,
-  authorizationHeader: string | undefined,
-  requestOAuth = false
+  authorizationHeader: string | undefined
 ): McpAuthMode {
-  // OpenCode keys sign-in by the exact server URL. Challenge only the explicit
-  // login process on /mcp, not ordinary connections from the same client.
-  if (requestOAuth || mode === "required" || endpoint === "/mcp/oauth") return "required";
+  if (mode === "required" || endpoint === "/mcp/oauth") return "required";
   return plugin && authorizationHeader !== "" ? "required" : "observe";
 }
 
