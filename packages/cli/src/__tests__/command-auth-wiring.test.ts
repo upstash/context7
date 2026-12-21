@@ -229,6 +229,7 @@ describe("ctx7 code", () => {
         const url = new URL(fetchMock.mock.calls[0]![0]);
         expect(url.pathname).toBe("/api/v2/code");
         expect(url.searchParams.get("operation")).toBe("list");
+        expect(url.searchParams.get("large_list_offsets")).toBe("true");
         expect(url.searchParams.get("offset")).toBe(offset === "0" ? null : offset);
       } finally {
         vi.unstubAllGlobals();

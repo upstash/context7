@@ -307,6 +307,7 @@ export async function getLibraryCode(
   if (options.version) params.set("version", options.version);
   if (pattern) params.set("pattern", pattern);
   if (options.operation) params.set("operation", options.operation);
+  if (options.operation === "list") params.set("large_list_offsets", "true");
   if (options.fixedStrings) params.set("fixed_strings", "true");
   if (options.ignoreCase) params.set("ignore_case", "true");
   for (const glob of options.glob ?? []) params.append("glob", glob);
