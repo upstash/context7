@@ -32,10 +32,17 @@ describe("sessionInstructions", () => {
 
   test("routes migrations but skips version checks only when the guide is enabled", () => {
     const guide = new Set(["get-upgrade-guide"] as const);
+    const [firstLine, callRule, docsPreference] = SERVER_INSTRUCTIONS.split("\n\n");
+    expect(callRule).toMatch(/^You MUST call Context7 BEFORE/);
     for (const enabled of [guide, full, new Set([...guide, "code-tools"] as const)]) {
       const text = sessionInstructions(enabled, production);
       const visible = text.slice(0, CLAUDE_CODE_INSTRUCTIONS_LIMIT);
-      expect(visible.split("\n")[0]).toBe(CODEX_FIRST_LINE);
+      expect(visible.split("\n\n").slice(0, 4)).toEqual([
+        firstLine,
+        callRule,
+        expect.stringMatching(/^Check official releases/),
+        docsPreference,
+      ]);
       expect(visible).toContain("get-upgrade-guide with both exact versions");
       expect(visible).toContain("Skip it for version checks alone.");
       if (enabled !== guide) expect(visible).toContain("find-symbol");
