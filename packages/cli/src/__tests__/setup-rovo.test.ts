@@ -162,6 +162,16 @@ describe("ctx7 setup --rovo", () => {
     expect(logOutput.join("\n")).toContain(mcpPath);
   });
 
+  test("removing another agent keeps the shared project skill that Rovo still uses", async () => {
+    const skillDir = join(process.cwd(), ".agents", "skills", "context7-mcp");
+    await run("setup", "--rovo", "--mcp", "--api-key", "ctx7sk-test", "--project", "--yes");
+    await run("setup", "--vscode", "--mcp", "--api-key", "ctx7sk-test", "--project", "--yes");
+
+    await run("remove", "--vscode", "--mcp", "--project", "--yes");
+
+    expect(await exists(join(skillDir, "SKILL.md"))).toBe(true);
+  });
+
   test("ctx7 remove --rovo undoes a global setup and keeps other servers", async () => {
     const rovoDir = join(homeDir, ".rovo");
     await mkdir(rovoDir, { recursive: true });

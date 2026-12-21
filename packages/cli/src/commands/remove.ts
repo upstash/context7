@@ -201,10 +201,14 @@ async function hasContext7Entry(agentName: SetupAgent, mcpPath: string): Promise
   );
 }
 
-async function hasMcpConfig(agentName: SetupAgent, scope: Scope): Promise<boolean> {
-  // Agents with no project-level MCP (e.g. Antigravity) only have a global
-  // config — there's nothing to detect at project scope.
-  const mcp = await mcpTarget(agentName, scope);
+async function hasMcpConfig(
+  agentName: SetupAgent,
+  scope: Scope,
+  resolveTarget: typeof mcpTarget = mcpTarget
+): Promise<boolean> {
+  // By default, agents with no project-level MCP (e.g. Antigravity) only have a
+  // global config — there's nothing to detect at project scope.
+  const mcp = await resolveTarget(agentName, scope);
   if (!mcp) return false;
 
   try {
@@ -426,7 +430,9 @@ async function findSharedSkillUsers(
     const skills = skillsTarget(other, scope);
     if (!removingDirs.has(skills.path)) continue;
 
-    const usesMcp = await hasMcpConfig(other, scope);
+    // Check the config setup wrote: an agent with no project config (Rovo)
+    // keeps its MCP entry in the global config even for a project setup.
+    const usesMcp = await hasMcpConfig(other, scope, setupMcpTarget);
     const usesCli = !usesMcp && (await hasRule(other, scope));
 
     for (const skillName of skillNames) {
