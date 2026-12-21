@@ -70,7 +70,7 @@ export function clientDeclaresTasks(envelope: unknown): boolean {
   return !!tasks && typeof tasks === "object";
 }
 
-/** The poll interval for the API's `retryAfter`: never below it, and at least 30 seconds. */
+/** An indexing estimate may be revisited after five minutes. */
 export function pollSeconds(retryAfter: number | undefined): number {
   return Math.min(Math.max(Math.ceil(retryAfter ?? 0), MIN_POLL_SECONDS), MAX_POLL_SECONDS);
 }
@@ -155,9 +155,10 @@ export async function getCodeTask(
   // The API stores only an answer that ends the task (a failed index's 503 included), so a stored
   // answer is final even when it is a 5xx that a live request would wait through.
   // A daily limit can outlast this task. In that case return the API refusal.
-  const delayed = answer.retryAfter ?? 0;
-  const canRetry =
-    !delayed || nowMs + Math.max(delayed, MIN_POLL_SECONDS) * 1000 < createdAt + CODE_TASK_WAIT_MS;
+  // A 429 Retry-After is a minimum, unlike a 202 indexing estimate. Capping it at
+  // MAX_POLL_SECONDS would tell the client to poll before the throttle expires.
+  const throttleMs = answer.retryAfter ? Math.max(answer.retryAfter, MIN_POLL_SECONDS) * 1000 : 0;
+  const canRetry = !throttleMs || nowMs + throttleMs < createdAt + CODE_TASK_WAIT_MS;
   const pending = !!answer.indexing || (!!answer.transient && !answer.stored && canRetry);
   const waiting = nowMs - createdAt < CODE_TASK_WAIT_MS;
   const working = pending && waiting;
@@ -174,12 +175,15 @@ export async function getCodeTask(
   });
   if (answer.ended === "unknown") throw unknownTask();
   if (answer.ended === "cancelled") return view(taskId, "cancelled", createdAt, nowMs);
-  if (working && delayed)
+  if (working && throttleMs) {
+    const advice = " Continue with query-docs meanwhile.";
+    const message = answer.data.slice(0, MAX_STATUS_MESSAGE_LENGTH - advice.length);
     return {
       ...view(taskId, "working", createdAt, nowMs),
-      statusMessage: answer.data,
-      pollIntervalMs: Math.max(delayed, MIN_POLL_SECONDS) * 1000,
+      statusMessage: message.includes("query-docs") ? message : message + advice,
+      pollIntervalMs: throttleMs,
     };
+  }
   if (working) return view(taskId, "working", createdAt, nowMs, answer.indexing);
   const response: ContextResponse = pending
     ? {
