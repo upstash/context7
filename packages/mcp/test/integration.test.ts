@@ -249,7 +249,7 @@ function startStubApi(): Promise<string> {
     }
     if (apiPath === "/internal/mcp/lazy-auth") {
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ hosted: 100 }));
+      res.end(JSON.stringify({ hosted: 50 }));
       return;
     }
     if (apiPath === "/internal/mcp/experimental-tools-snapshot") {
@@ -2886,6 +2886,29 @@ describe("hosted monthly quota sign-in", () => {
       });
       expect(result).toMatchObject({ isError: true, content: [{ text: query }] });
       expect(result._meta?.["mcp/www_authenticate"]).toBeUndefined();
+    } finally {
+      await client.close();
+    }
+  });
+
+  test.each([
+    ["2001:db8:0:1::1", true],
+    ["192.0.2.1", false],
+  ] as const)("keeps both discovery responses private for ChatGPT at %s", async (ip, offered) => {
+    const client = new Client(
+      { name: "ChatGPT", version: "1" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } } }
+    );
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(server.url), {
+        requestInit: { headers: { "x-forwarded-for": ip } },
+      })
+    );
+    try {
+      expect(client.getDiscoverResult()).toMatchObject({ cacheScope: "private" });
+      const listing = await client.listTools();
+      expect(listing).toMatchObject({ cacheScope: "private" });
+      expect(listing.tools.some((tool) => !!tool._meta?.securitySchemes)).toBe(offered);
     } finally {
       await client.close();
     }

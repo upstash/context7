@@ -30,11 +30,12 @@ export function withQuotaSignIn<Args>(
     const ctx = context(tool);
     const hosted = ctx.hostedQuota;
     const result = await lookup(args, ctx);
-    recordToolCallTelemetry(ctx, result.outcome);
     if (result.signIn === "quota" && hosted) {
+      recordToolCallTelemetry(ctx, "sign_in_prompt");
       if (hosted.policy.kind === "http") hosted.challenge();
       return quotaToolError(hosted.policy);
     }
+    recordToolCallTelemetry(ctx, result.outcome);
     maybeElicitAuthSignIn(server, ctx, result.signIn);
     return {
       content: [{ type: "text" as const, text: result.data }],

@@ -53,7 +53,6 @@ test("a keepalive, progress and an unrelated result cannot commit a 200 before t
 });
 
 test.each([
-  "data: first\n\n",
   prelude + 'data: {"id":1,"error":{"message":"✋"}}\n\n',
   'data: {"id":1,"result":{}}\n\n',
 ])("passes through original bytes without awaiting SSE closure (%#)", async (wire) => {
@@ -69,4 +68,28 @@ test.each([
   const reader = response.body!.getReader();
   expect((await reader.read()).value).toEqual(bytes);
   await reader.cancel();
+});
+
+test.each([
+  ["data: private-test-content\n\n", "Malformed JSON"],
+  [prelude, "without a matching reply"],
+])("warns once without logging the response body (%#)", async (wire, reason) => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const response = await dispatch(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode(wire));
+          if (wire === prelude) controller.close();
+        },
+      })
+    );
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(reason));
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("private-test-content");
+    const reader = response.body!.getReader();
+    expect((await reader.read()).value).toEqual(encoder.encode(wire));
+    await reader.cancel();
+  } finally {
+    warn.mockRestore();
+  }
 });
