@@ -334,7 +334,9 @@ describe("getCodeTask", () => {
           ? {
               status: "working",
               pollIntervalMs: delay * 1000,
-              statusMessage: "Too many requests. Continue with query-docs meanwhile.",
+              statusMessage: `Too many requests. Do not call a code tool again for about ${
+                delay < 90 ? `${delay} seconds` : `${delay / 60} minutes`
+              }: until then every call gives this same answer. Continue with query-docs meanwhile.`,
             }
           : { status: "completed" }
       );
