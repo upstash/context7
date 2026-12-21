@@ -1,6 +1,6 @@
 import { ToolLoopAgent, type ToolLoopAgentSettings, type ToolSet, stepCountIs } from "ai";
 import { resolveLibraryId, queryDocs } from "@tools";
-import { AGENT_PROMPT } from "@prompts";
+import { AGENT_PROMPT, MAX_CALLS_PER_TOOL } from "@prompts";
 
 /**
  * Configuration for Context7 agent.
@@ -39,7 +39,8 @@ export class Context7Agent extends ToolLoopAgent<never, ToolSet> {
   constructor(config: Context7AgentConfig) {
     const {
       model,
-      stopWhen = stepCountIs(5),
+      // Allow sequential calls to both built-in tools and one final answer.
+      stopWhen = stepCountIs(2 * MAX_CALLS_PER_TOOL + 1),
       instructions,
       apiKey,
 
