@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CLIENT_CAPABILITIES_META_KEY } from "@modelcontextprotocol/server";
+import { McpServer, CLIENT_CAPABILITIES_META_KEY } from "@modelcontextprotocol/server";
 import { DeviceLogin } from "../src/lib/auth/device-login.js";
 
 // Vitest fakes global timers, but not the node:timers/promises bindings.
@@ -213,4 +213,34 @@ test("an empty elicitation declaration supports form prompts", async () => {
   expect(reply).toMatchObject({
     inputRequests: { signin: { params: { requestedSchema: { type: "object" } } } },
   });
+});
+
+test("a revoked-key retry attributes the prompt to the anonymous lookup", async () => {
+  const login = new DeviceLogin();
+  login.key = "ctx7sk-revoked";
+  const server = new McpServer({ name: "test", version: "1" });
+  const answer = await login.lookup(
+    { ...codex, apiKey: login.key },
+    request,
+    server.server,
+    async (ctx) => ({
+      signIn: ctx.apiKey ? "invalid-key" : "quota",
+      outcome: "error",
+      data: "blocked",
+    })
+  );
+  expect(answer).toMatchObject({
+    ctx: { apiKey: undefined, lazyAuth: "1" },
+    outcome: "sign_in_prompt",
+  });
+  expect(answer.reply).toBeDefined();
+  const declined = await login.lookup(
+    codex,
+    { ...request, inputResponses: { signin: { action: "decline" } } },
+    server.server,
+    async () => {
+      throw new Error("unexpected lookup");
+    }
+  );
+  expect(declined).toMatchObject({ outcome: "error" });
 });

@@ -34,16 +34,17 @@ export function withQuotaSignIn<Args>(
       ? await device.lookup(initial, tool.mcpReq, server.server, (ctx) => lookup(args, ctx))
       : { ctx: initial, result: await lookup(args, initial) };
     if (answer.reply) {
-      recordToolCallTelemetry(initial, "error");
+      recordToolCallTelemetry(answer.ctx, answer.outcome);
       return answer.reply;
     }
     const { ctx, result } = answer;
     const hosted = ctx.hostedQuota;
-    recordToolCallTelemetry(ctx, result.outcome);
     if (result.signIn === "quota" && hosted) {
+      recordToolCallTelemetry(ctx, "sign_in_prompt");
       if (hosted.policy.kind === "http") hosted.challenge();
       return quotaToolError(hosted.policy);
     }
+    recordToolCallTelemetry(ctx, result.outcome);
     maybeElicitAuthSignIn(server, ctx, result.signIn);
     return {
       content: [{ type: "text" as const, text: result.data }],

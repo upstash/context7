@@ -293,9 +293,10 @@ function createMcpServer(
   const toolMeta = context?.offerAccountLinking
     ? { ...session.toolMeta, ...hostedToolAuth }
     : session.toolMeta;
-  // The lists also differ by arm while the instructions A/B test runs.
+  // Both hosted groups must be private: a cached control list can hide OAuth from
+  // the next caller, even when the instructions experiment is off.
   const callerHint =
-    context?.offerAccountLinking || signedIn || enabled.size > 0 || session.privateLists
+    context?.transport === "http" || signedIn || enabled.size > 0 || session.privateLists
       ? PRIVATE_CACHE_HINT
       : STATIC_CACHE_HINT;
   const serverInfo = {

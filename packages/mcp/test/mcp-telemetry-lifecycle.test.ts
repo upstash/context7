@@ -29,6 +29,7 @@ import {
   instrumentStdioTransport,
 } from "../src/lib/mcp-telemetry.js";
 import {
+  recordToolCallOutcome,
   forceFlushTelemetry,
   observeUpstreamRequest,
   type UpstreamOperation,
@@ -445,6 +446,48 @@ describe("MCP operation lifecycle", () => {
     expect(span?.attributes).not.toHaveProperty("error.type");
     await server.close();
   });
+
+  test.each(["sign_in_prompt", "error"] as const)(
+    "keeps %s distinct in exported tool telemetry",
+    async (outcome) => {
+      const transport = new ControlledTransport();
+      const server = new InstrumentedMcpServer(
+        { name: "prompt-test", version: "1" },
+        { capabilities: { tools: {} } },
+        { era: "legacy" }
+      );
+      server.server.setRequestHandler("tools/call", async () => {
+        recordToolCallOutcome(outcome);
+        return { isError: true, content: [{ type: "text", text: "fixture" }] };
+      });
+      await server.connect(transport);
+      try {
+        transport.receive({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "query-docs", arguments: {} },
+        });
+        await eventually(() => expect(transport.sent).toHaveLength(1));
+        await tracerProvider.forceFlush();
+        const span = spanExporter
+          .getFinishedSpans()
+          .find((s) => s.attributes["mcp.method.name"] === "tools/call");
+        expect(span?.attributes["context7.mcp.tool.outcome"]).toBe(outcome);
+        expect(span?.attributes["error.type"]).toBe(outcome === "error" ? "tool_error" : undefined);
+        await metricProvider.forceFlush();
+        const points = metricExporter
+          .getMetrics()
+          .at(-1)
+          ?.scopeMetrics.flatMap((scope) =>
+            scope.metrics.flatMap((m) => m.dataPoints.map((p) => p.attributes))
+          );
+        expect(points?.some((p) => p["context7.mcp.tool.outcome"] === outcome)).toBe(true);
+      } finally {
+        await server.close();
+      }
+    }
+  );
 
   test("marks true server failures and records the JSON-RPC status on the span", async () => {
     const transport = new ControlledTransport();

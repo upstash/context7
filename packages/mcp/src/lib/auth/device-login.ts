@@ -104,7 +104,7 @@ export class DeviceLogin {
     const presentation = this.promptMode(initial, req, legacy);
     if (presentation.mode) {
       const reply = await this.resume(req);
-      if (reply) return { reply };
+      if (reply) return { ctx: initial, reply, outcome: this.replyOutcome() };
     }
 
     // At most one try per identity: a revoked key, anonymous, then a newly approved key.
@@ -123,11 +123,20 @@ export class DeviceLogin {
       else if (result.signIn === "quota" && presentation.mode) {
         if (!this.key) {
           const reply = await this.prompt(ctx, req, legacy, presentation);
-          if (reply) return { reply };
+          if (reply) return { ctx, reply, outcome: this.replyOutcome() };
         }
       } else return { ctx, result };
       if (tried.has(this.key)) return { ctx, result };
     }
+  }
+
+  // An active browser prompt or link asks the caller to continue signing in.
+  // Expired, declined and failed attempts still report a tool error.
+  private replyOutcome() {
+    const attempt = this.attempt;
+    return attempt === "starting" || (typeof attempt === "object" && Date.now() < attempt.expires)
+      ? ("sign_in_prompt" as const)
+      : ("error" as const);
   }
 
   private promptMode(ctx: ClientContext, req: LoginRequest, legacy?: McpServer["server"]) {

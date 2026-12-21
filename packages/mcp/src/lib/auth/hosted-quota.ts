@@ -15,12 +15,13 @@ async function waitForReply(response: Response, id: JsonRpcId) {
   let done = false;
   const parser = createParser({
     onEvent({ data }) {
-      if (!data.trim()) return;
+      if (done || !data.trim()) return;
       try {
         const message = JSON.parse(data);
         if (message?.id === id && ("result" in message || "error" in message)) done = true;
       } catch {
-        // Pass unrecognized streams through intact.
+        // Pass unrecognized streams through intact. Never log response data or IDs.
+        console.warn("[Context7] Malformed JSON in sign-in SSE response");
         done = true;
       }
     },
@@ -28,7 +29,10 @@ async function waitForReply(response: Response, id: JsonRpcId) {
   try {
     while (!done) {
       const chunk = await reader.read();
-      if (chunk.done) break;
+      if (chunk.done) {
+        console.warn("[Context7] Sign-in SSE stream ended without a matching reply");
+        break;
+      }
       parser.feed(chunk.value);
     }
   } finally {
