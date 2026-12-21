@@ -256,8 +256,8 @@ export async function submitDocsFeedback(
  */
 export const CODE_INDEX_WAIT_SECONDS = 25;
 /**
- * The same wait for a client that declared the Tasks extension: it gets a task for an index that
- * is not done and waits for it in the background, so the call returns the task without delay.
+ * The same wait for a client that declared the Tasks extension: the API waits up to 5 s, and if
+ * the index is still pending, the call returns a task that the client waits on in the background.
  */
 export const CODE_TASK_WAIT_SECONDS = 5;
 
