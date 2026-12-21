@@ -30,6 +30,22 @@ describe("sessionInstructions", () => {
     expect(sessionInstructions(partial, production)).toBe(serverInstructions({ codeTools: true }));
   });
 
+  test("routes migrations but skips version checks only when the guide is enabled", () => {
+    const guide = new Set(["get-upgrade-guide"] as const);
+    for (const enabled of [guide, full, new Set([...guide, "code-tools"] as const)]) {
+      const text = sessionInstructions(enabled, production);
+      const visible = text.slice(0, CLAUDE_CODE_INSTRUCTIONS_LIMIT);
+      expect(visible.split("\n")[0]).toBe(CODEX_FIRST_LINE);
+      expect(visible).toContain("get-upgrade-guide with both exact versions");
+      expect(visible).toContain("Skip it for version checks alone.");
+      if (enabled !== guide) expect(visible).toContain("find-symbol");
+    }
+    expect(sessionInstructions(new Set(), production)).toBe(SERVER_INSTRUCTIONS);
+    expect(sessionInstructions(guide, { ...production, allowExperimentalGuide: false })).toBe(
+      SERVER_INSTRUCTIONS
+    );
+  });
+
   test("preserves assigned arms and a custom default outside an experiment", () => {
     expect(sessionInstructions(full, { ...production, allowExperimentalGuide: false })).toContain(
       SERVER_INSTRUCTIONS
