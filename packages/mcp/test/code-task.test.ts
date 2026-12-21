@@ -145,6 +145,14 @@ test.each([
   }
 );
 
+test("a task's final 404 with a code and no message keeps the code, not the missing-library text", async () => {
+  const { fetchCodeTask } = await import("../src/lib/api.js");
+  fetchMock.mockResolvedValueOnce(Response.json({ error: "symbol_not_found" }, { status: 404 }));
+  const answer = await fetchCodeTask(API_TASK, CALLER, "find-symbol");
+  expect(answer.data).toContain("symbol_not_found");
+  expect(answer.data).not.toContain("does not exist");
+});
+
 test("cancellation keeps all 404 responses opaque because DELETE never replays the operation", async () => {
   fetchMock.mockResolvedValueOnce(
     Response.json({ error: "operation_unavailable", message: "Private details" }, { status: 404 })
@@ -152,14 +160,42 @@ test("cancellation keeps all 404 responses opaque because DELETE never replays t
   await expect(cancelCodeTask(parseCodeTaskId(TASK), CALLER)).rejects.toThrow("Unknown task");
 });
 
-test("a replay keeps unrelated 404s indistinguishable from an unknown task", async () => {
+test("a replay reads only a missing task, or a 404 without an error code, as unknown", async () => {
   const { fetchCodeTask } = await import("../src/lib/api.js");
-  fetchMock.mockResolvedValueOnce(Response.json({ error: "library_not_found" }, { status: 404 }));
-  expect(await fetchCodeTask(API_TASK, CALLER, "find-symbol")).toEqual({
-    data: "",
-    outcome: "not_found",
-    ended: "unknown",
-  });
+  for (const reply of [
+    () => Response.json({ error: "task_not_found" }, { status: 404 }),
+    () => new Response("Not found", { status: 404 }),
+  ]) {
+    fetchMock.mockResolvedValueOnce(reply());
+    expect(await fetchCodeTask(API_TASK, CALLER, "find-symbol")).toEqual({
+      data: "",
+      outcome: "not_found",
+      ended: "unknown",
+    });
+  }
+});
+
+test("a task whose final answer is a 404 gives that answer, not an unknown task", async () => {
+  const { fetchCodeTask } = await import("../src/lib/api.js");
+  for (const error of ["path_not_indexed", "symbol_not_found", "version_not_found"]) {
+    const message = `'does/not/exist.ts' is not in the indexed source (${error}).`;
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ error, message }, { status: 404, headers: created() })
+    );
+    const answer = await fetchCodeTask(API_TASK, CALLER, "read-code" as never);
+    expect(answer).toMatchObject({ data: message, createdAt: T0 });
+    expect(answer.ended).toBeUndefined();
+  }
+  // Polled through tasks/get, the answer is the task's result, not a protocol error.
+  fetchMock.mockResolvedValueOnce(
+    Response.json(
+      { error: "path_not_indexed", message: "'does/not/exist.ts' is not in the indexed source." },
+      { status: 404, headers: created() }
+    )
+  );
+  const view = await poll(60);
+  expect(view.status).toBe("completed");
+  expect(JSON.stringify(view.result)).toContain("is not in the indexed source");
 });
 
 describe("clientDeclaresTasks", () => {
@@ -202,6 +238,8 @@ describe("createCodeTask", () => {
       createdAt: new Date(T0).toISOString(),
     });
     expect(task?.statusMessage).toContain(MESSAGE);
+    // Only this call waits: the status does not tell the agent to stop using the other code tools.
+    expect(task?.statusMessage).not.toMatch(/do not call the code tools/i);
     expect(task!.taskId.length).toBeLessThanOrEqual(MAX_TASK_ID_LENGTH);
   });
 
