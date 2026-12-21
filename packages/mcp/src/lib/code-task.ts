@@ -154,7 +154,11 @@ export async function getCodeTask(
 
   // The API stores only an answer that ends the task (a failed index's 503 included), so a stored
   // answer is final even when it is a 5xx that a live request would wait through.
-  const pending = !!answer.indexing || (!!answer.transient && !answer.stored);
+  // A daily limit can outlast this task. In that case return the API refusal.
+  const delayed = answer.retryAfter ?? 0;
+  const canRetry =
+    !delayed || nowMs + Math.max(delayed, MIN_POLL_SECONDS) * 1000 < createdAt + CODE_TASK_WAIT_MS;
+  const pending = !!answer.indexing || (!!answer.transient && !answer.stored && canRetry);
   const waiting = nowMs - createdAt < CODE_TASK_WAIT_MS;
   const working = pending && waiting;
   const terminalPoll = !working && !answer.ended && !answer.stored;
@@ -170,6 +174,12 @@ export async function getCodeTask(
   });
   if (answer.ended === "unknown") throw unknownTask();
   if (answer.ended === "cancelled") return view(taskId, "cancelled", createdAt, nowMs);
+  if (working && delayed)
+    return {
+      ...view(taskId, "working", createdAt, nowMs),
+      statusMessage: answer.data,
+      pollIntervalMs: Math.max(delayed, MIN_POLL_SECONDS) * 1000,
+    };
   if (working) return view(taskId, "working", createdAt, nowMs, answer.indexing);
   const response: ContextResponse = pending
     ? {

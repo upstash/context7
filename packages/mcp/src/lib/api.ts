@@ -566,6 +566,7 @@ async function codeAnswer(
 
 /** What the API answered for a task (GET or DELETE /v2/code/tasks/{id}). */
 export type CodeTaskAnswer = CodeAnswer & {
+  retryAfter?: number;
   /** When the task was created, Unix milliseconds (`X-Context7-Task-Created`). */
   createdAt?: number;
   /** The answer was read from the task, not from a new run of its request. */
@@ -614,7 +615,16 @@ export async function fetchCodeTask(
         if (response.status === 410)
           return { data: "", outcome: "not_found", ended: "cancelled", createdAt };
         if (method === "DELETE") return { data: "", outcome: "success" };
-        return { ...(await codeAnswer(response, context, tool)), createdAt, stored };
+        const delay = Number(response.headers.get("Retry-After"));
+        const answer = await codeAnswer(response, context, tool);
+        return {
+          ...answer,
+          createdAt,
+          stored,
+          ...(response.status === 429 && answer.transient && Number.isFinite(delay) && delay > 0
+            ? { retryAfter: Math.ceil(delay) }
+            : {}),
+        };
       },
       { abortSignal }
     );

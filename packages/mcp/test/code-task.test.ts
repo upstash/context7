@@ -321,6 +321,22 @@ describe("getCodeTask", () => {
     );
   });
 
+  test("respects the throttle delay and stops if it outlasts the task", async () => {
+    for (const delay of [59, 3600]) {
+      fetchMock.mockResolvedValueOnce(
+        Response.json(
+          { error: "rate_limited", message: "Too many requests." },
+          { status: 429, headers: { "Retry-After": String(delay) } }
+        )
+      );
+      expect(await poll(60)).toMatchObject(
+        delay === 59
+          ? { status: "working", pollIntervalMs: 59000, statusMessage: "Too many requests." }
+          : { status: "completed" }
+      );
+    }
+  });
+
   test("waits on after the API's per-caller rate limit", async () => {
     fetchMock.mockResolvedValue(
       Response.json(
