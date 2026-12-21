@@ -94,6 +94,16 @@ export class DeviceLogin {
     this.key = saved === rejected ? undefined : saved;
   }
 
+  promptMode(ctx: ClientContext, req: LoginRequest, legacy?: McpServer["server"]) {
+    // Legacy clients advertise capabilities at initialize.
+    const envelope = req.envelope as Record<string, ClientCapabilities> | undefined;
+    const caps = (
+      envelope ? envelope[CLIENT_CAPABILITIES_META_KEY] : legacy?.getClientCapabilities()
+    )?.elicitation;
+    const mode = chooseSignInMode(caps, ctx.clientInfo?.ide, process.env, process.platform);
+    return { caps, mode } as const;
+  }
+
   async prompt(ctx: ClientContext, req: LoginRequest, legacy?: McpServer["server"]) {
     const attempt = this.attempt;
     if (attempt === "finished") return failure();
@@ -107,12 +117,7 @@ export class DeviceLogin {
         `${LIMIT} If you see a Context7 sign-in prompt, finish it and retry the lookup. If no prompt appeared, configure a free API key from https://context7.com/dashboard in your MCP client.`
       );
     }
-    // Legacy clients advertise capabilities at initialize.
-    const envelope = req.envelope as Record<string, ClientCapabilities> | undefined;
-    const caps = (
-      envelope ? envelope[CLIENT_CAPABILITIES_META_KEY] : legacy?.getClientCapabilities()
-    )?.elicitation;
-    const mode = chooseSignInMode(caps, ctx.clientInfo?.ide, process.env, process.platform);
+    const { caps, mode } = this.promptMode(ctx, req, legacy);
     if (!mode) return failure();
     const urlMode = mode === "url";
     this.attempt = "starting";

@@ -2,6 +2,7 @@
 
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { Context7StdioTransport } from "./lib/stdio-transport.js";
+import { supportsDeviceLogin } from "./lib/auth/sign-in-mode.js";
 import { localDeviceLogin } from "./lib/auth/device-login.js";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import {
@@ -211,9 +212,10 @@ function getClientContext(toolCtx: ServerContext): ClientContext {
   }
 
   // stdio mode: envelope (modern clients) or globals (legacy initialize)
+  const clientInfo = requestClientInfo ?? stdioClientInfo;
   return {
-    apiKey: stdioKey(),
-    clientInfo: requestClientInfo ?? stdioClientInfo,
+    apiKey: supportsDeviceLogin(clientInfo?.ide) ? stdioKey() : stdio.key,
+    clientInfo,
     transport: "stdio",
     sessionId: stdioSessionId,
     conversationId,

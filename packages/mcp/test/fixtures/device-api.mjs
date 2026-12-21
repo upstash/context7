@@ -36,6 +36,14 @@ globalThis.fetch = async (input, init) => {
   if (auth === "Bearer ctx7sk-explicit") return new Response("Explicit docs");
   return Response.json(
     { error: "Quota Exceeded", message: "Monthly quota exceeded." },
-    { status: 429, headers: { "Context7-Quota-Tier": "anonymous" } }
+    {
+      status: 429,
+      headers: {
+        "Context7-Quota-Tier": "anonymous",
+        ...(searchParams.get("query") !== "control" &&
+          (new Headers(init.headers).get("X-Context7-Lazy-Auth") === "1" ||
+            searchParams.get("query") === "forced") && { "X-Context7-Lazy-Auth": "1" }),
+      },
+    }
   );
 };

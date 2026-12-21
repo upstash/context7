@@ -18,3 +18,19 @@ export function chooseSignInMode(
     return "headless-form";
   return "form";
 }
+
+// A generic SDK can implement elicitation without having a human present.
+const interactiveClients = new Set([
+  "claude-code",
+  "claudecode",
+  "codex-mcp-client",
+  "codex-cli",
+  "codex",
+  "antigravity-client",
+  "opencode",
+]);
+export function supportsDeviceLogin(ide?: string) {
+  return (
+    typeof ide === "string" && interactiveClients.has(ide.trim().toLowerCase().replace(/\s+/g, "-"))
+  );
+}

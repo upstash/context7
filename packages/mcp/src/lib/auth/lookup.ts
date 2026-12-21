@@ -1,3 +1,4 @@
+import { supportsDeviceLogin } from "./sign-in-mode.js";
 import type { DeviceLogin } from "./device-login.js";
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import type { ClientContext, ContextResponse, SearchResponse } from "../types.js";
@@ -25,12 +26,18 @@ export function withQuotaSignIn<Args>(
   server: McpServer,
   context: (tool: ServerContext) => ClientContext,
   lookup: (args: Args, ctx: ClientContext) => Promise<ContextResponse>,
-  login?: DeviceLogin
+  device?: DeviceLogin
 ) {
   return async (args: Args, tool: ServerContext) => {
+    const login = device && supportsDeviceLogin(context(tool).clientInfo?.ide) ? device : undefined;
     const stopped = await login?.resume(tool.mcpReq);
     if (stopped) return stopped;
-    let ctx = context(tool);
+    const current = () => {
+      const ctx = context(tool);
+      if (login) ctx.lazyAuth = !!login.promptMode(ctx, tool.mcpReq, server.server).mode;
+      return ctx;
+    };
+    let ctx = current();
     let result = await lookup(args, ctx);
     // At most one attempt per effective key. A revoked device key can require
     // both an anonymous lookup and a final lookup after approval.
@@ -46,7 +53,7 @@ export function withQuotaSignIn<Args>(
           }
         }
         if (!result.signIn || result.signIn === "nudge" || tried.has(login.key)) break;
-        ctx = context(tool);
+        ctx = current();
         tried.add(ctx.apiKey);
         result = await lookup(args, ctx);
       }

@@ -3441,21 +3441,27 @@ describe("local monthly quota sign-in", () => {
     return { client, prompts };
   }
 
-  test.for(["zed", "claude-desktop"])(
-    "%s without prompts has a usable fallback",
-    async (name, { onTestFinished }) => {
+  test.for([
+    ["zed", "docs", false],
+    ["claude-desktop", "docs", false],
+    ["codex-mcp-client", "docs", false],
+    ["sdk", "forced", true],
+    ["claude-code", "control", true],
+    ["opencode", "control", false],
+  ] as const)(
+    "keeps the original error with %j",
+    async ([name, query, elicit], { onTestFinished }) => {
       const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
       onTestFinished(() => rm(dir, { recursive: true, force: true }));
-      const { client } = await connectLocal(dir, name, {}, false, false);
+      const { client, prompts } = await connectLocal(dir, name, {}, false, elicit);
       onTestFinished(() => client.close());
-      expect(await client.callTool(lookup)).toMatchObject({
+      expect(
+        await client.callTool({ ...lookup, arguments: { ...lookup.arguments, query } })
+      ).toMatchObject({
         isError: true,
-        content: [
-          {
-            text: expect.stringContaining("https://context7.com/dashboard"),
-          },
-        ],
+        content: [{ text: "Monthly quota exceeded." }],
       });
+      expect(prompts).toEqual([]);
     }
   );
 
@@ -3511,7 +3517,7 @@ describe("local monthly quota sign-in", () => {
   }) => {
     const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
     onTestFinished(() => rm(dir, { recursive: true, force: true }));
-    const { client, prompts } = await connectLocal(dir, "legacy-client", {}, true);
+    const { client, prompts } = await connectLocal(dir, "claude-code", {}, true);
     onTestFinished(() => client.close());
     const completed: string[] = [];
     client.setNotificationHandler("notifications/elicitation/complete", ({ params }) => {
