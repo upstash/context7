@@ -1,11 +1,19 @@
 import { readFile } from "fs/promises";
 import { isDeepStrictEqual } from "util";
-import { parse, type TomlTable } from "smol-toml";
+import { parse, TomlError, type TomlTable } from "smol-toml";
 import { stdioArgs, stdioPackage, warnOnStdioReset } from "./agents.js";
 import { writeChecked, type CheckedPath } from "../utils/checked-path.js";
 
 function parseConfig(raw: string): TomlTable {
-  return parse(raw.replace(/^\uFEFF/, ""), { integersAsBigInt: "asNeeded" });
+  try {
+    return parse(raw.replace(/^\uFEFF/, ""), { integersAsBigInt: "asNeeded" });
+  } catch (error) {
+    // Parser messages include nearby config lines, which can contain credentials.
+    if (error instanceof TomlError) {
+      throw new Error(`Invalid TOML at line ${error.line}, column ${error.column}`);
+    }
+    throw new Error("Could not parse TOML configuration");
+  }
 }
 
 /** Replace the server and all its subtables, keeping unrelated TOML intact. */
