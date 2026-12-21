@@ -145,6 +145,14 @@ test.each([
   }
 );
 
+test("a task's final 404 with a code and no message keeps the code, not the missing-library text", async () => {
+  const { fetchCodeTask } = await import("../src/lib/api.js");
+  fetchMock.mockResolvedValueOnce(Response.json({ error: "symbol_not_found" }, { status: 404 }));
+  const answer = await fetchCodeTask(API_TASK, CALLER, "find-symbol");
+  expect(answer.data).toContain("symbol_not_found");
+  expect(answer.data).not.toContain("does not exist");
+});
+
 test("cancellation keeps all 404 responses opaque because DELETE never replays the operation", async () => {
   fetchMock.mockResolvedValueOnce(
     Response.json({ error: "operation_unavailable", message: "Private details" }, { status: 404 })

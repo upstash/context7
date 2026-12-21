@@ -375,7 +375,12 @@ async function codeErrorAnswer(
       typeof body?.message === "string" && body.message.trim() ? body.message : navigation.fallback;
     return { data, outcome: navigation.outcome };
   }
-  const message = errorMessage(response.status, context, body);
+  // A 404 with another code than a missing library and no message (a task's final answer, such
+  // as a symbol that is not indexed) must not read as "the library does not exist".
+  const message =
+    response.status === 404 && code && code !== "library_not_found" && !body?.message
+      ? `Not found (${code}). Check the path or symbol you passed, or answer from query-docs.`
+      : errorMessage(response.status, context, body);
   // `index_pending` ends the wait for an index that is not coming soon (the API counts it as
   // pending, not as a failure). Any other 5xx, such as a busy code store or a gateway error, can
   // pass, so a task waits on through it.
