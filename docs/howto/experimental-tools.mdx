@@ -84,12 +84,13 @@ Your saved choice is kept and comes back when the tools do.
 
 ## Documentation feedback
 
-With documentation feedback on, the server lists a `submit-docs-feedback` tool, and its instructions ask the agent to call it once for each library after it answers with `query-docs`. The agent rates how well the documentation answered the question:
+With documentation feedback on, the server lists a `submit-docs-feedback` tool, and its instructions ask the agent to call it once for each library after it answers with `query-docs`. The agent can also rate results from other Context7 tools. For a repository, use `resolve-library-id` to find a matching Context7 library you can access. Skip feedback if no library matches.
 
 | Field | Description |
 | --- | --- |
 | `libraryId` | The library the feedback is about, such as `/vercel/next.js` |
-| `query` | The `query-docs` query, optional |
+| `tool` | Optional name of the Context7 tool that returned the result, such as `query-docs` or `grep-code` |
+| `query` | The query that returned the result, optional |
 | `score` | `0` (useless) to `5` (fully answered with correct, current code) |
 | `issue` | What was wrong, only below 5: `missing`, `outdated`, `incorrect`, `irrelevant` or `other` |
 | `comment` | What was missing, wrong or good, in one or two sentences |
@@ -98,7 +99,7 @@ You can also ask your agent to send your own comment, for example: "tell Context
 
 ### What is sent
 
-The fields above, the name and version of your MCP client, and your account when you use an API key or OAuth. The tool does not send your code or files. For private libraries and for Enterprise teamspaces, Context7 does not store the query or the comment. Feedback about a library that your account cannot access is rejected.
+Context7 receives the fields above, including the tool name when recognized, and the name and version of your MCP client. If you use an API key or OAuth, Context7 also receives your account information. The tool does not send your code or files. For private libraries and for Enterprise teamspaces, Context7 does not store the query or the comment. Feedback about a library that your account cannot access is rejected.
 
 ### Codex
 

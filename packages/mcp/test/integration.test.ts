@@ -1743,6 +1743,7 @@ describe("experimental tools", () => {
     feedbackBodies.length = 0;
     requests.length = 0;
     const feedback = {
+      tool: "grep-code",
       libraryId: "/vercel/next.js",
       query: "app router caching",
       score: 2,
@@ -1760,6 +1761,19 @@ describe("experimental tools", () => {
     expect(apiCall?.headers["x-context7-source"]).toBe("mcp-server");
     expect(apiCall?.headers["x-context7-experimental"]).toBe("1");
   });
+
+  test.each([undefined, "unknown-tool", "submit-docs-feedback"])(
+    "keeps the feedback without attribution for tool %s",
+    async (tool) => {
+      feedbackBodies.length = 0;
+      const feedback = { libraryId: "/vercel/next.js", score: 5, comment: "Clear example." };
+      const result = await withClient(`${httpUrl}?experimental=1`, (client) =>
+        client.callTool({ name: "submit-docs-feedback", arguments: { ...feedback, tool } })
+      );
+      expect(result.isError).toBeFalsy();
+      expect(feedbackBodies).toEqual([feedback]);
+    }
+  );
 
   describe("get-upgrade-guide", () => {
     const callGuide = (args: Record<string, string | number>) =>
