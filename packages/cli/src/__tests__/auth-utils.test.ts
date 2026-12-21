@@ -926,6 +926,14 @@ describe("pollDeviceToken", () => {
     expect(result.tokens?.access_token).toBe("ctx7sk-x");
   });
 
+  test("slows device polling on HTTP 429 even without an OAuth error body", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response("Too many requests", { status: 429 }))
+    );
+    expect(await pollDeviceToken("https://t", "c", "dc")).toEqual({ status: "slow_down" });
+  });
+
   test.each([
     ["authorization_pending", "pending"],
     ["slow_down", "slow_down"],
