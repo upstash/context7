@@ -227,12 +227,6 @@ ctx7 whoami
 ctx7 logout
 ```
 
-### Sign in from OpenCode
-
-If the hosted Context7 server reaches its anonymous limit, type `!ctx7 login --opencode` in the OpenCode chat. If `ctx7` is missing or reports `unknown option '--opencode'`, type `!npx -y ctx7@latest login --opencode` instead. The leading `!` switches to shell mode. Approve in your browser, then reply `retry` in the same chat. For a server named `docs`, type `!ctx7 login --opencode docs`.
-
-This signs in OpenCode, not the standalone Context7 CLI. It requires the hosted `https://mcp.context7.com/mcp` URL, OAuth enabled, and a browser on the machine running OpenCode. It does not change your saved configuration.
-
 ## Supported Clients
 
 The CLI automatically detects which AI coding agents you have installed and configures Context7 for them:

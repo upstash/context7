@@ -1,4 +1,3 @@
-import { loginOpenCode } from "./opencode-login.js";
 import { Command } from "commander";
 import pc from "picocolors";
 import ora from "ora";
@@ -22,20 +21,8 @@ export function registerAuthCommands(program: Command): void {
   program
     .command("login")
     .description("Log in to Context7")
-    .option(
-      "--opencode [name]",
-      "Sign in to hosted Context7 in OpenCode (default server: context7)"
-    )
     .option("--no-browser", "Don't open browser automatically")
     .action(async (options) => {
-      if (options.opencode !== undefined) {
-        if (!options.browser) return program.error("--opencode requires browser approval.");
-        try {
-          return loginOpenCode(options.opencode === true ? "context7" : options.opencode);
-        } catch (error) {
-          return program.error(error instanceof Error ? error.message : "OpenCode login failed.");
-        }
-      }
       await loginCommand(options);
     });
 

@@ -83,7 +83,7 @@ The local server saves the teamspace key in `~/.config/context7/mcp-key` (or `$X
 
 ### Hosted sign-in at the monthly limit
 
-When the monthly anonymous allowance runs out on `https://mcp.context7.com/mcp`, supported clients may offer sign-in during the gradual rollout. Follow the prompt or the steps in the tool reply. Sign-in gives you 1,000 free calls per month. For OpenCode, see [CLI sign-in](../cli/README.md#sign-in-from-opencode).
+When the monthly anonymous allowance runs out on `https://mcp.context7.com/mcp`, supported clients may offer sign-in during the gradual rollout. Follow the prompt or the steps in the tool reply. Sign-in gives you 1,000 free calls per month.
 
 Use your configured server name if it differs from `context7`. Approve in your browser, then ask the agent to retry if it doesn't resume. If your client doesn't support sign-in, configure a [free API key](https://context7.com/dashboard).
 
