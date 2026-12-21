@@ -51,8 +51,10 @@ export function withQuotaChallenge(
     if (!ctx || request.method !== "POST" || id === undefined) return fetch(request, options);
     const decision = hostedSignIn(body, ctx, request.headers.get("user-agent"));
     if (!decision) return fetch(request, options);
-    if (decision === "discovery")
-      return contexts.run({ ...ctx, offerAccountLinking: true }, () => fetch(request, options));
+    if ("offerAccountLinking" in decision)
+      return contexts.run({ ...ctx, offerAccountLinking: decision.offerAccountLinking }, () =>
+        fetch(request, options)
+      );
 
     let challenge = false;
     const hostedQuota = {
