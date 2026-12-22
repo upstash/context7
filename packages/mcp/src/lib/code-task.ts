@@ -7,7 +7,13 @@ import {
   type ServerContext,
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { codeResult, fetchCodeTask, indexingMessage, type CodeTaskAnswer } from "./api.js";
+import {
+  CODE_TASK_HOLD_SECONDS,
+  codeResult,
+  fetchCodeTask,
+  indexingMessage,
+  type CodeTaskAnswer,
+} from "./api.js";
 import { recordCodeRequest, recordToolCallOutcome } from "./telemetry-runtime.js";
 import { CODE_TOOL_NAMES, type CodeTool } from "./tool-names.js";
 import type { ClientContext, ContextResponse } from "./types.js";
@@ -30,13 +36,12 @@ export const CODE_TASK_WAIT_MS = 30 * 60 * 1000;
 /** How long the API keeps a task (CODE_TASK_TTL_SECONDS in the app), sent as `ttlMs`. */
 export const CODE_TASK_TTL_MS = 90 * 60 * 1000;
 /**
- * The shortest poll interval after an indexing estimate. The API holds the next poll until the
- * index is ready, so a longer pause only delays the result.
- * Claude Code pauses for at least 30 seconds, whatever it is told.
+ * The pause before a poll that the API holds until the index is ready: a longer one only delays
+ * the result. Claude Code pauses for at least 30 seconds, whatever it is told.
  */
-const MIN_POLL_SECONDS = 5;
-/** The interval without an estimate (a failed poll), and the shortest one after a throttle. */
-const RETRY_POLL_SECONDS = 30;
+const HELD_POLL_SECONDS = 1;
+/** The shortest pause after a poll that the API did not hold. */
+const MIN_POLL_SECONDS = 30;
 const MAX_POLL_SECONDS = 300;
 /** The longest task ID a request may name (Claude Code accepts at most 128 characters). */
 export const MAX_TASK_ID_LENGTH = 128;
@@ -78,8 +83,7 @@ export function clientDeclaresTasks(envelope: unknown): boolean {
 
 /** An indexing estimate may be revisited after five minutes. */
 export function pollSeconds(retryAfter: number | undefined): number {
-  const seconds = Math.ceil(retryAfter ?? RETRY_POLL_SECONDS);
-  return Math.min(Math.max(seconds, MIN_POLL_SECONDS), MAX_POLL_SECONDS);
+  return Math.min(Math.max(Math.ceil(retryAfter ?? 0), MIN_POLL_SECONDS), MAX_POLL_SECONDS);
 }
 
 /** The task ID for a tool and the API's task. */
@@ -106,7 +110,7 @@ function view(
   status: CodeTaskStatus,
   createdAt: number,
   nowMs: number,
-  fields: { message?: string; retryAfter?: number; result?: unknown } = {}
+  fields: { message?: string; retryAfter?: number; held?: boolean; result?: unknown } = {}
 ): CodeTaskView {
   return {
     taskId,
@@ -114,7 +118,7 @@ function view(
     createdAt: new Date(createdAt).toISOString(),
     lastUpdatedAt: new Date(nowMs).toISOString(),
     ttlMs: CODE_TASK_TTL_MS,
-    pollIntervalMs: pollSeconds(fields.retryAfter) * 1000,
+    pollIntervalMs: (fields.held ? HELD_POLL_SECONDS : pollSeconds(fields.retryAfter)) * 1000,
     ...(status === "working"
       ? {
           statusMessage: `${(fields.message ?? "The library source is being indexed.").slice(0, MAX_STATUS_MESSAGE_LENGTH)} Context7 gives the result of this call when the index is done. Continue with query-docs meanwhile.`,
@@ -136,7 +140,7 @@ export function createCodeTask(
   if (!indexing.taskId) return null;
   const taskId = codeTaskId(tool, indexing.taskId);
   if (taskId.length > MAX_TASK_ID_LENGTH) return null;
-  return view(taskId, "working", nowMs, nowMs, indexing);
+  return view(taskId, "working", nowMs, nowMs, { ...indexing, held: true });
 }
 
 const unknownTask = () => new ProtocolError(ProtocolErrorCode.InvalidParams, "Unknown task");
@@ -163,6 +167,8 @@ export async function getCodeTask(
     "GET",
     options.signal
   );
+  // An API that does not know `wait` answers a pending index at once: then its estimate applies.
+  const held = performance.now() - startedAt >= (CODE_TASK_HOLD_SECONDS - 1) * 1000;
   // Read after the poll: the API can hold it for longer than the task has left.
   const nowMs = (options.now ?? Date.now)();
   const createdAt = answer.createdAt ?? nowMs;
@@ -172,7 +178,7 @@ export async function getCodeTask(
   // A daily limit can outlast this task. In that case return the API refusal.
   // A 429 Retry-After is a minimum, unlike a 202 indexing estimate. Capping it at
   // MAX_POLL_SECONDS would tell the client to poll before the throttle expires.
-  const throttleMs = answer.retryAfter ? Math.max(answer.retryAfter, RETRY_POLL_SECONDS) * 1000 : 0;
+  const throttleMs = answer.retryAfter ? Math.max(answer.retryAfter, MIN_POLL_SECONDS) * 1000 : 0;
   const canRetry = !throttleMs || nowMs + throttleMs < createdAt + CODE_TASK_WAIT_MS;
   const pending = !!answer.indexing || (!!answer.transient && !answer.stored && canRetry);
   const waiting = nowMs - createdAt < CODE_TASK_WAIT_MS;
@@ -199,7 +205,11 @@ export async function getCodeTask(
       pollIntervalMs: throttleMs,
     };
   }
-  if (working) return view(taskId, "working", createdAt, nowMs, answer.indexing);
+  if (working)
+    return view(taskId, "working", createdAt, nowMs, {
+      ...answer.indexing,
+      held: held && !!answer.indexing,
+    });
   const response: ContextResponse = pending
     ? {
         // The task has already waited CODE_TASK_WAIT_MS, so it asks for no more calls.

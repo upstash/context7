@@ -281,7 +281,7 @@ export const CODE_INDEX_WAIT_SECONDS = 25;
  * take the code store's 25 s limit, so 30 s keeps the poll under 60 s: API_TIMEOUT_MS, and the
  * MCP SDK's default request timeout. An API that does not know the field answers at once.
  */
-const CODE_TASK_HOLD_SECONDS = 30;
+export const CODE_TASK_HOLD_SECONDS = 30;
 
 /** The server's bound on calling again, in its 202 message: "for up to N minutes". */
 const RETRY_BOUND = /\bfor up to (\d+) minutes?\b/i;

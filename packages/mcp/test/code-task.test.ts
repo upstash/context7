@@ -264,7 +264,7 @@ describe("clientDeclaresTasks", () => {
 });
 
 describe("createCodeTask", () => {
-  test("names the tool and the API's task, and asks to poll after retryAfter", () => {
+  test("names the tool and the API's task, and asks for a poll at once, which the API holds", () => {
     const task = createCodeTask(
       "grep-code",
       { message: MESSAGE, retryAfter: 90, taskId: API_TASK },
@@ -274,7 +274,7 @@ describe("createCodeTask", () => {
       taskId: TASK,
       status: "working",
       ttlMs: CODE_TASK_TTL_MS,
-      pollIntervalMs: 90_000,
+      pollIntervalMs: 1_000,
       createdAt: new Date(T0).toISOString(),
     });
     expect(task?.statusMessage).toContain(MESSAGE);
@@ -289,15 +289,26 @@ describe("createCodeTask", () => {
 });
 
 describe("poll interval", () => {
-  test.each([
-    [undefined, 30],
-    [0, 5],
-    [1, 5],
-    [12.2, 13],
-    [60, 60],
-    [900, 300],
-  ])("follows an estimate of %s seconds with %s seconds", (retryAfter, expected) => {
-    expect(pollSeconds(retryAfter)).toBe(expected);
+  test("is never below retryAfter, and at least 30 seconds", () => {
+    for (const retryAfter of [undefined, 1, 29.2, 30, 45.5, 60, 120]) {
+      expect(pollSeconds(retryAfter)).toBeGreaterThanOrEqual(retryAfter ?? 0);
+      expect(pollSeconds(retryAfter)).toBeGreaterThanOrEqual(30);
+    }
+  });
+
+  test("is one second after a poll the API held, but not after one it answered at once", async () => {
+    let clock = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    const after = async (seconds: number, response: () => Response) => {
+      fetchMock.mockImplementationOnce(async () => {
+        clock += seconds * 1000;
+        return response();
+      });
+      return (await poll(60)).pollIntervalMs;
+    };
+    expect(await after(30.1, () => indexing202(25))).toBe(1_000);
+    expect(await after(0.1, () => indexing202(45))).toBe(45_000);
+    expect(await after(30.1, () => new Response("bad gateway", { status: 502 }))).toBe(30_000);
   });
 });
 
@@ -710,7 +721,7 @@ describe("over MCP", () => {
       resultType: "task",
       taskId: TASK,
       status: "working",
-      pollIntervalMs: 45_000,
+      pollIntervalMs: 1_000,
       ttlMs: CODE_TASK_TTL_MS,
     });
     expect(vi.mocked(recordToolCallTelemetry).mock.calls).toEqual([[CALLER, "not_found"]]);
