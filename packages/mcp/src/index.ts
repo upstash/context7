@@ -39,7 +39,6 @@ import { withQuotaChallenge } from "./lib/auth/hosted-quota.js";
 import {
   EXPERIMENTAL_TOOL_NAMES,
   CODE_TOOLS,
-  GET_UPGRADE_GUIDE_TOOL,
   QUERY_DOCS_TOOL,
   RESOLVE_LIBRARY_ID_TOOL,
   type ExperimentalToolSet,
@@ -52,7 +51,7 @@ import { aliasArgs, GLOBAL_ALIASES, QUERY_DOCS_ALIASES } from "./lib/tool-args.j
 import { registerExperimentalTools } from "./lib/experimental-tools.js";
 import { sessionInstructions } from "./lib/server-instructions.js";
 import { queryDocsDescription, resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
-import { TASKS_EXTENSION } from "./lib/code-task.js";
+import { endHeldTaskPolls, TASKS_EXTENSION } from "./lib/code-task.js";
 import { installProcessShutdown } from "./lib/process-shutdown.js";
 import { isSnapshotEnabled, snapshotExperimentalTools } from "./lib/experimental-tools-snapshot.js";
 import {
@@ -387,10 +386,7 @@ function createMcpServer(
       server,
       getClientContext,
       async ({ query, libraryName }: { query: string; libraryName: string }, ctx) =>
-        searchAnswer(await searchLibraries(query, libraryName, ctx), {
-          sourceCode: enabled.has(CODE_TOOLS),
-          upgradeGuides: enabled.has(GET_UPGRADE_GUIDE_TOOL),
-        }),
+        searchAnswer(await searchLibraries(query, libraryName, ctx), enabled.has(CODE_TOOLS)),
       stdio.login
     )
   );
@@ -805,6 +801,7 @@ async function main() {
       {
         close: async () => {
           shuttingDown = true;
+          endHeldTaskPolls();
           const server = activeHttpServer;
           // Drain HTTP before closing the MCP handler: requests that still
           // arrive on open sockets would otherwise get a 500 from the closed
