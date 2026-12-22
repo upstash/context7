@@ -1,5 +1,12 @@
 # @upstash/context7-mcp
 
+## 4.9.18
+
+### Patch Changes
+
+- aa8e2fc: With the experimental source code tools on, `grep-code`, `glob-code` and `read-code` load up front in Claude Code, and the server instructions and tool descriptions say more clearly when to read source, when to use the docs, and when to use the agent's own tools. Sessions without experimental tools do not change.
+- 74e0f83: Keep the full Context7 lookup rule before upgrade guidance and clarify when to compare version numbers alone.
+
 ## 4.9.17
 
 ### Patch Changes
