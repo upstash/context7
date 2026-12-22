@@ -19,6 +19,12 @@ URL: `https://admin.mcp.context7.com/mcp`
 }
 ```
 
+### Improve documentation
+
+Ask your agent to run `list_library_issues` with `library_id` set to an owned library such as `/acme/docs`. Filter by `source` (`benchmark` or `agent_feedback`) or `status` (`open` by default, `resolved` or `ignored`). Use `offset` and `limit` for more results. Review each summary and page before editing your repository.
+
+To update an issue, provide the same `library_id` and its `issue_id` to `resolve_library_issue` or `ignore_library_issue`. The caller needs an owner or admin role and a write-enabled key or authorized OAuth session. These tools record your decision without verifying or editing the docs.
+
 ### OAuth
 
 Clients that support MCP OAuth sign in on the first request. The server answers `401` with `WWW-Authenticate: Bearer resource_metadata="https://admin.mcp.context7.com/.well-known/oauth-protected-resource/mcp"`, and the client signs in with your Context7 account. When the token expires or the API rejects it, the server answers `401` again and the client signs in again.
@@ -58,7 +64,7 @@ One OAuth connection reaches every teamspace you are a member of, with your role
 | Group     | Tools                                                                                                                                                                                                                                                                                                                                                                                |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | account   | `list_teamspaces`, `open_console`, `get_teamspace`, `manage_members`                                                                                                                                                                                                                                                                                                                 |
-| libraries | `list_libraries`, `get_library`, `add_library`, `refresh_library`, `update_library_config`, `manage_library_versions`, `claim_library`, `remove_library`, `get_library_analytics`, `get_library_suggestions`, `get_library_benchmarks`, `get_library_insights`, `manage_owned_library`                                                                                               |
+| libraries | `list_libraries`, `get_library`, `add_library`, `refresh_library`, `update_library_config`, `manage_library_versions`, `claim_library`, `remove_library`, `get_library_analytics`, `get_library_suggestions`, `list_library_issues`, `resolve_library_issue`, `ignore_library_issue`, `get_library_benchmarks`, `get_library_insights`, `manage_owned_library`                       |
 | rules     | `manage_rules`, `get_library_policies`, `update_library_policies`, `manage_library_requests`                                                                                                                                                                                                                                                                                         |
 | usage     | `get_teamspace_usage`, `set_spending_limit`                                                                                                                                                                                                                                                                                                                                          |
 | docs7     | `docs7_list_sites`, `docs7_get_site`, `docs7_create_site`, `docs7_update_site`, `docs7_check_domain`, `docs7_list_deployments`, `docs7_get_deployment`, `docs7_deploy`, `docs7_remove_preview`, `docs7_get_agent_runs`, `docs7_list_pull_requests`, `docs7_connect_repository`, `docs7_manage_feature_requests`, `docs7_get_analytics`, `docs7_query_logs`, `docs7_get_conversation` |
