@@ -233,6 +233,11 @@ const absentTargets: OptionalSourceCase[] = [
 ];
 
 const unsafeTargets: SourceCase[] = [
+  {
+    name: "args only in a server subtable",
+    source:
+      '[mcp_servers.context7]\n[mcp_servers.context7.env]\nargs = ["@upstash/context7-mcp"]\n',
+  },
   { name: "HTTP server", source: `[mcp_servers.context7]\nurl = "https://mcp.context7.com/mcp"\n` },
   {
     name: "quoted HTTP server",

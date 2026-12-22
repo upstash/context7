@@ -519,6 +519,138 @@ describe("TOML config", () => {
     const { removed } = await removeTomlServer(writable(path), "context7");
     expect(removed).toBe(false);
   });
+
+  test("readTomlServerExists accepts quoted and spaced table keys", async () => {
+    const path = join(tempDir, "config.toml");
+    for (const header of [
+      '[mcp_servers."context7"]',
+      '["mcp_servers"."context7"]',
+      "[ mcp_servers . context7 ]",
+    ]) {
+      await writeFile(path, `${header}\nurl = "https://test.com"\n`, "utf-8");
+      expect(await readTomlServerExists(path, "context7")).toBe(true);
+    }
+  });
+
+  test("readTomlServerExists ignores a commented-out server", async () => {
+    const path = join(tempDir, "config.toml");
+    await writeFile(path, '# [mcp_servers.context7]\n# url = "https://old.com"\n', "utf-8");
+    expect(await readTomlServerExists(path, "context7")).toBe(false);
+  });
+
+  test("appendTomlServer replaces a quoted server table instead of adding another", async () => {
+    const path = join(tempDir, "config.toml");
+    const source = [
+      '[mcp_servers."context7"]',
+      'url = "https://old.com"',
+      "",
+      "[mcp_servers.other]",
+      'url = "https://other.com"',
+      "",
+    ].join("\n");
+    await writeFile(path, source, "utf-8");
+
+    const { alreadyExists } = await appendTomlServer(writable(path), "context7", {
+      url: "https://mcp.context7.com/mcp",
+    });
+
+    const content = await readFile(path, "utf-8");
+    expect(alreadyExists).toBe(true);
+    expect(content.match(/mcp_servers\."?context7"?\]/g)?.length).toBe(1);
+    expect(content).toContain('url = "https://mcp.context7.com/mcp"');
+    expect(content).not.toContain("https://old.com");
+    expect(content).toContain('url = "https://other.com"');
+  });
+
+  test("appendTomlServer keeps a commented-out server as a comment", async () => {
+    const path = join(tempDir, "config.toml");
+    const source = ["# [mcp_servers.context7]", '# url = "https://old.com"', ""].join("\n");
+    await writeFile(path, source, "utf-8");
+
+    const { alreadyExists } = await appendTomlServer(writable(path), "context7", {
+      url: "https://mcp.context7.com/mcp",
+    });
+
+    const content = await readFile(path, "utf-8");
+    expect(alreadyExists).toBe(false);
+    expect(content).toContain(source);
+    expect(content).toContain("[mcp_servers.context7]");
+  });
+
+  test("removeTomlServer removes a quoted server table and keeps the next one", async () => {
+    const path = join(tempDir, "config.toml");
+    const source = [
+      '[mcp_servers."context7"]',
+      'url = "https://mcp.context7.com/mcp"',
+      "",
+      '[mcp_servers."context7".http_headers]',
+      'X_API_KEY = "sk-test"',
+      "",
+      "[mcp_servers.other]",
+      'url = "https://other.com"',
+      "",
+    ].join("\n");
+    await writeFile(path, source, "utf-8");
+
+    const { removed } = await removeTomlServer(writable(path), "context7");
+
+    const content = await readFile(path, "utf-8");
+    expect(removed).toBe(true);
+    expect(content).not.toContain("context7");
+    expect(content).toContain("[mcp_servers.other]");
+    expect(content).toContain('url = "https://other.com"');
+  });
+
+  test("ignores table-shaped text inside a multiline value", async () => {
+    const path = join(tempDir, "config.toml");
+    const source = 'instructions = """\n[mcp_servers.context7]\nexample\n"""\n';
+    await writeFile(path, source, "utf-8");
+
+    expect(await readTomlServerExists(path, "context7")).toBe(false);
+    expect(await removeTomlServer(writable(path), "context7")).toEqual({ removed: false });
+    expect(await readFile(path, "utf-8")).toBe(source);
+  });
+
+  test("preserves the BOM and CRLF when editing a quoted server", async () => {
+    const path = join(tempDir, "config.toml");
+    const after = '# Other server\r\n[mcp_servers.other]\r\nurl = "keep"\r\n';
+    const source = '\uFEFF[mcp_servers."context\\u0037"]\r\nurl = "old"\r\n\r\n' + after;
+    await writeFile(path, source, "utf-8");
+
+    await appendTomlServer(writable(path), "context7", { url: "new" });
+    expect(await readFile(path, "utf-8")).toBe(
+      '\uFEFF[mcp_servers.context7]\r\nurl = "new"\r\n\r\n' + after
+    );
+    await removeTomlServer(writable(path), "context7");
+    expect(await readFile(path, "utf-8")).toBe("\uFEFF" + after);
+  });
+
+  test("does not remove the next server after an unterminated array", async () => {
+    const path = join(tempDir, "config.toml");
+    const source = '[mcp_servers.context7]\nargs = [\n\n[mcp_servers.other]\nurl = "keep"\n';
+    await writeFile(path, source, "utf-8");
+
+    await expect(removeTomlServer(writable(path), "context7")).rejects.toThrow("Unterminated");
+    expect(await readFile(path, "utf-8")).toBe(source);
+  });
+
+  test("removeTomlServer leaves a commented-out server alone", async () => {
+    const path = join(tempDir, "config.toml");
+    const source = [
+      "# [mcp_servers.context7]",
+      '# url = "https://old.com"',
+      "",
+      "[mcp_servers.other]",
+      'url = "https://other.com"',
+      "",
+    ].join("\n");
+    await writeFile(path, source, "utf-8");
+
+    const { removed } = await removeTomlServer(writable(path), "context7");
+
+    expect(removed).toBe(false);
+    expect(await readFile(path, "utf-8")).toBe(source);
+  });
 });
 
 describe("agent config integration", () => {
