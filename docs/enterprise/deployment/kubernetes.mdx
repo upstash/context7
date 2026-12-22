@@ -263,7 +263,7 @@ Context7 requires outbound connectivity to the following:
 | `github.com` / `gitlab.com`, or your self-hosted Git hosts | Repository cloning |
 | Your documentation sources | Website, Confluence, Notion, or Google Drive indexing |
 
-An offline license (`ctx7off.` prefix) is checked locally and makes no calls to `context7.com`. Per-user usage always stays on the instance.
+An offline license (`ctx7off.` prefix) is checked locally and makes no calls to `context7.com`. Per-user usage always stays on the instance. From 2.1.1, the instance keeps usage counts until you set `CONTEXT7_USAGE_RETENTION_DAYS`. Version 2.1.0 deletes counts older than 90 days. See [Network and Data Flow](/enterprise/on-premise#network-and-data-flow).
 
 For the complete list of destinations and what each one receives, see [Outbound connections](/enterprise/security/outbound-connections).
 

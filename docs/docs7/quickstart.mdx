@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Preview and publish a Docs7 site
+description: Publish a Docs7 site
 ---
 
 ## 1. Add your docs
@@ -29,7 +29,7 @@ You can skip this step if your project already has a `docs.json` or `mint.json` 
 }
 ```
 
-`name`, `colors.primary`, and `navigation` are required. `theme` is optional: Docs7 renders every site with the `mint` theme. The dev server reports a missing field as `docs.json is invalid`.
+`name`, `colors.primary`, and `navigation` are required. `theme` is optional: Docs7 renders every site with the `mint` theme.
 
 Then add the first page:
 
@@ -42,57 +42,10 @@ description: Welcome to my docs
 Hello, world.
 ```
 
-## 2. Install the CLI
-
-Use Node.js 20.19 or newer. Install the package globally:
-
-```bash
-npm install -g @upstash/docs7
-```
-
-This adds the `docs7` command to your terminal.
-
-## 3. Start the dev server
-
-Run this from the folder that contains `docs.json`:
-
-```bash
-docs7 dev
-```
-
-Open [http://localhost:3000](http://localhost:3000), or the address that the command prints. The page reloads when you edit a file.
-
-The first run downloads the renderer and caches it for later. You can also pass a project folder or use another port:
-
-```bash
-docs7 dev ./docs --port 4000
-```
-
-<Note>
-  You can also run the CLI without installing it: `npx @upstash/docs7 dev`.
-</Note>
-
-## 4. Publish
-
-### With the CLI
-
-Run these commands from your documentation folder:
-
-```bash
-docs7 login
-docs7 deploy
-```
-
-The login command shows a one-time code and an approval link. Press Enter to open the browser, then approve access with your Context7 account.
-
-`docs7 deploy` publishes to production without a GitHub repository. It shows the site overview link and prints the public URL when the build is ready.
-
-Run `docs7 deploy` again after you edit your docs to update the same site. Keep `.docs7/project.json`, which stores the site link. See the [CLI reference](/docs7/cli) for login options, previews, and upload exclusions.
-
-### With GitHub
+## 2. Publish
 
 1. Push the project to GitHub.
-2. Open the **Docs7** tab in your Context7 teamspace.
+2. Open the [Docs7 page](https://context7.com/docs7).
 3. Choose **Add new repository** in the site menu. The page opens on **Coding agent**; choose **Form**.
 4. Choose the repository and production branch.
 5. Set the folder that contains `docs.json`.
@@ -101,6 +54,8 @@ Run `docs7 deploy` again after you edit your docs to update the same site. Keep 
 <Frame>
 <img src="/images/docs7/publish-a-site.png" alt="Publish a site in Docs7"></img>
 </Frame>
+
+If your teamspace owns the repository's library, the site also shows on the library's **Docs7** tab in [Library Owners](/library-owners), where **Create site** adds it in one step.
 
 Every push to the production branch creates a new deployment. Pull requests get a preview site.
 

@@ -6,7 +6,7 @@
 
 [![Website](https://img.shields.io/badge/Website-context7.com-blue)](https://context7.com) [![NPM Version](https://img.shields.io/npm/v/%40upstash%2Fcontext7-mcp?color=red)](https://www.npmjs.com/package/@upstash/context7-mcp) [![MIT licensed](https://img.shields.io/npm/l/%40upstash%2Fcontext7-mcp)](./LICENSE)
 
-[![繁體中文](https://img.shields.io/badge/docs-繁體中文-yellow)](./i18n/README.zh-TW.md) [![简体中文](https://img.shields.io/badge/docs-简体中文-yellow)](./i18n/README.zh-CN.md) [![日本語](https://img.shields.io/badge/docs-日本語-b7003a)](./i18n/README.ja.md) [![한국어 문서](https://img.shields.io/badge/docs-한국어-green)](./i18n/README.ko.md) [![Documentación en Español](https://img.shields.io/badge/docs-Español-orange)](./i18n/README.es.md) [![Documentation en Français](https://img.shields.io/badge/docs-Français-blue)](./i18n/README.fr.md) [![Documentação em Português (Brasil)](<https://img.shields.io/badge/docs-Português%20(Brasil)-purple>)](./i18n/README.pt-BR.md) [![Documentazione in italiano](https://img.shields.io/badge/docs-Italian-red)](./i18n/README.it.md) [![Dokumentasi Bahasa Indonesia](https://img.shields.io/badge/docs-Bahasa%20Indonesia-pink)](./i18n/README.id-ID.md) [![Dokumentation auf Deutsch](https://img.shields.io/badge/docs-Deutsch-darkgreen)](./i18n/README.de.md) [![Документация на русском языке](https://img.shields.io/badge/docs-Русский-darkblue)](./i18n/README.ru.md) [![Українська документація](https://img.shields.io/badge/docs-Українська-lightblue)](./i18n/README.uk.md) [![Türkçe Doküman](https://img.shields.io/badge/docs-Türkçe-blue)](./i18n/README.tr.md) [![Arabic Documentation](https://img.shields.io/badge/docs-Arabic-white)](./i18n/README.ar.md) [![Tiếng Việt](https://img.shields.io/badge/docs-Tiếng%20Việt-red)](./i18n/README.vi.md)
+[![繁體中文](https://img.shields.io/badge/docs-繁體中文-yellow)](https://github.com/upstash/context7/blob/master/i18n/README.zh-TW.md) [![简体中文](https://img.shields.io/badge/docs-简体中文-yellow)](https://github.com/upstash/context7/blob/master/i18n/README.zh-CN.md) [![日本語](https://img.shields.io/badge/docs-日本語-b7003a)](https://github.com/upstash/context7/blob/master/i18n/README.ja.md) [![한국어 문서](https://img.shields.io/badge/docs-한국어-green)](https://github.com/upstash/context7/blob/master/i18n/README.ko.md) [![Documentación en Español](https://img.shields.io/badge/docs-Español-orange)](https://github.com/upstash/context7/blob/master/i18n/README.es.md) [![Documentation en Français](https://img.shields.io/badge/docs-Français-blue)](https://github.com/upstash/context7/blob/master/i18n/README.fr.md) [![Documentação em Português (Brasil)](<https://img.shields.io/badge/docs-Português%20(Brasil)-purple>)](https://github.com/upstash/context7/blob/master/i18n/README.pt-BR.md) [![Documentazione in italiano](https://img.shields.io/badge/docs-Italian-red)](https://github.com/upstash/context7/blob/master/i18n/README.it.md) [![Dokumentasi Bahasa Indonesia](https://img.shields.io/badge/docs-Bahasa%20Indonesia-pink)](https://github.com/upstash/context7/blob/master/i18n/README.id-ID.md) [![Dokumentation auf Deutsch](https://img.shields.io/badge/docs-Deutsch-darkgreen)](https://github.com/upstash/context7/blob/master/i18n/README.de.md) [![Документация на русском языке](https://img.shields.io/badge/docs-Русский-darkblue)](https://github.com/upstash/context7/blob/master/i18n/README.ru.md) [![Українська документація](https://img.shields.io/badge/docs-Українська-lightblue)](https://github.com/upstash/context7/blob/master/i18n/README.uk.md) [![Türkçe Doküman](https://img.shields.io/badge/docs-Türkçe-blue)](https://github.com/upstash/context7/blob/master/i18n/README.tr.md) [![Arabic Documentation](https://img.shields.io/badge/docs-Arabic-white)](https://github.com/upstash/context7/blob/master/i18n/README.ar.md) [![Tiếng Việt](https://img.shields.io/badge/docs-Tiếng%20Việt-red)](https://github.com/upstash/context7/blob/master/i18n/README.vi.md)
 
 ## ❌ Without Context7
 
@@ -55,6 +55,12 @@ Check out our [project addition guide](https://context7.com/docs/adding-librarie
 - Cursor, Claude Code, VSCode, Devin Desktop or another MCP Client
 - Context7 API Key (Optional) for higher rate limits and private repositories (Get yours by creating an account at [context7.com/dashboard](https://context7.com/dashboard?tab=settings))
 
+### Signing in at the monthly limit
+
+If you use the local MCP server without a key, selected clients may offer browser sign-in once per session during the gradual rollout when a docs lookup hits the monthly anonymous limit. Check that the code and device match, choose a teamspace on the Context7 sign-in page, and select **Log in**. If your client asks, return to it and confirm you're done. OpenCode without native prompts and Antigravity CLI show a sign-in link instead. Approve only if you recognize the device running the MCP server, then retry in the same chat. No change to your MCP configuration is needed. For a slow sign-in, retry the lookup after approval.
+
+The local server saves the teamspace key in `~/.config/context7/mcp-key` (or `$XDG_CONFIG_HOME/context7/mcp-key`). All local MCP clients using that file count against the same teamspace, including clients that cannot start browser sign-in. Explicit keys take priority. Hosted servers, custom API endpoints and the Context7 CLI do not use this file. To disconnect, remove the file and restart the local server. Revoke the key in the Context7 dashboard to stop all use.
+
 > [!TIP]
 > **Recommended Post-Setup: Add a Rule to Auto-Invoke Context7**
 >
@@ -74,6 +80,12 @@ Check out our [project addition guide](https://context7.com/docs/adding-librarie
 > ```
 >
 > From then on, you'll get Context7's docs in any related conversation without typing anything extra. You can alter the rule to match your use cases.
+
+### Hosted sign-in at the monthly limit
+
+When the monthly anonymous allowance runs out on `https://mcp.context7.com/mcp`, supported clients may offer sign-in during the gradual rollout. Follow the prompt or the steps in the tool reply. Sign-in gives you 1,000 free calls per month.
+
+Use your configured server name if it differs from `context7`. Approve in your browser, then ask the agent to retry if it doesn't resume. If your client doesn't support sign-in, configure a [free API key](https://context7.com/dashboard).
 
 <details>
 <summary><b>Installing via Smithery</b></summary>
@@ -1428,12 +1440,15 @@ Context7 MCP provides the following tools that LLMs can use:
   - `libraryId` (required): Exact Context7-compatible library ID (e.g., `/mongodb/docs`, `/vercel/next.js`)
   - `query` (required): The concept to look up, scoped to a single topic
   - `language` (optional): The programming language you write in, used to rank code examples in that language first
+  - `version` (optional): The library version your project uses (e.g., `15.4.3`, `^15.4.3`, or `14`). Context7 returns docs for that version or the closest available match. Omit for the latest docs.
 
 - `grep-code`, `glob-code`, `read-code` and `find-symbol` (experimental): Search and read the source code of a Context7 library at the version its docs describe, or of any public GitHub repository. They take the parameters of the Grep, Glob and Read tools that coding agents have, with `repo` (`owner/repo`, a GitHub URL or a library ID) and an optional `version` (a git tag) added. Listed only when the code tools are on: turn them on at [Dashboard > Settings > MCP Tools](https://context7.com/dashboard?tab=settings) for a signed-in client, or turn on every experimental tool with `--experimental` or `CONTEXT7_EXPERIMENTAL=1` (stdio), or `?experimental=1` on the MCP URL (HTTP).
-  - `grep-code`: ripgrep over the source. `pattern` (required), `path`, `glob`, `type`, `output_mode` (`content`, `files_with_matches`, `count`), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `multiline`, `head_limit`, `offset`
+  - `grep-code`: ripgrep over the source. For short or symbol-only patterns, narrow the search with `path` or `glob` if the result says it searched only the best-ranked chunks. The “at least” count is a lower bound. Use the next `offset` to page through results limited by `head_limit`. A line anchor in `path` searches the entire file or folder. Use `read-code` for line ranges. `pattern` (required), `path`, `glob`, `type`, `output_mode` (`content`, `files_with_matches`, `count`), `include_owner` (`true` shows the enclosing declaration when available. Use only in `content` mode.), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `multiline`, `head_limit`, `offset`
   - `glob-code`: files by name. `pattern` (a glob such as `**/*client*.ts`), `path`, `head_limit`, `offset`; with `path` and no `pattern`, the files and folders of that folder
-  - `read-code`: numbered lines of a file. `file_path` (required), `offset` (first line), `limit` (at most 200 lines)
-  - `find-symbol`: `operation` `definition`, `references` (resolved with SCIP where indexed) or `outline`, with `symbol`, and `path` for a file
+  - `read-code`: numbered lines of a file. `file_path` (required) accepts an inclusive range such as `src/client.ts#L10-L400`. You can also pass `offset` (first line) and `limit` (up to 200 lines per page).
+  - `find-symbol` looks up a `symbol` by name. Use `operation: "definition"` (default) or `"references"`. Set `at` to a use site such as `src/router.ts#L40`, or pass a returned `target` with the bare symbol name and version to select a binding for references. Filter references separately with `scope` (file or folder) or `glob`. For `operation: "outline"`, omit `symbol` and pass a file or folder in `path`, or omit `path` for the exported API.
+
+- `diff-code` (experimental): Compares a repository's source between two git tags: the changed exported symbols (possibly breaking first), the changed files, or the unified diff. `repo` and `base` (the older tag) are required; `version` (the newer tag, default: the docs version), `view` (`api`, `name-status`, `stat`, `patch`), `symbol`, `grep`, `path`, `glob`, `scope` (`package` or `repo`), `only_breaking`, `head_limit` and `offset` are optional. Listed with every experimental tool (`--experimental`, `CONTEXT7_EXPERIMENTAL=1` or `?experimental=1`), or when the signed-in user turned on all experimental tools in the dashboard.
 
 `get-library-docs` was renamed to `query-docs`. Update client tool allowlists to use `query-docs`.
 
@@ -1595,6 +1610,19 @@ Prometheus receives these metric families:
   series include the `context7_mcp_tool_outcome` label)
 - `mcp_server_session_duration` for real stateful stdio sessions (stateless HTTP request transports
   are intentionally excluded)
+- `context7_mcp_catalog_pages_total` counts successful `tools/list` responses, including empty pages.
+  `context7_mcp_catalog_tools_total` counts each known tool once per page by `gen_ai_tool_name`.
+  Compare counters by `context7_mcp_route` and `network_transport`. Repeated listings count again. Cached reads do not reach the server.
+  These counts measure pages sent. They cannot identify unique users or confirm that an agent saw a tool.
+- `context7_mcp_code_request_duration` measures code API calls in seconds. Filter on
+  `context7_code_phase="call"` for initial requests. Live polls use `poll` and saved answers use
+  `stored`. Group by `gen_ai_tool_name`, `context7_code_operation` (operation or diff view), and
+  `context7_code_result`. The result distinguishes `empty` from `indexing`, `index_pending`,
+  `index_failed` and `expired`. Polls use `legacy` when the task does not identify its operation.
+  A `poll` includes the time that the API holds it for the index: up to 30 seconds.
+- `context7_mcp_code_task_wait` measures seconds from task creation to the end of the live poll
+  that sees completion or expiry. It includes client polling delays. It excludes stored replays,
+  cancellations and polls without a creation time.
 - `context7_mcp_operations_active`
 - `context7_mcp_subscriptions_active` and `context7_mcp_subscription_duration`
 - `context7_mcp_upstream_requests_total` and `context7_mcp_upstream_request_duration`

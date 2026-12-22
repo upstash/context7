@@ -602,11 +602,13 @@ describe("remove command", () => {
 
     await runCommand("remove", "--project");
 
-    expect(logOutput.some((line) => line.includes("Detected: Cursor"))).toBe(true);
+    expect(logOutput.some((line) => line.includes("Detected: Grok Build (formerly Cursor)"))).toBe(
+      true
+    );
     expect(logOutput.some((line) => line.includes("Gemini CLI"))).toBe(false);
     expect(mockCheckboxWithHover.mock.calls[0]?.[0]).toMatchObject({
       message: "Which agents do you want to remove Context7 setup from?",
-      choices: [{ name: "Cursor", value: "cursor" }],
+      choices: [{ name: "Grok Build (formerly Cursor)", value: "cursor" }],
     });
   });
 

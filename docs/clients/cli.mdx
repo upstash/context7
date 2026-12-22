@@ -6,7 +6,7 @@ description: The ctx7 CLI — fetch library documentation and configure Context7
 The `ctx7` CLI is the command-line interface for Context7. It does two things:
 
 - **Fetch library documentation** — search all libraries with one question, or resolve any library by name and query its up-to-date docs directly in your terminal, without opening a browser
-- **Configure your AI coding agent** — set up the Context7 MCP server (or a CLI-based `find-docs` skill) for Claude Code, Cursor, OpenCode, and more with a single command
+- **Configure your AI coding agent** — set up the Context7 MCP server (or a CLI-based `find-docs` skill) for Claude Code, Grok Build (formerly Cursor), OpenCode, and more with a single command
 
 The CLI is useful both as a standalone tool (fetching docs while you code) and as a setup utility (wiring up Context7 for your AI coding agent).
 
@@ -179,7 +179,7 @@ ctx7 setup --grok
 
 # Target a specific install location (CLI + Skills mode)
 ctx7 setup --cli --claude       # Claude Code (~/.claude/skills)
-ctx7 setup --cli --cursor       # Cursor (~/.cursor/skills)
+ctx7 setup --cli --cursor       # Grok Build (~/.cursor/skills)
 ctx7 setup --cli --codex        # Codex (~/.agents/skills)
 ctx7 setup --cli --opencode     # OpenCode (~/.agents/skills)
 ctx7 setup --cli --antigravity  # Antigravity (~/.agent/skills)
@@ -322,6 +322,19 @@ export CONTEXT7_API_KEY=your_key
 | `ctx7 search` / `ctx7 library` / `ctx7 docs`             | No — login gives higher rate limits                                          |
 | Hosted `ctx7 setup`                                      | Yes — unless `--api-key` is passed (`--oauth` also skips login for MCP mode) |
 | On-premise `ctx7 setup --mcp --base-url ...`             | Only when MCP authentication is enabled on the deployment                    |
+
+---
+
+## Proxy
+
+The CLI sends its requests through the proxy in `HTTPS_PROXY` or `HTTP_PROXY` (either case), and connects directly to the hosts in `NO_PROXY`. `localhost`, `127.0.0.1` and `[::1]` always connect directly.
+
+```bash
+export HTTPS_PROXY=http://proxy.example.com:8080
+ctx7 login
+```
+
+If you point the CLI at an internal deployment with `--base-url` and your proxy cannot reach it, add its host to `NO_PROXY`, for example `NO_PROXY=context7.corp.internal`. If the proxy inspects HTTPS traffic, also point `NODE_EXTRA_CA_CERTS` at your organization's root CA.
 
 ---
 

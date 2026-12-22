@@ -124,6 +124,33 @@ export function envelopeClientInfo(
 }
 
 /**
+ * `_meta` keys under which clients name the conversation a tool call belongs to: Claude,
+ * ChatGPT, Cursor (OpenTelemetry's name), VS Code and Codex. Key list from PostHog's MIT
+ * `@posthog/mcp` (client-conversation.ts). Claude Code and opencode send none.
+ */
+const CONVERSATION_ID_META_KEYS = [
+  "com.anthropic/session",
+  "openai/session",
+  "gen_ai.conversation.id",
+  "vscode.conversationId",
+  "sessionId",
+] as const;
+
+/**
+ * The client's conversation ID from a tool call's `_meta`, for grouping the calls of one agent
+ * session in analytics; the hosted server is stateless and has no session of its own. Only a
+ * header-safe value (printable ASCII, at most 128 characters) is returned.
+ */
+export function clientConversationId(meta: unknown): string | undefined {
+  if (!meta || typeof meta !== "object") return undefined;
+  for (const key of CONVERSATION_ID_META_KEYS) {
+    const value = (meta as Record<string, unknown>)[key];
+    if (typeof value === "string" && /^[\x21-\x7e]{1,128}$/.test(value)) return value;
+  }
+  return undefined;
+}
+
+/**
  * Extract client info from User-Agent header.
  * Parses formats like "Cursor/2.2.44 (darwin arm64)" or "claude-code/2.0.71"
  */
@@ -131,9 +158,26 @@ export function extractClientInfoFromUserAgent(
   userAgent: string | undefined
 ): { ide?: string; version?: string } | undefined {
   if (!userAgent) return undefined;
+  // VS Code sends its full product name, not a single HTTP product token.
+  const vscode = userAgent.match(/^Visual Studio Code( - Insiders)?\/([^\s(]+)/i);
+  if (vscode) return { ide: vscode[1] ? "vscode-insiders" : "vscode", version: vscode[2] };
   const match = userAgent.match(/^([^\/\s]+)\/([^\s(]+)/);
   if (match) {
     return { ide: match[1], version: match[2] };
   }
   return undefined;
+}
+
+/**
+ * A User-Agent product name as a label for logs and metrics: its leading letters, digits, ".",
+ * "_" and "-" (at most 40), lowercased. The client chooses the text, so anything else ends it.
+ */
+export function clientNameLabel(name: string | undefined): string {
+  return /^[\w.-]{1,40}/.exec(name ?? "")?.[0].toLowerCase() ?? "unknown";
+}
+
+/** A request's client as "name/version" for a log line, from the same safe characters. */
+export function userAgentLabel(client: { ide?: string; version?: string } | undefined): string {
+  const version = /^[\w.+-]{1,30}/.exec(client?.version ?? "")?.[0] ?? "unknown";
+  return `${clientNameLabel(client?.ide)}/${version}`;
 }
