@@ -51,7 +51,7 @@ import {
  * it must fit CLAUDE_CODE_INSTRUCTIONS_LIMIT, and a longer text gave fewer correct answers
  * (CTX7-4802). It does not name find-symbol, which is not needed for these questions (CTX7-4819).
  */
-export const CODE_TOOLS_INSTRUCTIONS = `For how a library works inside, where an error comes from, or its code use '${GREP_CODE_TOOL}', '${GLOB_CODE_TOOL}' and '${READ_CODE_TOOL}' first. Pass 'owner/repo' as 'repo'. Put a given git tag in 'version', else omit it. For usage, options and API use '${QUERY_DOCS_TOOL}', also while source is being indexed.`;
+export const CODE_TOOLS_INSTRUCTIONS = `For how a library works inside, where an error comes from, or its code use '${GREP_CODE_TOOL}', '${GLOB_CODE_TOOL}' and '${READ_CODE_TOOL}' first. Pass 'owner/repo' as 'repo'. Put a given tag in 'version', else omit it. For usage, options and API use '${QUERY_DOCS_TOOL}', also while source is indexing.`;
 
 const OWN_FILES = "For files in the user's project, use your own tools.";
 

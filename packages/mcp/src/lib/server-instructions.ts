@@ -25,7 +25,7 @@ export const CODEX_FIRST_LINE =
  * before it searches for tools: with this line it read source first on 33 of 45 source questions,
  * against 16 with the default line (CTX7-4842).
  */
-export const CODE_TOOLS_FIRST_LINE = `Call Context7 BEFORE you write code that uses, or answer a question about, a library, framework, SDK, API, CLI tool, or cloud service: ${QUERY_DOCS_TOOL} for docs, ${GREP_CODE_TOOL} for source. Skip it for concepts, pasted docs, and edits needing no new API.`;
+export const CODE_TOOLS_FIRST_LINE = `Call Context7 BEFORE you write code that uses, or answer a question about, a library, framework, SDK, API, CLI tool, or cloud service: ${QUERY_DOCS_TOOL} for docs, ${GREP_CODE_TOOL} for source. Skip it for concepts, pasted docs, reviews or edits needing no new API.`;
 
 /** Codex cuts the first line of the instructions after this many characters. */
 export const CODEX_FIRST_LINE_LIMIT = 250;
