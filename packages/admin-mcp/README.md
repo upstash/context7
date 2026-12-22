@@ -19,12 +19,6 @@ URL: `https://admin.mcp.context7.com/mcp`
 }
 ```
 
-### Improve documentation
-
-Ask your agent to run `list_library_issues` with `library_id` set to an owned library such as `/acme/docs`. Filter by `source` (`benchmark` or `agent_feedback`) or `status` (`open` by default, `resolved` or `ignored`). Use `offset` and `limit` for more results. Review each summary and page before editing your repository.
-
-To update an issue, provide the same `library_id` and its `issue_id` to `resolve_library_issue` or `ignore_library_issue`. The caller needs an owner or admin role and a write-enabled key or authorized OAuth session. These tools record your decision without verifying or editing the docs.
-
 ### OAuth
 
 Clients that support MCP OAuth sign in on the first request. The server answers `401` with `WWW-Authenticate: Bearer resource_metadata="https://admin.mcp.context7.com/.well-known/oauth-protected-resource/mcp"`, and the client signs in with your Context7 account. When the token expires or the API rejects it, the server answers `401` again and the client signs in again.
@@ -76,6 +70,12 @@ One OAuth connection reaches every teamspace you are a member of, with your role
 - Results that hold third-party text (questions, searches, feedback, build logs, agent runs) are fenced in `<untrusted-data-…>` tags.
 - `submit_feedback_to_context7_team` sends the agent's report on a missing, broken or confusing tool to the Context7 team (not to your teamspace), like Sentry's `submit_feedback_to_sentry_team`.
 - Results above about 20,000 tokens are cut, with a note on how to narrow the request.
+
+### Improve documentation
+
+Ask your agent to run `list_library_issues` with `library_id` set to an owned library such as `/acme/docs`. Filter by `source` (`benchmark` or `agent_feedback`) or `status` (`open` by default, `resolved` or `ignored`). Use `offset` and `limit` for more results. Review each summary and any suggested page before editing your repository.
+
+To update an issue, provide the same `library_id` and its `issue_id` to `resolve_library_issue` or `ignore_library_issue`. The caller needs an owner or admin role and a write-enabled key or authorized OAuth session. These tools record your decision without verifying or editing the docs.
 
 ## Console
 
