@@ -53,7 +53,7 @@ You MUST call Context7 BEFORE you write ANY code, configuration, or command that
 ${LOOKUP_RULES}`;
 
 const UPGRADE_ROUTING =
-  "Check official releases for the latest stable version or highlights. For migrations and installed-to-latest comparisons, resolve the library, then use get-upgrade-guide with both exact versions. Skip it for version checks alone. Skip unavailable guides or targets newer than coverage. If coverage is unknown, try once. Fall back to official release notes and query-docs.";
+  "For version checks or highlights, use official releases. For migrations or release changes between versions (including installed to latest), resolve the library and use get-upgrade-guide with both exact versions. Skip unavailable guides or targets beyond coverage. If coverage is unknown, try once. Fall back to release notes and query-docs.";
 
 /** Complete instructions for the full experimental catalog. Keep every route visible before the client cutoff. */
 export const EXPERIMENTAL_INSTRUCTIONS = `${CODEX_FIRST_LINE}
@@ -64,7 +64,7 @@ Check library facts and configuration in Context7 first, even when confident. In
 
 Choose the first available tool that answers the question.
 - Public API, setup or examples: resolve-library-id unless given an ID, then query-docs with the requested version. After using docs, submit-docs-feedback once per library with a score from 0 to 5 and a comment.
-- Exact changes between tags: diff-code.
+- Source code diff between tags: diff-code.
 - Upstream source: pass owner/repo and tag. Definitions, references or file outline: find-symbol. Exact text or regex: grep-code. File names: glob-code. Known lines: read-code.
 
 Reuse commits and target IDs. Check gaps in source. If indexing, use docs without waiting. State uncertainties.

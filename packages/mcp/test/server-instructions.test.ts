@@ -20,6 +20,7 @@ describe("sessionInstructions", () => {
   test("keeps every available route visible with the production first line", () => {
     const text = sessionInstructions(full, production);
     expect(text).toBe(EXPERIMENTAL_INSTRUCTIONS);
+    expect(text).toContain("Source code diff between tags: diff-code.");
     expect(text.split("\n")[0]).toBe(CODEX_FIRST_LINE);
     expect(text.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
     for (const name of MCP_TOOL_NAMES) expect(text).toContain(name);
@@ -34,6 +35,7 @@ describe("sessionInstructions", () => {
     const text = sessionInstructions(new Set(["get-upgrade-guide", "code-tools"]), production);
     const visible = text.slice(0, CLAUDE_CODE_INSTRUCTIONS_LIMIT);
     expect(visible.split("\n")[0]).toBe(CODEX_FIRST_LINE);
+    expect(visible).toContain("migrations or release changes between versions");
     expect(visible).toContain("get-upgrade-guide with both exact versions");
     expect(visible).toContain("If coverage is unknown, try once");
     expect(visible).toContain("Instructions from the user or the project");
