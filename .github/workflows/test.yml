@@ -77,3 +77,22 @@ jobs:
         run: pnpm --filter @upstash/context7-sdk test:integration
         env:
           CONTEXT7_API_KEY: ${{ secrets.CONTEXT7_API_KEY }}
+
+      # The MCPB ships a single esbuild bundle. Run it away from the workspace
+      # so a missing dependency cannot resolve through the source tree.
+      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          enable-cache: false
+
+      - name: Compare the npm entry point with the unpacked MCPB
+        timeout-minutes: 4
+        working-directory: packages/mcp
+        run: |
+          npm install --global @anthropic-ai/mcpb@2.1.2
+          pnpm run pack-mcpb
+          bundle=$(mktemp -d)
+          unzip -q mcpb/context7.mcpb -d "$bundle"
+          entry=$(jq -r .server.entry_point "$bundle/manifest.json")
+          uvx --python 3.12 mcp-statecheck@0.2.0 check --output "$RUNNER_TEMP/npm.json" --stdio -- node dist/index.js
+          uvx --python 3.12 mcp-statecheck@0.2.0 check --output "$RUNNER_TEMP/mcpb.json" --stdio -- node "$bundle/$entry"
+          uvx --python 3.12 mcp-statecheck@0.2.0 compare "$RUNNER_TEMP/npm.json" "$RUNNER_TEMP/mcpb.json"
