@@ -532,6 +532,39 @@ describe("TOML config", () => {
     expect(after).toContain('url = "https://other.com"');
   });
 
+  test("TOML helpers keep a nested multi-line array inside the context7 table", async () => {
+    const path = join(tempDir, "config.toml");
+    const raw =
+      '[mcp_servers.context7]\nurl = "https://old.com"\nmatrix = [\n  ["a", "b"],\n  [1, 2]\n]\n\n[mcp_servers.other]\nurl = "https://other.com"\n';
+
+    await writeFile(path, raw);
+    await appendTomlServer(writable(path), "context7", { url: "https://new.com" });
+    let content = await readFile(path, "utf-8");
+    expect(content).not.toContain("matrix");
+    expect(content).not.toContain('["a", "b"]');
+    expect(content).toContain("[mcp_servers.other]");
+
+    await writeFile(path, raw);
+    expect(await removeTomlServer(writable(path), "context7")).toEqual({ removed: true });
+    content = await readFile(path, "utf-8");
+    expect(content).toBe('[mcp_servers.other]\nurl = "https://other.com"\n');
+  });
+
+  test("TOML helpers do not leave blank lines after a BOM when the table is first", async () => {
+    const path = join(tempDir, "config.toml");
+    const raw = '\uFEFF[mcp_servers.context7]\nurl = "https://old.com"\n';
+
+    await writeFile(path, raw);
+    await appendTomlServer(writable(path), "context7", { url: "https://new.com" });
+    expect(await readFile(path, "utf-8")).toBe(
+      '\uFEFF[mcp_servers.context7]\nurl = "https://new.com"\n'
+    );
+
+    await writeFile(path, raw);
+    await removeTomlServer(writable(path), "context7");
+    expect(await readFile(path, "utf-8")).toBe("");
+  });
+
   test("appendTomlServer does not accumulate blank lines on repeated overwrites", async () => {
     const path = join(tempDir, "config.toml");
     await writeFile(

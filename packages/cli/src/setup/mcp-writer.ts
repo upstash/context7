@@ -3,7 +3,7 @@ import { applyEdits, modify, parse, printParseErrorCode, type ParseError } from 
 import { STDIO_PACKAGE } from "./agents.js";
 import { writeChecked, type CheckedPath } from "../utils/checked-path.js";
 
-import { findTomlTable } from "./toml-editor.js";
+import { findTomlTable, spliceTomlTable } from "./toml-editor.js";
 
 export { patchTomlStdioApiKey } from "./toml-editor.js";
 
@@ -254,11 +254,7 @@ export async function appendTomlServer(
   const alreadyExists = table !== null;
 
   if (table) {
-    const rawBefore = existing.slice(0, table.headerStart).replace(/\n+$/, "");
-    const rawAfter = existing.slice(table.blockEnd).replace(/^\n+/, "");
-    const before = rawBefore.length > 0 ? rawBefore + "\n\n" : "";
-    const after = rawAfter.length > 0 ? "\n" + rawAfter : "";
-    const content = before + block + after;
+    const content = spliceTomlTable(existing, table, block);
     await writeChecked(filePath, content);
   } else {
     const separator =
@@ -285,10 +281,6 @@ export async function removeTomlServer(
     return { removed: false };
   }
 
-  const rawBefore = existing.slice(0, table.headerStart).replace(/\n+$/, "");
-  const rawAfter = existing.slice(table.blockEnd).replace(/^\n+/, "");
-  const content = [rawBefore, rawAfter].filter(Boolean).join("\n\n");
-
-  await writeChecked(filePath, content.length > 0 ? `${content}\n` : "");
+  await writeChecked(filePath, spliceTomlTable(existing, table, ""));
   return { removed: true };
 }

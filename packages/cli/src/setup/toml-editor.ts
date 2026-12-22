@@ -139,7 +139,12 @@ export function findTomlTable(raw: string, serverName: string): TomlTable | null
   const newline = raw.indexOf("\n", header.index + header[0].length);
   const bodyStart = newline === -1 ? raw.length : newline + 1;
 
-  const nextHeaderRe = /^[\t ]*\[[^\r\n]+\][\t ]*(?:#.*)?\r?$/gm;
+  // Only a dotted key between the brackets is a header, so `["a", "b"]` inside a multi-line array is not.
+  const key = `(?:[A-Za-z0-9_-]+|"[^"\\r\\n]*"|'[^'\\r\\n]*')`;
+  const nextHeaderRe = new RegExp(
+    `^[\\t ]*\\[\\[?[\\t ]*${key}(?:[\\t ]*\\.[\\t ]*${key})*[\\t ]*\\]\\]?[\\t ]*(?:#.*)?\\r?$`,
+    "gm"
+  );
   nextHeaderRe.lastIndex = bodyStart;
   let bodyEnd = -1;
   let next: RegExpExecArray | null;
@@ -155,23 +160,31 @@ export function findTomlTable(raw: string, serverName: string): TomlTable | null
   };
 }
 
+/** Replaces the table and its sub-tables with `block` (empty to remove), keeping the rest of the file. */
+export function spliceTomlTable(raw: string, table: TomlTable, block: string): string {
+  const head = raw.slice(0, table.headerStart).replace(/\n+$/, "");
+  const tail = raw.slice(table.blockEnd).replace(/^\n+/, "");
+  const bom = head === "\uFEFF" ? head : "";
+  const out = bom + [bom ? "" : head, block.replace(/\n+$/, ""), tail].filter(Boolean).join("\n\n");
+  if (!block && out === bom) return "";
+  return out.endsWith("\n") ? out : `${out}\n`;
+}
+
 function findTomlServerArgs(
   raw: string,
   serverName: string
 ): { start: number; end: number; tokens: TomlStringToken[] } | null {
   const table = findTomlTable(raw, serverName);
   if (!table) return null;
-  const effectiveBodyStart = table.bodyStart;
-  const bodyEnd = table.bodyEnd;
 
-  const body = raw.slice(effectiveBodyStart, bodyEnd);
+  const body = raw.slice(table.bodyStart, table.bodyEnd);
   const argsRe = /^[\t ]*(?:args|"args"|'args')[\t ]*=[\t ]*/gm;
   const args = argsRe.exec(body);
   if (!args) {
     throw new Error("Existing MCP server has no safely editable args array");
   }
 
-  const start = effectiveBodyStart + args.index + args[0].length;
+  const start = table.bodyStart + args.index + args[0].length;
   const parsed = parseTomlStringArray(raw, start);
   return { start, end: parsed.end, tokens: parsed.tokens };
 }
