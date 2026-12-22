@@ -55,6 +55,12 @@ Check out our [project addition guide](https://context7.com/docs/adding-librarie
 - Cursor, Claude Code, VSCode, Devin Desktop or another MCP Client
 - Context7 API Key (Optional) for higher rate limits and private repositories (Get yours by creating an account at [context7.com/dashboard](https://context7.com/dashboard?tab=settings))
 
+### Signing in at the monthly limit
+
+If you use the local MCP server without a key, selected clients may offer browser sign-in once per session during the gradual rollout when a docs lookup hits the monthly anonymous limit. Check that the code and device match, choose a teamspace on the Context7 sign-in page, and select **Log in**. If your client asks, return to it and confirm you're done. OpenCode without native prompts and Antigravity CLI show a sign-in link instead. Approve only if you recognize the device running the MCP server, then retry in the same chat. No change to your MCP configuration is needed. For a slow sign-in, retry the lookup after approval.
+
+The local server saves the teamspace key in `~/.config/context7/mcp-key` (or `$XDG_CONFIG_HOME/context7/mcp-key`). All local MCP clients using that file count against the same teamspace, including clients that cannot start browser sign-in. Explicit keys take priority. Hosted servers, custom API endpoints and the Context7 CLI do not use this file. To disconnect, remove the file and restart the local server. Revoke the key in the Context7 dashboard to stop all use.
+
 > [!TIP]
 > **Recommended Post-Setup: Add a Rule to Auto-Invoke Context7**
 >
@@ -74,6 +80,12 @@ Check out our [project addition guide](https://context7.com/docs/adding-librarie
 > ```
 >
 > From then on, you'll get Context7's docs in any related conversation without typing anything extra. You can alter the rule to match your use cases.
+
+### Hosted sign-in at the monthly limit
+
+When the monthly anonymous allowance runs out on `https://mcp.context7.com/mcp`, supported clients may offer sign-in during the gradual rollout. Follow the prompt or the steps in the tool reply. Sign-in gives you 1,000 free calls per month.
+
+Use your configured server name if it differs from `context7`. Approve in your browser, then ask the agent to retry if it doesn't resume. If your client doesn't support sign-in, configure a [free API key](https://context7.com/dashboard).
 
 <details>
 <summary><b>Installing via Smithery</b></summary>
@@ -1607,7 +1619,8 @@ Prometheus receives these metric families:
   `stored`. Group by `gen_ai_tool_name`, `context7_code_operation` (operation or diff view), and
   `context7_code_result`. The result distinguishes `empty` from `indexing`, `index_pending`,
   `index_failed` and `expired`. Polls use `legacy` when the task does not identify its operation.
-- `context7_mcp_code_task_wait` measures seconds from task creation to the start of a live poll
+  A `poll` includes the time that the API holds it for the index: up to 30 seconds.
+- `context7_mcp_code_task_wait` measures seconds from task creation to the end of the live poll
   that sees completion or expiry. It includes client polling delays. It excludes stored replays,
   cancellations and polls without a creation time.
 - `context7_mcp_operations_active`
