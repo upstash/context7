@@ -434,6 +434,7 @@ function startStubApi(): Promise<string> {
               state: "finalized",
               totalTokens: 100,
               totalSnippets: 10,
+              upgradeGuideThrough: "16.0.0",
             },
           ],
         })
@@ -1822,6 +1823,21 @@ describe("experimental tools", () => {
       expect(await toolNames(httpUrl)).not.toContain("get-upgrade-guide");
       expect(await toolNames(`${httpUrl}?experimental=1`)).toContain("get-upgrade-guide");
     });
+
+    test.each([false, true])(
+      "requests and shows coverage only with guides enabled (%s)",
+      async (enabled) => {
+        const result = await withClient(enabled ? `${httpUrl}?experimental=1` : httpUrl, (client) =>
+          client.callTool({
+            name: "resolve-library-id",
+            arguments: { query: "upgrade", libraryName: "Next.js" },
+          })
+        );
+        const search = requests.find((r) => r.path === "/v2/libs/search");
+        expect(search?.query.get("includeUpgradeGuides")).toBe(enabled ? "true" : null);
+        expect(resultText(result).includes("- Upgrade guides: through 16.0.0")).toBe(enabled);
+      }
+    );
 
     test("sends the versions to the API and returns the guide text", async () => {
       const result = await callGuide({ fromVersion: "14.2.35", toVersion: "16" });

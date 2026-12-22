@@ -39,6 +39,7 @@ import { withQuotaChallenge } from "./lib/auth/hosted-quota.js";
 import {
   EXPERIMENTAL_TOOL_NAMES,
   CODE_TOOLS,
+  GET_UPGRADE_GUIDE_TOOL,
   QUERY_DOCS_TOOL,
   RESOLVE_LIBRARY_ID_TOOL,
   type ExperimentalToolSet,
@@ -386,7 +387,10 @@ function createMcpServer(
       server,
       getClientContext,
       async ({ query, libraryName }: { query: string; libraryName: string }, ctx) =>
-        searchAnswer(await searchLibraries(query, libraryName, ctx), enabled.has(CODE_TOOLS)),
+        searchAnswer(await searchLibraries(query, libraryName, ctx), {
+          sourceCode: enabled.has(CODE_TOOLS),
+          upgradeGuides: enabled.has(GET_UPGRADE_GUIDE_TOOL),
+        }),
       stdio.login
     )
   );

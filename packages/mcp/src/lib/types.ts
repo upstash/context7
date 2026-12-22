@@ -14,6 +14,8 @@ export interface SearchResult {
   stars?: number;
   trustScore?: number;
   benchmarkScore?: number;
+  /** Latest prepared release, null if unprepared, omitted when coverage is unknown. */
+  upgradeGuideThrough?: string | null;
   source?: string;
 }
 

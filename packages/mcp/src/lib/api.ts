@@ -202,6 +202,9 @@ export async function searchLibraries(
     const url = new URL(`${CONTEXT7_API_BASE_URL}/v2/libs/search`);
     url.searchParams.set("query", query);
     url.searchParams.set("libraryName", libraryName);
+    if (context.experimentalTools?.has(GET_UPGRADE_GUIDE_TOOL)) {
+      url.searchParams.set("includeUpgradeGuides", "true");
+    }
 
     const headers = generateHeaders(context);
     const abortSignal = AbortSignal.timeout(API_TIMEOUT_MS);
