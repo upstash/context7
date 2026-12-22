@@ -74,5 +74,6 @@ export function hostedSignIn(body: unknown, ctx: ClientContext, userAgent: strin
   const arm: "offered" | "control" = bucket < share ? "offered" : "control";
   if (request.method !== "tools/call")
     return client.kind === "chatgpt" ? { offerAccountLinking: arm === "offered" } : undefined;
-  return { arm, policy: quotaSignIn(client) } as const;
+  const policy = quotaSignIn(client);
+  if (policy) return { arm, policy };
 }

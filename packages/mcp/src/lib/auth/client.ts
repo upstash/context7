@@ -11,6 +11,7 @@ const aliases = [
   ["gemini-cli-mcp-client", "gemini"],
   ["gemini-cli", "gemini"],
   ["opencode", "opencode"],
+  ["antigravity-client", "antigravity"],
   ["claude", "claude"],
   ["claude-ai", "claude"],
   ["claude.ai", "claude"],
