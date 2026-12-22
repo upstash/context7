@@ -1,5 +1,13 @@
 # @upstash/context7-mcp
 
+## 4.9.19
+
+### Patch Changes
+
+- abb51f9: Show the native sign-in button in Claude Code Desktop when an anonymous caller reaches the monthly limit.
+- 1fbc427: The experimental `submit-docs-feedback` tool now asks agents to describe the result in their own words and avoid quoting the user.
+- 4dd5c28: Start native sign-in in OpenCode 2 and Oh My Pi when an anonymous caller reaches the monthly limit.
+
 ## 4.9.18
 
 ### Patch Changes
