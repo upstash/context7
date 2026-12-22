@@ -74,7 +74,9 @@ afterEach(() => {
 });
 
 const poll = async (seconds: number, taskId = TASK, context = CALLER) =>
-  getCodeTask(parseCodeTaskId(taskId), context, codeToolResult, T0 + seconds * 1000);
+  getCodeTask(parseCodeTaskId(taskId), context, codeToolResult, {
+    now: () => T0 + seconds * 1000,
+  });
 
 test("code nudges belong to the response and do not carry over to a task poll", async () => {
   const { fetchCodeTask, fetchLibraryCode } = await import("../src/lib/api.js");
@@ -287,11 +289,15 @@ describe("createCodeTask", () => {
 });
 
 describe("poll interval", () => {
-  test("is never below retryAfter, and at least 30 seconds", () => {
-    for (const retryAfter of [undefined, 1, 29.2, 30, 45.5, 60, 120]) {
-      expect(pollSeconds(retryAfter)).toBeGreaterThanOrEqual(retryAfter ?? 0);
-      expect(pollSeconds(retryAfter)).toBeGreaterThanOrEqual(30);
-    }
+  test.each([
+    [undefined, 30],
+    [0, 5],
+    [1, 5],
+    [12.2, 13],
+    [60, 60],
+    [900, 300],
+  ])("follows an estimate of %s seconds with %s seconds", (retryAfter, expected) => {
+    expect(pollSeconds(retryAfter)).toBe(expected);
   });
 });
 
@@ -300,9 +306,44 @@ describe("getCodeTask", () => {
     fetchMock.mockResolvedValue(indexing202());
     await poll(60, TASK, { apiKey: "ctx7sk-refreshed" });
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(String(url)).toMatch(new RegExp(`/v2/code/tasks/${API_TASK}$`));
+    expect(String(url)).toMatch(new RegExp(`/v2/code/tasks/${API_TASK}\\?wait=30$`));
     expect(init?.method).toBe("GET");
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer ctx7sk-refreshed");
+  });
+
+  test("reads the clock after a held poll, for the wait it records and the 30 minute limit", async () => {
+    let now = T0 + (CODE_TASK_WAIT_MS - 10_000);
+    fetchMock.mockImplementation(async () => {
+      now += 30_000;
+      return indexing202();
+    });
+    const view = await getCodeTask(parseCodeTaskId(TASK), CALLER, codeToolResult, {
+      now: () => now,
+    });
+    expect(view).toMatchObject({
+      status: "completed",
+      lastUpdatedAt: new Date(T0 + CODE_TASK_WAIT_MS + 20_000).toISOString(),
+    });
+  });
+
+  test("ends the API request when the client aborts the poll, and reports no API failure", async () => {
+    const client = new AbortController();
+    let upstream: AbortSignal | null | undefined;
+    fetchMock.mockImplementation((_url, init) => {
+      upstream = init?.signal;
+      return new Promise((_resolve, reject) =>
+        upstream!.addEventListener("abort", () => reject(upstream!.reason))
+      );
+    });
+    const pending = getCodeTask(parseCodeTaskId(TASK), CALLER, codeToolResult, {
+      signal: client.signal,
+    });
+    await vi.waitFor(() => expect(upstream).toBeDefined());
+    client.abort();
+    await expect(pending).rejects.toThrow();
+    expect(upstream?.aborted).toBe(true);
+    expect(recordCodeRequest).not.toHaveBeenCalled();
+    expect(console.error).not.toHaveBeenCalled();
   });
 
   test("answers working with the API's message, interval and creation time", async () => {
@@ -400,7 +441,7 @@ describe("getCodeTask", () => {
         { status: 429, headers: created({ "Retry-After": "20" }) }
       )
     );
-    expect((await poll(60)).status).toBe("working");
+    expect(await poll(60)).toMatchObject({ status: "working", pollIntervalMs: 30_000 });
   });
 
   test("waits on after a timeout, a gateway error or a busy code store", async () => {
@@ -663,8 +704,8 @@ describe("over MCP", () => {
     fetchMock.mockResolvedValue(indexing202(45, API_TASK));
     const { result } = await grep(true);
     expect(calledUrl().searchParams.get("task")).toBe("1");
-    // A task client gets its task at once and waits in the background, so its call is not held.
-    expect(calledUrl().searchParams.get("wait")).toBe("5");
+    // Most first indexes finish within this wait, which is much shorter than a poll cycle.
+    expect(calledUrl().searchParams.get("wait")).toBe("25");
     expect(result).toMatchObject({
       resultType: "task",
       taskId: TASK,
@@ -689,7 +730,7 @@ describe("over MCP", () => {
     );
     expect(result?.taskId).toBe(TASK);
     expect(calledUrl().searchParams.get("context")).toBe("10");
-    expect(calledUrl().searchParams.get("wait")).toBe("5");
+    expect(calledUrl().searchParams.get("wait")).toBe("25");
     if (capped)
       expect(result?.statusMessage).toContain(`Maximum context for ${capped} is 10 lines`);
     else expect(result?.statusMessage).not.toContain("Maximum context");
@@ -699,8 +740,7 @@ describe("over MCP", () => {
   test("an API that names no task gives the text, also to a client that declared tasks", async () => {
     fetchMock.mockResolvedValue(indexing202());
     const { result } = await grep(true);
-    // The call asked for a task, so it kept the short wait even though no task came back.
-    expect(calledUrl().searchParams.get("wait")).toBe("5");
+    expect(calledUrl().searchParams.get("wait")).toBe("25");
     expect(result?.resultType).toBe("complete");
     expect(JSON.stringify(result?.content)).toContain("answer from query-docs now");
   });

@@ -29,8 +29,14 @@ const PROTOCOL_VERSION_KEY = "io.modelcontextprotocol/protocolVersion";
 export const CODE_TASK_WAIT_MS = 30 * 60 * 1000;
 /** How long the API keeps a task (CODE_TASK_TTL_SECONDS in the app), sent as `ttlMs`. */
 export const CODE_TASK_TTL_MS = 90 * 60 * 1000;
-/** The shortest poll interval. Claude Code polls at most every 30 seconds, whatever it is told. */
-const MIN_POLL_SECONDS = 30;
+/**
+ * The shortest poll interval after an indexing estimate. The API holds the next poll until the
+ * index is ready, so a longer pause only delays the result.
+ * Claude Code pauses for at least 30 seconds, whatever it is told.
+ */
+const MIN_POLL_SECONDS = 5;
+/** The interval without an estimate (a failed poll), and the shortest one after a throttle. */
+const RETRY_POLL_SECONDS = 30;
 const MAX_POLL_SECONDS = 300;
 /** The longest task ID a request may name (Claude Code accepts at most 128 characters). */
 export const MAX_TASK_ID_LENGTH = 128;
@@ -72,7 +78,8 @@ export function clientDeclaresTasks(envelope: unknown): boolean {
 
 /** An indexing estimate may be revisited after five minutes. */
 export function pollSeconds(retryAfter: number | undefined): number {
-  return Math.min(Math.max(Math.ceil(retryAfter ?? 0), MIN_POLL_SECONDS), MAX_POLL_SECONDS);
+  const seconds = Math.ceil(retryAfter ?? RETRY_POLL_SECONDS);
+  return Math.min(Math.max(seconds, MIN_POLL_SECONDS), MAX_POLL_SECONDS);
 }
 
 /** The task ID for a tool and the API's task. */
@@ -145,11 +152,19 @@ export async function getCodeTask(
   id: CodeTaskId,
   ctx: ClientContext,
   toResult: ToolResult,
-  nowMs = Date.now()
+  options: { signal?: AbortSignal; now?: () => number } = {}
 ): Promise<CodeTaskView> {
   const { taskId } = id;
   const startedAt = performance.now();
-  const answer: CodeTaskAnswer = await fetchCodeTask(id.apiTaskId, ctx, id.tool, "GET");
+  const answer: CodeTaskAnswer = await fetchCodeTask(
+    id.apiTaskId,
+    ctx,
+    id.tool,
+    "GET",
+    options.signal
+  );
+  // Read after the poll: the API can hold it for longer than the task has left.
+  const nowMs = (options.now ?? Date.now)();
   const createdAt = answer.createdAt ?? nowMs;
 
   // The API stores only an answer that ends the task (a failed index's 503 included), so a stored
@@ -157,7 +172,7 @@ export async function getCodeTask(
   // A daily limit can outlast this task. In that case return the API refusal.
   // A 429 Retry-After is a minimum, unlike a 202 indexing estimate. Capping it at
   // MAX_POLL_SECONDS would tell the client to poll before the throttle expires.
-  const throttleMs = answer.retryAfter ? Math.max(answer.retryAfter, MIN_POLL_SECONDS) * 1000 : 0;
+  const throttleMs = answer.retryAfter ? Math.max(answer.retryAfter, RETRY_POLL_SECONDS) * 1000 : 0;
   const canRetry = !throttleMs || nowMs + throttleMs < createdAt + CODE_TASK_WAIT_MS;
   const pending = !!answer.indexing || (!!answer.transient && !answer.stored && canRetry);
   const waiting = nowMs - createdAt < CODE_TASK_WAIT_MS;
@@ -198,7 +213,8 @@ export async function getCodeTask(
 
 /**
  * tasks/cancel: the API stops answering the task (later polls answer `cancelled`). The index is
- * not stopped, because the next call for the version uses it.
+ * not stopped, because the next call for the version uses it. The client's abort is not passed on:
+ * the request is short, and dropping it would leave the task running.
  */
 export async function cancelCodeTask(id: CodeTaskId, ctx: ClientContext): Promise<void> {
   const answer = await fetchCodeTask(id.apiTaskId, ctx, id.tool, "DELETE");
@@ -224,7 +240,9 @@ export function registerCodeTaskHandlers(
     return parseCodeTaskId(taskId);
   };
   server.server.setRequestHandler("tasks/get", { params: taskParams }, ({ taskId }, toolCtx) =>
-    getCodeTask(task(toolCtx, taskId), getClientContext(toolCtx), toResult)
+    getCodeTask(task(toolCtx, taskId), getClientContext(toolCtx), toResult, {
+      signal: toolCtx.mcpReq.signal,
+    })
   );
   server.server.setRequestHandler(
     "tasks/cancel",
