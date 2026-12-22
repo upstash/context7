@@ -1,5 +1,11 @@
 # @upstash/context7-mcp
 
+## 4.9.17
+
+### Patch Changes
+
+- 6b5d6f7: Clients that support MCP Tasks get the result of a first source index sooner. The first call waits up to 25 seconds, as it does for other clients, and each task poll waits for the index at the API for up to 30 seconds instead of returning at once.
+
 ## 4.9.16
 
 ### Patch Changes

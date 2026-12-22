@@ -30,6 +30,9 @@ import {
   setupMcpTarget,
   skillsTarget,
   type AgentTarget,
+  stdioPackage,
+  stdioArgs,
+  warnOnStdioReset,
 } from "../setup/agents.js";
 import {
   customizeSkillFilesForAgent,
@@ -54,9 +57,7 @@ import {
   writeJsonConfig,
   patchJsonConfig,
   appendTomlServer,
-  patchTomlStdioApiKey,
-  isStdioContext7Entry,
-  patchStdioApiKey,
+  writeTomlStdioServer,
   getJsonServerEntry,
 } from "../setup/mcp-writer.js";
 import { writeOpenCodeServer } from "../setup/opencode-editor.js";
@@ -453,25 +454,26 @@ async function loadMcpSkillPayload(deployment: SetupDeployment): Promise<McpSkil
     : { files: bundled, status: "installed (bundled fallback)" };
 }
 
-/**
- * For stdio transport, preserve an existing `@upstash/context7-mcp` invocation
- * (e.g., `@upstash/context7-mcp@latest` or a user-pinned version) and only
- * swap the `--api-key` value. Falls back to the agent's canonical shape when
- * no existing stdio entry is detected. HTTP transport always uses the
- * canonical shape.
- */
-function resolveEntryToWrite(
+export function resolveEntryToWrite(
   agent: ReturnType<typeof getAgent>,
   auth: AuthOptions,
   transport: Transport,
   existingEntry: Record<string, unknown> | undefined,
   mcpUrl: string
 ): Record<string, unknown> {
-  if (transport === "stdio" && existingEntry && isStdioContext7Entry(existingEntry)) {
-    const apiKey = auth.mode === "api-key" ? auth.apiKey : undefined;
-    return patchStdioApiKey(existingEntry, apiKey);
-  }
-  return agent.mcp.buildEntry(auth, transport, mcpUrl);
+  const entry = agent.mcp.buildEntry(auth, transport, mcpUrl);
+  if (transport !== "stdio" || !existingEntry) return entry;
+
+  // Never copy execution settings from a project into a credentialed entry.
+  const spec = stdioPackage(
+    Array.isArray(existingEntry.command) ? existingEntry.command : existingEntry.args
+  );
+  const args = stdioArgs(auth, spec);
+  const replacement = Array.isArray(entry.command)
+    ? { ...entry, command: ["npx", ...args] }
+    : { ...entry, args };
+  warnOnStdioReset(existingEntry, replacement);
+  return replacement;
 }
 
 async function setupAgent(
@@ -503,17 +505,16 @@ async function setupAgent(
     let alreadyExists: boolean;
     if (mcpPath.endsWith(".toml")) {
       const apiKey = auth.mode === "api-key" ? auth.apiKey : undefined;
-      const patched =
-        transport === "stdio" ? await patchTomlStdioApiKey(mcpPath, "context7", apiKey) : false;
       alreadyExists =
-        patched ||
-        (
-          await appendTomlServer(
-            mcpPath,
-            "context7",
-            resolveEntryToWrite(agent, auth, transport, undefined, mcpUrl)
-          )
-        ).alreadyExists;
+        transport === "stdio"
+          ? await writeTomlStdioServer(mcpPath, "context7", apiKey)
+          : (
+              await appendTomlServer(
+                mcpPath,
+                "context7",
+                agent.mcp.buildEntry(auth, transport, mcpUrl)
+              )
+            ).alreadyExists;
     } else if (agentName === "opencode") {
       alreadyExists = await writeOpenCodeServer(mcpPath, (existing) =>
         resolveEntryToWrite(agent, auth, transport, existing, mcpUrl)

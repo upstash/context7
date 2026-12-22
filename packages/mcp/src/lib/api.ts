@@ -277,10 +277,11 @@ export async function submitDocsFeedback(
  */
 export const CODE_INDEX_WAIT_SECONDS = 25;
 /**
- * The same wait for a client that declared the Tasks extension: the API waits up to 5 s, and if
- * the index is still pending, the call returns a task that the client waits on in the background.
+ * Seconds the API may hold a task poll until the index is ready. The replay after the hold can
+ * take the code store's 25 s limit, so 30 s keeps the poll under 60 s: API_TIMEOUT_MS, and the
+ * MCP SDK's default request timeout. An API that does not know the field answers at once.
  */
-export const CODE_TASK_WAIT_SECONDS = 5;
+export const CODE_TASK_HOLD_SECONDS = 30;
 
 /** The server's bound on calling again, in its 202 message: "for up to N minutes". */
 const RETRY_BOUND = /\bfor up to (\d+) minutes?\b/i;
@@ -490,7 +491,7 @@ export async function fetchLibraryCode(
   if (request.output_mode) params.set("output_mode", request.output_mode);
   if (request.head_limit !== undefined) params.set("head_limit", String(request.head_limit));
   if (request.offset) params.set("offset", String(request.offset));
-  params.set("wait", String(options.task ? CODE_TASK_WAIT_SECONDS : CODE_INDEX_WAIT_SECONDS));
+  params.set("wait", String(CODE_INDEX_WAIT_SECONDS));
   if (options.task) params.set("task", "1");
 
   // A task's replay does not repeat its request: its message names the docs versions anyway.
@@ -625,20 +626,24 @@ export type CodeTaskAnswer = CodeAnswer & {
 
 /**
  * Polls (GET) or cancels (DELETE) a code tool task. A poll answers what the task's /v2/code
- * request answers now, for the credential of this request.
+ * request answers now, for the credential of this request, and the API holds it while the index
+ * is pending (CODE_TASK_HOLD_SECONDS). Throws when `signal`, the client's abort, ends it.
  */
 export async function fetchCodeTask(
   taskId: string,
   context: ClientContext,
   tool: CodeTool,
-  method: "GET" | "DELETE" = "GET"
+  method: "GET" | "DELETE" = "GET",
+  signal?: AbortSignal
 ): Promise<CodeTaskAnswer> {
   try {
     const url = new URL(`${CONTEXT7_API_BASE_URL}/v2/code/tasks/${encodeURIComponent(taskId)}`);
+    if (method === "GET") url.searchParams.set("wait", String(CODE_TASK_HOLD_SECONDS));
     const headers = generateHeaders(context);
     // The code tools send no gated operation; the API checks this on every poll.
     headers["X-Context7-Code-Operation"] = "legacy";
-    const abortSignal = AbortSignal.timeout(API_TIMEOUT_MS);
+    const timeout = AbortSignal.timeout(API_TIMEOUT_MS);
+    const abortSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     return await observeUpstreamRequest(
       "fetch_code",
       () => fetch(url, { method, headers, signal: abortSignal }),
@@ -677,6 +682,8 @@ export async function fetchCodeTask(
       { abortSignal }
     );
   } catch (error) {
+    // Nobody reads this answer, and it is not a failure of the API.
+    if (signal?.aborted) throw error;
     return codeRequestFailed(error);
   }
 }
