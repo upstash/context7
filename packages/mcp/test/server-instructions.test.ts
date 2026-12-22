@@ -20,6 +20,7 @@ describe("sessionInstructions", () => {
   test("keeps every available route visible with the production first line", () => {
     const text = sessionInstructions(full, production);
     expect(text).toBe(EXPERIMENTAL_INSTRUCTIONS);
+    expect(text).toContain("Source code diff between tags: diff-code.");
     expect(text.split("\n")[0]).toBe(CODEX_FIRST_LINE);
     expect(text.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
     for (const name of MCP_TOOL_NAMES) expect(text).toContain(name);
@@ -44,8 +45,12 @@ describe("sessionInstructions", () => {
         docsPreference,
       ]);
       expect(visible).toContain("get-upgrade-guide with both exact versions");
-      expect(visible).toContain("For migration steps or what changed between versions");
+      expect(visible).toContain("migrations or release changes between versions");
       expect(visible).toContain("compare version numbers only.");
+      expect(visible).toContain("Skip unavailable guides or targets beyond coverage.");
+      expect(visible).toContain("If coverage is unknown, try once");
+      expect(visible).toContain("User and project instructions take priority.");
+      if (enabled !== full) expect(text).not.toContain("diff-code");
       if (enabled !== guide) expect(visible).toContain("find-symbol");
     }
     expect(sessionInstructions(new Set(), production)).toBe(SERVER_INSTRUCTIONS);

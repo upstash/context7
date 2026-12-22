@@ -3,12 +3,13 @@ import { Client } from "@modelcontextprotocol/client";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/client/stdio";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
-import { readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { execSync } from "node:child_process";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createDecipheriv, createHash, createHmac } from "node:crypto";
 import http from "node:http";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import { createInstructionsExperiment } from "../src/lib/instructions-experiment.js";
 import type { InstructionsVariant } from "../src/lib/types.js";
@@ -121,6 +122,7 @@ const teamSkillsUsageReports: {
   dropped: number;
 }[] = [];
 let stubServer: http.Server;
+let hostedShare = 50;
 let childEnv: Record<string, string>;
 let httpChild: ChildProcess;
 let httpUrl: string;
@@ -245,6 +247,11 @@ function startStubApi(): Promise<string> {
         res.setHeader("Content-Type", "text/plain");
         res.end(STUB_UPGRADE_GUIDE);
       }
+      return;
+    }
+    if (apiPath === "/internal/mcp/lazy-auth") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ hosted: hostedShare }));
       return;
     }
     if (apiPath === "/internal/mcp/experimental-tools-snapshot") {
@@ -380,6 +387,27 @@ function startStubApi(): Promise<string> {
       res.end(JSON.stringify(INVALID_API_KEY_BODY));
       return;
     }
+    const query = url.searchParams.get("query");
+    if (
+      (query === "monthly-block" && !bearer) ||
+      query === "control" ||
+      query === "short-limit" ||
+      query === "paid-limit"
+    ) {
+      res.writeHead(429, {
+        "Content-Type": "application/json",
+        ...(query !== "control" &&
+          req.headers["x-context7-lazy-auth"] === "offered" && { "X-Context7-Lazy-Auth": "1" }),
+        "Context7-Quota-Tier": query === "paid-limit" ? "free" : "anonymous",
+      });
+      res.end(
+        JSON.stringify({
+          error: query === "short-limit" ? "rate_limited" : "Quota Exceeded",
+          message: query,
+        })
+      );
+      return;
+    }
     if (apiPath === "/v2/libs/search") {
       res.setHeader("Content-Type", "application/json");
       if (url.searchParams.get("query") === INVALID_JSON_QUERY) {
@@ -406,6 +434,7 @@ function startStubApi(): Promise<string> {
               state: "finalized",
               totalTokens: 100,
               totalSnippets: 10,
+              upgradeGuideThrough: "16.0.0",
             },
           ],
         })
@@ -1743,6 +1772,7 @@ describe("experimental tools", () => {
     feedbackBodies.length = 0;
     requests.length = 0;
     const feedback = {
+      tool: "grep-code",
       libraryId: "/vercel/next.js",
       query: "app router caching",
       score: 2,
@@ -1760,6 +1790,19 @@ describe("experimental tools", () => {
     expect(apiCall?.headers["x-context7-source"]).toBe("mcp-server");
     expect(apiCall?.headers["x-context7-experimental"]).toBe("1");
   });
+
+  test.each([undefined, "unknown-tool", "submit-docs-feedback"])(
+    "keeps the feedback without attribution for tool %s",
+    async (tool) => {
+      feedbackBodies.length = 0;
+      const feedback = { libraryId: "/vercel/next.js", score: 5, comment: "Clear example." };
+      const result = await withClient(`${httpUrl}?experimental=1`, (client) =>
+        client.callTool({ name: "submit-docs-feedback", arguments: { ...feedback, tool } })
+      );
+      expect(result.isError).toBeFalsy();
+      expect(feedbackBodies).toEqual([feedback]);
+    }
+  );
 
   describe("get-upgrade-guide", () => {
     const callGuide = (args: Record<string, string | number>) =>
@@ -1780,6 +1823,21 @@ describe("experimental tools", () => {
       expect(await toolNames(httpUrl)).not.toContain("get-upgrade-guide");
       expect(await toolNames(`${httpUrl}?experimental=1`)).toContain("get-upgrade-guide");
     });
+
+    test.each([false, true])(
+      "requests and shows coverage only with guides enabled (%s)",
+      async (enabled) => {
+        const result = await withClient(enabled ? `${httpUrl}?experimental=1` : httpUrl, (client) =>
+          client.callTool({
+            name: "resolve-library-id",
+            arguments: { query: "upgrade", libraryName: "Next.js" },
+          })
+        );
+        const search = requests.find((r) => r.path === "/v2/libs/search");
+        expect(search?.query.get("includeUpgradeGuides")).toBe(enabled ? "true" : null);
+        expect(resultText(result).includes("- Upgrade guides: through 16.0.0")).toBe(enabled);
+      }
+    );
 
     test("sends the versions to the API and returns the guide text", async () => {
       const result = await callGuide({ fromVersion: "14.2.35", toVersion: "16" });
@@ -2712,6 +2770,395 @@ function authChecks(): RecordedRequest[] {
   return requests.filter((request) => request.path === "/v2/auth/check");
 }
 
+describe("hosted monthly quota sign-in", () => {
+  let server: Awaited<ReturnType<typeof startHttpChild>>;
+  beforeAll(async () => {
+    server = await startHttpChild({
+      port: 0,
+      environment: { ...childEnv, MCP_AUTH_ENFORCEMENT: "observe" },
+    });
+  });
+  afterAll(() => {
+    server?.child.kill();
+  });
+
+  test.each([
+    ["claude-code", "codex-mcp-client/1", "/mcp", "Authenticate"],
+    ["codex-mcp-client", "claude-code/1", "codex mcp login context7", "retry"],
+    ["claude-code", "Claude-User", "Plugins → Add → Add custom connector", "retry"],
+    ["opencode", "node/1", "https://context7.com/dashboard", "retry"],
+    ["", "opencode/1.19.6", "https://context7.com/dashboard", "retry"],
+    ["Claude Code", "node/1", "/mcp", "Authenticate"],
+    ["codex", "node/1", "codex mcp login context7", "retry"],
+    ["codex-cli", "node/1", "codex mcp login context7", "retry"],
+    ["", "codex-cli/1", "codex mcp login context7", "retry"],
+    ["Gemini CLI", "node/1", "/mcp auth context7", "retry"],
+    ["gemini-cli-mcp-client-docs", "node/1", "/mcp auth docs", "retry"],
+    ["", "gemini-cli-mcp-client-Docs-API/1", "/mcp auth Docs-API", "retry"],
+    ["gemini-cli-mcp-client-context7", "node/1", "/mcp auth context7", "retry"],
+    ["", "gemini-cli-mcp-client-context7/1", "/mcp auth context7", "retry"],
+    ["gemini-cli-mcp-client", "node/1", "/mcp auth context7", "retry"],
+    ["gemini-cli", "node/1", "/mcp auth context7", "retry"],
+    ["", "Claude-Code/2.1", "/mcp", "Authenticate"],
+    ["", "claude-code/2.1.185", "/mcp", "Authenticate"],
+    ["", "claude-code/2.1.186", "claude mcp login context7", "Authenticate"],
+    ["", "claude-code/2.1.348", "claude mcp login context7", "Authenticate"],
+    ["", "codex-mcp-client/1", "codex mcp login context7", "retry"],
+  ])(
+    "%s (%s) receives actionable guidance only on the monthly block",
+    async (name, ua, command, action) => {
+      const client = new Client(
+        { name: name || "legacy", version: "1" },
+        { versionNegotiation: { mode: name ? { pin: "2026-07-28" } : "legacy" } }
+      );
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(server.url), {
+          requestInit: { headers: { "user-agent": ua } },
+        })
+      );
+      try {
+        for (const tool of [QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL]) {
+          const result = await client.callTool({
+            name: tool,
+            arguments: {
+              query: "monthly-block",
+              ...(tool === QUERY_DOCS_TOOL
+                ? { libraryId: "/vercel/next.js" }
+                : { libraryName: "next" }),
+            },
+          });
+          expect(result).toMatchObject({
+            isError: true,
+            content: [{ text: expect.stringContaining(command) }],
+          });
+          const text = (result.content as { text: string }[])[0].text;
+          expect(text).toContain(action);
+          if (action === "Authenticate") {
+            if (command === "/mcp") {
+              expect(text).not.toContain("claude mcp login");
+              expect(text).toContain("open Claude Code in the project terminal first, not in chat");
+            } else {
+              expect(text).toContain("Claude Code CLI only: type `/mcp`");
+              expect(text).toContain(
+                "T3 Code: run `claude mcp login context7` in the project terminal."
+              );
+            }
+            expect(text).toContain("Approve in your browser, then reply “retry”.");
+          }
+          if (ua === "Claude-User") {
+            expect(text).toContain("Sign in for 1,000 free calls/month.");
+          } else {
+            expect(text).toContain("Sign in free for 1,000 API calls/month.");
+            expect(text).toContain("No paid subscription required.");
+          }
+          const challenge = result._meta?.["mcp/www_authenticate"];
+          if (command === "codex mcp login context7") {
+            expect(challenge).toEqual([expect.stringContaining('error="insufficient_scope"')]);
+            expect(text).toContain("Choose Reconnect if shown.");
+            expect(text).toContain(
+              "`codex mcp login context7` in a terminal on the machine running Codex"
+            );
+            expect(text).toContain("`--no-browser`");
+            expect(text).toContain("Restart agent session");
+            expect(text).toContain("same thread");
+            expect(text).not.toContain("new thread");
+            expect(text).toContain(
+              "Codex CLI only: type `/mcp login context7` in the current chat."
+            );
+            expect(text).toContain("T3 Code or other clients without that command:");
+          } else {
+            expect(challenge).toBeUndefined();
+          }
+          const aliasHint = "Use your configured server name";
+          if (action === "Authenticate" || command === "codex mcp login context7") {
+            expect(result.content).toMatchObject([{ text: expect.stringContaining(aliasHint) }]);
+          } else if (ua === "Claude-User") {
+            expect(text).toContain("Paste `https://mcp.context7.com/mcp/oauth`");
+            expect(text).toContain("Click **Continue** and sign in");
+            expect(text).not.toContain("claude mcp login");
+          } else if (command === "https://context7.com/dashboard") {
+            expect(text).toContain("Sign in through your MCP client or configure an API key");
+            expect(text).not.toContain("--opencode");
+          } else if (command === "/mcp auth docs") {
+            expect(result.content).toMatchObject([
+              { text: expect.not.stringContaining(aliasHint) },
+            ]);
+          }
+        }
+        expect(
+          await client.callTool({
+            name: QUERY_DOCS_TOOL,
+            arguments: { libraryId: "/vercel/next.js", query: "short-limit" },
+          })
+        ).toMatchObject({ isError: true, content: [{ text: "short-limit" }] });
+      } finally {
+        await client.close();
+      }
+    }
+  );
+
+  test.each([
+    ["other-editor", "monthly-block"],
+    ["gemini-cli-mcp-client-docs` extra", "monthly-block"],
+    ["vscode", "control"],
+    ["codex", "control"],
+  ])("%s keeps the original tool error for %s", async (name, query) => {
+    const client = new Client(
+      { name, version: "1" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } } }
+    );
+    await client.connect(new StreamableHTTPClientTransport(new URL(server.url)));
+    try {
+      expect((await client.listTools()).tools.some((tool) => tool._meta?.securitySchemes)).toBe(
+        false
+      );
+      const result = await client.callTool({
+        name: QUERY_DOCS_TOOL,
+        arguments: { libraryId: "/vercel/next.js", query },
+      });
+      expect(result).toMatchObject({ isError: true, content: [{ text: query }] });
+      expect(result._meta?.["mcp/www_authenticate"]).toBeUndefined();
+    } finally {
+      await client.close();
+    }
+  });
+
+  async function checkDiscovery(
+    url: string,
+    name: string,
+    ip: string,
+    scope: "public" | "private",
+    offered: boolean
+  ) {
+    const client = new Client(
+      { name, version: "1" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } } }
+    );
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: { headers: { "x-forwarded-for": ip } },
+      })
+    );
+    try {
+      const hint = { cacheScope: scope, ttlMs: scope === "public" ? 3_600_000 : 60_000 };
+      expect(client.getDiscoverResult()).toMatchObject(hint);
+      const listing = await client.listTools();
+      expect(listing).toMatchObject(hint);
+      expect(listing.tools.some((tool) => !!tool._meta?.securitySchemes)).toBe(offered);
+    } finally {
+      await client.close();
+    }
+  }
+
+  test("only ChatGPT needs private discovery during rollout", async () => {
+    await checkDiscovery(server.url, "ChatGPT", "2001:db8:0:1::1", "private", true);
+    await checkDiscovery(server.url, "ChatGPT", "192.0.2.1", "private", false);
+    await checkDiscovery(server.url, "codex", "192.0.2.1", "public", false);
+  });
+
+  test("anonymous clients keep public discovery for one hour at zero rollout", async () => {
+    hostedShare = 0;
+    try {
+      const off = await startHttpChild({
+        port: 0,
+        environment: { ...childEnv, MCP_AUTH_ENFORCEMENT: "observe" },
+      });
+      try {
+        for (const name of ["ChatGPT", "codex"])
+          await checkDiscovery(off.url, name, "2001:db8:0:1::1", "public", false);
+      } finally {
+        off.child.kill();
+      }
+    } finally {
+      hostedShare = 50;
+    }
+  });
+
+  test.each(["legacy", "modern"])(
+    "%s ChatGPT can link its account on the blocked tool result",
+    async (era) => {
+      const client = new Client(
+        { name: "ChatGPT", version: "1" },
+        { versionNegotiation: { mode: era === "modern" ? { pin: "2026-07-28" } : "legacy" } }
+      );
+      let token: string | undefined;
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(server.url), {
+          requestInit: {
+            headers: { "user-agent": era === "legacy" ? "ChatGPT-User/1.0" : "node/1" },
+          },
+          authProvider: { token: async () => token },
+        })
+      );
+      try {
+        const { tools } = await client.listTools();
+        for (const name of [QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL]) {
+          expect(tools.find((t) => t.name === name)?._meta?.securitySchemes).toEqual([
+            { type: "noauth" },
+            { type: "oauth2", scopes: ["profile", "email"] },
+          ]);
+        }
+        const lookup = (query: string) =>
+          client.callTool({
+            name: QUERY_DOCS_TOOL,
+            arguments: { libraryId: "/vercel/next.js", query },
+            ...(era === "legacy" ? { _meta: { "openai/session": "example" } } : {}),
+          });
+        expect((await lookup("ordinary"))._meta?.["mcp/www_authenticate"]).toBeUndefined();
+        const block = await lookup("monthly-block");
+        expect(block.isError).toBe(true);
+        expect(block._meta?.["mcp/www_authenticate"]).toEqual([
+          expect.stringContaining(
+            'resource_metadata="https://mcp.context7.com/.well-known/oauth-protected-resource/mcp"'
+          ),
+        ]);
+        expect(block._meta?.["mcp/www_authenticate"]).toEqual([
+          expect.stringContaining('error="insufficient_scope"'),
+        ]);
+        expect(block._meta?.["mcp/www_authenticate"]).toEqual([
+          expect.stringContaining(
+            "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required."
+          ),
+        ]);
+        token = "oat_valid-quota";
+        expect(await lookup("monthly-block")).toMatchObject({ content: [{ text: STUB_DOCS }] });
+        expect((await lookup("paid-limit"))._meta?.["mcp/www_authenticate"]).toBeUndefined();
+      } finally {
+        await client.close();
+      }
+    }
+  );
+
+  test("concurrent lookups keep each client's sign-in response separate", async () => {
+    const lookup = (ua: string, query: string, meta: Record<string, string> = {}) =>
+      fetch(server.url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "user-agent": ua,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: ua,
+          method: "tools/call",
+          params: {
+            name: QUERY_DOCS_TOOL,
+            arguments: { libraryId: "/vercel/next.js", query },
+            _meta: meta,
+          },
+        }),
+      });
+    const [claude, vscode, codex, ordinary] = await Promise.all([
+      lookup("node/1", "monthly-block", { "com.anthropic/session": "example" }),
+      lookup("Visual Studio Code - Insiders/1.150.0", "monthly-block"),
+      lookup("codex-mcp-client/1", "monthly-block"),
+      lookup("VSCode/1", "ordinary"),
+    ]);
+    expect(claude.status).toBe(401);
+    expect(vscode.status).toBe(401);
+    expect(await vscode.json()).toMatchObject({ id: "Visual Studio Code - Insiders/1.150.0" });
+    expect(codex.status).toBe(200);
+    expect(await codex.text()).toContain("codex mcp login context7");
+    expect(ordinary.status).toBe(200);
+    expect(await ordinary.text()).toContain(STUB_DOCS);
+  });
+
+  test("a batch keeps both results instead of inviting a replay of the whole batch", async () => {
+    const response = await fetch(server.url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify(
+        ["ordinary", "monthly-block"].map((query, id) => ({
+          jsonrpc: "2.0",
+          id,
+          method: "tools/call",
+          params: { name: QUERY_DOCS_TOOL, arguments: { libraryId: "/vercel/next.js", query } },
+        }))
+      ),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.has("www-authenticate")).toBe(false);
+    const text = await response.text();
+    expect(text).toContain(STUB_DOCS);
+    expect(text).toContain("monthly-block");
+  });
+
+  const nativeClients: [string, string, string, Record<string, string>?][] = [
+    ["legacy", "vscode", "Visual Studio Code/1.150.0"],
+    ["legacy", "Claude-User", "Claude-User"],
+    ["modern", "claude-code", "Claude-User", { "com.anthropic/session": "example" }],
+    ["modern", "claude-ai", "codex-mcp-client/1"],
+    ["modern", "claude-desktop", "node/1"],
+    ["modern", "Visual Studio Code - Insiders", "codex-mcp-client/1"],
+  ];
+  test.each(nativeClients)(
+    "%s %s can sign in and retry the blocked lookup with OAuth",
+    async (era, name, ua, meta) => {
+      const client = new Client(
+        { name, version: "1" },
+        { versionNegotiation: { mode: era === "modern" ? { pin: "2026-07-28" } : "legacy" } }
+      );
+      let token: string | undefined;
+      const challenges: string[] = [];
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(server.url), {
+          requestInit: {
+            headers: {
+              "user-agent": ua,
+            },
+          },
+          authProvider: {
+            token: async () => token,
+            async onUnauthorized({ response }) {
+              challenges.push(response.headers.get("www-authenticate") ?? "");
+              token = "oat_valid-quota";
+            },
+          },
+        })
+      );
+      try {
+        await client.listTools();
+        const docs = (query: string) =>
+          client.callTool({
+            name: QUERY_DOCS_TOOL,
+            arguments: { libraryId: "/vercel/next.js", query },
+            _meta: meta,
+          });
+        expect(await docs("ordinary")).toMatchObject({ content: [{ text: STUB_DOCS }] });
+        expect(await docs("short-limit")).toMatchObject({
+          isError: true,
+          content: [{ text: "short-limit" }],
+        });
+        expect(challenges).toEqual([]);
+        const result =
+          era === "modern"
+            ? await docs("monthly-block")
+            : await client.callTool({
+                name: RESOLVE_LIBRARY_ID_TOOL,
+                arguments: { libraryName: "next", query: "monthly-block" },
+              });
+        expect(challenges).toEqual([
+          'Bearer resource_metadata="https://mcp.context7.com/.well-known/oauth-protected-resource/mcp"',
+        ]);
+        expect(result.content).toMatchObject([
+          { text: expect.stringContaining(era === "modern" ? STUB_DOCS : "/vercel/next.js") },
+        ]);
+        expect(await docs("paid-limit")).toMatchObject({
+          isError: true,
+          content: [{ text: "paid-limit" }],
+        });
+        expect(challenges).toHaveLength(1);
+      } finally {
+        await client.close();
+      }
+    }
+  );
+});
+
 describe("hosted HTTP authentication", () => {
   beforeEach(() => {
     requests.length = 0;
@@ -3023,6 +3470,265 @@ describe("expired OAuth access tokens", () => {
   });
 });
 
+describe("local monthly quota sign-in", () => {
+  const lookup = { name: QUERY_DOCS_TOOL, arguments: { libraryId: "/a/b", query: "docs" } };
+  const search = { name: RESOLVE_LIBRARY_ID_TOOL, arguments: { libraryName: "b", query: "docs" } };
+
+  async function connectLocal(
+    dir: string,
+    name: string,
+    env: Record<string, string> = {},
+    legacy = false,
+    elicit = true
+  ) {
+    const client = new Client(
+      { name, version: "1.0" },
+      {
+        versionNegotiation: { mode: legacy ? "legacy" : { pin: "2026-07-28" } },
+        capabilities: elicit ? { elicitation: { url: {}, form: {} } } : {},
+      }
+    );
+    const prompts: unknown[] = [];
+    if (elicit)
+      client.setRequestHandler("elicitation/create", async ({ params }) => {
+        prompts.push(params);
+        return params.mode === "url" ? { action: "accept" } : { action: "decline" };
+      });
+    const fixture = path.join(PKG_ROOT, "test/fixtures/device-api.mjs");
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: ["--import", pathToFileURL(fixture).href, DIST],
+        env: { ...getDefaultEnvironment(), XDG_CONFIG_HOME: dir, ...env },
+      })
+    );
+    return { client, prompts };
+  }
+
+  test.for([
+    ["zed", "docs", false],
+    ["claude-desktop", "docs", false],
+    ["codex-mcp-client", "docs", false],
+    ["sdk", "forced", true],
+    ["claude-code", "control", true],
+    ["opencode", "control", false],
+  ] as const)(
+    "keeps the original error with %j",
+    async ([name, query, elicit], { onTestFinished }) => {
+      const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+      onTestFinished(() => rm(dir, { recursive: true, force: true }));
+      const { client, prompts } = await connectLocal(dir, name, {}, false, elicit);
+      onTestFinished(() => client.close());
+      expect(
+        await client.callTool({ ...lookup, arguments: { ...lookup.arguments, query } })
+      ).toMatchObject({
+        isError: true,
+        content: [{ text: "Monthly quota exceeded." }],
+      });
+      expect(prompts).toEqual([]);
+    }
+  );
+
+  test.for([true, false])(
+    "a failed prompt offers manual setup (legacy: %s)",
+    async (legacy, { onTestFinished }) => {
+      const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+      onTestFinished(() => rm(dir, { recursive: true, force: true }));
+      const { client } = await connectLocal(dir, "codex-mcp-client", {}, legacy);
+      onTestFinished(() => client.close());
+      let attempted = false;
+      client.setRequestHandler("elicitation/create", async () => {
+        attempted = true;
+        throw new Error("Prompt unavailable");
+      });
+      // Clients surface the failed prompt either as a tool error or a rejection.
+      const first = await client.callTool(lookup).catch((err) => ({ thrown: err.message }));
+      if (legacy) {
+        expect(first).toMatchObject({
+          isError: true,
+          content: [{ text: expect.stringContaining("https://context7.com/dashboard") }],
+        });
+      } else {
+        // The modern client fails locally before it can return an input response.
+        expect(first).toEqual({ thrown: "Prompt unavailable" });
+      }
+      expect(attempted).toBe(true);
+      expect(await client.callTool(search)).toMatchObject({
+        isError: true,
+        content: [{ text: expect.stringContaining("https://context7.com/dashboard") }],
+      });
+    }
+  );
+
+  test("a late anonymous block retries with the concurrently approved key", async ({
+    onTestFinished,
+  }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const { client, prompts } = await connectLocal(dir, "claude-code");
+    onTestFinished(() => client.close());
+    const results = await Promise.all([
+      client.callTool({ ...lookup, arguments: { ...lookup.arguments, query: "late-block" } }),
+      client.callTool(lookup),
+    ]);
+    for (const result of results)
+      expect(result).toMatchObject({ content: [{ text: "Authorized docs" }] });
+    expect(prompts).toHaveLength(1);
+  });
+
+  test("legacy clients can sign in using capabilities from initialize", async ({
+    onTestFinished,
+  }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const { client, prompts } = await connectLocal(dir, "claude-code", {}, true);
+    onTestFinished(() => client.close());
+    const completed: string[] = [];
+    client.setNotificationHandler("notifications/elicitation/complete", ({ params }) => {
+      completed.push(params.elicitationId);
+    });
+    expect(await client.callTool(lookup)).toMatchObject({
+      content: [{ text: "Authorized docs" }],
+    });
+    expect(completed).toHaveLength(1);
+    expect(prompts).toMatchObject([{ elicitationId: completed[0] }]);
+    expect(prompts).toMatchObject([
+      {
+        mode: "url",
+        message: expect.stringContaining(
+          "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required."
+        ),
+      },
+    ]);
+  });
+
+  test("retries approved docs, persists across restarts and isolates API overrides", async ({
+    onTestFinished,
+  }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const { client, prompts } = await connectLocal(dir, "claude-code");
+    try {
+      expect(
+        await client.callTool({ ...lookup, arguments: { ...lookup.arguments, query: "burst" } })
+      ).toMatchObject({ isError: true });
+      expect(prompts).toEqual([]);
+      expect(await client.callTool(lookup)).toMatchObject({
+        content: [{ text: "Authorized docs" }],
+      });
+      expect(prompts).toMatchObject([
+        { mode: "url", url: "https://context7.com/oauth/device?user_code=BCDF-GHJK&source=mcp" },
+      ]);
+      expect(JSON.stringify(prompts)).not.toContain("private");
+      if (process.platform !== "win32") {
+        expect((await stat(path.join(dir, "context7/mcp-key"))).mode & 0o777).toBe(0o600);
+      }
+    } finally {
+      await client.close();
+    }
+    for (const [env, expected] of [
+      [{}, "Authorized docs"],
+      [{ CONTEXT7_API_KEY: "ctx7sk-explicit" }, "Explicit docs"],
+      [{ CONTEXT7_API_KEY: "ctx7sk-revoked" }, "Invalid key"],
+      [{ CONTEXT7_API_URL: "https://other.invalid/api" }, "Monthly quota exceeded."],
+    ] as const) {
+      const next = await connectLocal(dir, "claude-code", env);
+      try {
+        expect(await next.client.callTool(lookup)).toMatchObject({ content: [{ text: expected }] });
+        expect(next.prompts).toEqual([]);
+      } finally {
+        await next.client.close();
+      }
+    }
+  }, 30000);
+
+  test.for([
+    ["ctx7sk-fixture", "Authorized docs", true],
+    ["ctx7sk-revoked", "Monthly quota exceeded.", false],
+  ] as const)(
+    "Cursor uses the saved key for discovery and lookups without prompting (%s)",
+    async ([key, expected, signedIn], { onTestFinished }) => {
+      const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+      onTestFinished(() => rm(dir, { recursive: true, force: true }));
+      await mkdir(path.join(dir, "context7"));
+      await writeFile(path.join(dir, "context7/mcp-key"), key, { mode: 0o600 });
+      const { client, prompts } = await connectLocal(dir, "cursor");
+      onTestFinished(() => client.close());
+      expect((await client.listTools()).tools.some((tool) => tool.name === "grep-code")).toBe(
+        signedIn
+      );
+      expect(await client.callTool(lookup)).toMatchObject({ content: [{ text: expected }] });
+      expect(prompts).toEqual([]);
+    }
+  );
+
+  test("recovers from a revoked device key and can sign in again", async ({ onTestFinished }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    await mkdir(path.join(dir, "context7"));
+    await writeFile(path.join(dir, "context7/mcp-key"), "ctx7sk-revoked", { mode: 0o600 });
+    const { client, prompts } = await connectLocal(dir, "claude-code");
+    try {
+      expect(await client.callTool(lookup)).toMatchObject({
+        content: [{ text: "Authorized docs" }],
+      });
+      expect(prompts).toHaveLength(1);
+    } finally {
+      await client.close();
+    }
+  }, 15000);
+
+  test.for(["antigravity-client", "Antigravity Client", "opencode"])(
+    "%s can sign in without a prompt or a new connection",
+    async (name, { onTestFinished }) => {
+      const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+      onTestFinished(() => rm(dir, { recursive: true, force: true }));
+      const { client, prompts } = await connectLocal(dir, name, {}, false, name !== "opencode");
+      onTestFinished(() => client.close());
+      const blocked = await client.callTool(search);
+      expect(blocked).toMatchObject({
+        isError: true,
+        content: [
+          {
+            text: expect.stringContaining(
+              "[Sign in to Context7](https://context7.com/oauth/device?user_code=BCDF-GHJK&source=mcp)"
+            ),
+          },
+        ],
+      });
+      expect(JSON.stringify(blocked)).not.toContain("private");
+      expect((await client.callTool(lookup)).content).toEqual(blocked.content);
+      await expect
+        .poll(async () => (await client.callTool(lookup)).content, { interval: 500, timeout: 9000 })
+        .toMatchObject([{ text: "Authorized docs" }]);
+      expect(prompts).toEqual([]);
+    },
+    15000
+  );
+
+  test("Codex gets a form and declining suppresses further prompts across tools", async ({
+    onTestFinished,
+  }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const { client, prompts } = await connectLocal(dir, "codex-mcp-client");
+    try {
+      expect(await client.callTool(search)).toMatchObject({ isError: true });
+      expect(await client.callTool(lookup)).toMatchObject({ isError: true });
+      expect(prompts).toMatchObject([
+        {
+          requestedSchema: { type: "object" },
+          message: expect.stringContaining(
+            "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required."
+          ),
+        },
+      ]);
+    } finally {
+      await client.close();
+    }
+  }, 15000);
+});
+
 describe("code tools", () => {
   async function stdioClient(environment: Record<string, string>) {
     const client = new Client({ name: "code-tools-test", version: "1.0.0" });
@@ -3182,8 +3888,8 @@ describe("code tools", () => {
       expect(grep.result.isError).toBeFalsy();
       expect(grep.result.content).toMatchObject([{ type: "text", text: STUB_CODE }]);
       expect(grep.query?.get("operation")).toBe("grep");
-      // The API answers "being indexed" after a short wait, so the agent is not held.
-      expect(grep.query?.get("wait")).toBe("5");
+      // The API answers "being indexed" before its own 40 s wait, so the agent is not held long.
+      expect(grep.query?.get("wait")).toBe("25");
       expect(grep.query?.get("pattern")).toBe("use(Router|Params)");
       expect(grep.query?.get("path")).toBe("packages/next");
       expect(grep.query?.getAll("glob")).toEqual([
@@ -3694,7 +4400,7 @@ describe("code tools", () => {
       });
       expect(indexing.isError).toBeFalsy();
       expect((indexing.content as { text: string }[])[0].text).toMatch(
-        /being indexed\..*do not wait: answer from query-docs now.*call grep-code again/s
+        /being indexed\..*Do not wait: answer from query-docs now.*call grep-code again/s
       );
 
       const noSource = await client.callTool({

@@ -18,7 +18,7 @@ import { hasMcpAssertionKey, sealMcpAssertion } from "./encryption.js";
 const SNAPSHOT_VERSION_HEADER = "X-Context7-Snapshot-Version";
 /** Keep in step with the app's `hasMcpServerAssertion`: the tag of every internal MCP route. */
 const ASSERTION_TAG = "s1";
-const POLL_MS = 15_000;
+export const POLL_MS = 15_000;
 /** Poll interval while no snapshot was ever read, so a process that started during a blip recovers fast. */
 const FIRST_READ_RETRY_MS = 2_000;
 const SNAPSHOT_REQUEST_TIMEOUT_MS = 5_000;

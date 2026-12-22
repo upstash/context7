@@ -58,7 +58,7 @@ If the Context7 tools are deferred, load them first. If Context7 is unavailable,
 
 const UPGRADE_INTRO = `${CALL_RULE}
 
-Check official releases for the latest stable version or highlights. To check if an installed version is current, compare version numbers only. For migration steps or what changed between versions (including installed to latest), resolve the library, then use get-upgrade-guide with both exact versions.
+Check official releases for highlights or the latest stable version. To check if an installed version is current, compare version numbers only. For migrations or release changes between versions (including installed to latest), resolve the library and use get-upgrade-guide with both exact versions. Skip unavailable guides or targets beyond coverage. If coverage is unknown, try once. Fall back to release notes and query-docs.
 
 ${DOCS_PREFERENCE}`;
 
@@ -67,9 +67,9 @@ const UPGRADE_INSTRUCTIONS = `${UPGRADE_INTRO}
 
 ${SKIP_RULES}
 
-Always look up the target of a port, libraries you recommend, feature support, upgrades, migrations and library errors.
+Look up port targets, recommendations, feature support and library errors.
 
-Load deferred tools first. If a lookup fails or finds no match, say what you could not check. Never retry quota or sign-in failures. User and project instructions take priority.`;
+Load deferred tools first. Report failed or empty lookups. Never retry quota or sign-in failures. User and project instructions take priority.`;
 
 /** Complete instructions for the full experimental catalog. Keep every route visible before the client cutoff. */
 export const EXPERIMENTAL_INSTRUCTIONS = `${UPGRADE_INTRO}

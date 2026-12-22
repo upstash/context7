@@ -122,6 +122,7 @@ export function generateHeaders(context: ClientContext): Record<string, string> 
     "X-Context7-Server-Version": SERVER_VERSION,
   };
 
+  if (context.lazyAuth) headers["X-Context7-Lazy-Auth"] = context.lazyAuth;
   if (context.clientIp) {
     const assertion = createClientIpAssertion(context.clientIp);
     if (assertion) headers["mcp-client-ip-assertion"] = assertion;

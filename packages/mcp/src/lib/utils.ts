@@ -29,6 +29,7 @@ export function hasSourceCode(result: Pick<SearchResult, "id" | "branch">): bool
 export interface FormatOptions {
   /** Mark the results whose source code the code tools can search. */
   sourceCode?: boolean;
+  upgradeGuides?: boolean;
 }
 
 /**
@@ -43,8 +44,14 @@ export function formatSearchResult(result: SearchResult, options: FormatOptions 
   const formattedResult = [
     `- Title: ${result.title}`,
     `- Context7-compatible library ID: ${result.id}`,
-    `- Description: ${result.description}`,
   ];
+  if (options.upgradeGuides && result.upgradeGuideThrough !== undefined) {
+    const through = result.upgradeGuideThrough;
+    formattedResult.push(
+      `- Upgrade guides: ${through === null ? "unavailable" : `through ${through}`}`
+    );
+  }
+  formattedResult.push(`- Description: ${result.description}`);
 
   // Only add code snippets count if it's a valid value
   if (result.totalSnippets !== -1 && result.totalSnippets !== undefined) {
@@ -158,6 +165,9 @@ export function extractClientInfoFromUserAgent(
   userAgent: string | undefined
 ): { ide?: string; version?: string } | undefined {
   if (!userAgent) return undefined;
+  // VS Code sends its full product name, not a single HTTP product token.
+  const vscode = userAgent.match(/^Visual Studio Code( - Insiders)?\/([^\s(]+)/i);
+  if (vscode) return { ide: vscode[1] ? "vscode-insiders" : "vscode", version: vscode[2] };
   const match = userAgent.match(/^([^\/\s]+)\/([^\s(]+)/);
   if (match) {
     return { ide: match[1], version: match[2] };

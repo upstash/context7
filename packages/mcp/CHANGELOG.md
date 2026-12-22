@@ -1,5 +1,18 @@
 # @upstash/context7-mcp
 
+## 4.9.16
+
+### Patch Changes
+
+- fd821b0: Gradually offer sign-in to supported clients when a hosted documentation lookup hits the monthly anonymous limit. Compatible clients can prompt for OAuth, and terminal users get instructions for their client.
+- 9d04126: Offer browser sign-in on supported local clients when a documentation lookup reaches the anonymous monthly limit. All local MCP clients sharing the saved teamspace key can reuse it for tool discovery and calls.
+- 5f04eb8: Code tool fixes: a code task whose final answer is a 404, such as a path that is not indexed, now returns that answer instead of "Unknown task". `head_limit` 0 returns the largest page instead of one result. The "being indexed" answer no longer says that every code tool call gives the same result. The CLI syntax in the API's hints is removed.
+- 6ec8a6d: Agents can identify the tool they rate in submit-docs-feedback.
+- 17923a3: Clarify when to narrow a short or symbol-only `grep-code` search and when to request the next page with `offset`.
+- eb3cdad: Allow `glob-code` to follow file list offsets above 10,000 without repeating a page. Reject invalid offsets before sending a request.
+- 23753b3: The code tools wait up to 25 seconds, instead of 5, for a library source that is indexed on first use, so most first calls return the source instead of "being indexed". A client that supports MCP Tasks still gets its task within 5 seconds. When the API limits a caller's code requests, the answer now says how long to wait before a call can succeed.
+- a35e380: Source tasks respect the retry delay when the API limits polling.
+
 ## 4.9.15
 
 ### Patch Changes
