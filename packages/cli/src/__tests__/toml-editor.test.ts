@@ -4,7 +4,7 @@ import { join } from "path";
 import { tmpdir } from "os";
 import { log } from "../utils/logger.js";
 import { writable } from "./writable.js";
-import { patchTomlStdioApiKey } from "../setup/toml-editor.js";
+import { writeTomlStdioServer } from "../setup/toml-editor.js";
 
 const PACKAGE = "@upstash/context7-mcp";
 
@@ -312,7 +312,7 @@ const invalidArgs = [
   { name: "missing args", value: null },
 ] as const;
 
-describe("patchTomlStdioApiKey compatibility matrix", () => {
+describe("writeTomlStdioServer compatibility matrix", () => {
   let tempDir: string;
   let configPath: string;
 
@@ -328,7 +328,7 @@ describe("patchTomlStdioApiKey compatibility matrix", () => {
   test.each(rotations)("rotates API key: $name", async ({ source, pin }) => {
     await writeFile(configPath, source, "utf-8");
 
-    expect(await patchTomlStdioApiKey(writable(configPath), "context7", "NEW")).toBe(true);
+    expect(await writeTomlStdioServer(writable(configPath), "context7", "NEW")).toBe(true);
     const eol = source.includes("\r\n") ? "\r\n" : "\n";
     const bom = source.startsWith("\uFEFF") ? "\uFEFF" : "";
     expect(await readFile(configPath, "utf-8")).toBe(
@@ -340,7 +340,7 @@ describe("patchTomlStdioApiKey compatibility matrix", () => {
     const source = `[mcp_servers.context7]\ncommand = "npx"\nargs = ${args}\ncwd = "/keep"\n`;
     await writeFile(configPath, source, "utf-8");
 
-    expect(await patchTomlStdioApiKey(writable(configPath), "context7", apiKey)).toBe(true);
+    expect(await writeTomlStdioServer(writable(configPath), "context7", apiKey)).toBe(true);
     expect(await readFile(configPath, "utf-8")).toBe(
       `[mcp_servers.context7]\ncommand = "npx"\nargs = ${expectedArgs}\n`
     );
@@ -351,7 +351,7 @@ describe("patchTomlStdioApiKey compatibility matrix", () => {
     async (selector) => {
       const spec = `${PACKAGE}@${selector}`;
       await writeFile(configPath, `[mcp_servers.context7]\nargs = ["${spec}"]\n`);
-      await patchTomlStdioApiKey(writable(configPath), "context7", "NEW");
+      await writeTomlStdioServer(writable(configPath), "context7", "NEW");
       expect(await readFile(configPath, "utf-8")).toContain(
         `args = ["-y","${spec}","--api-key","NEW"]`
       );
@@ -370,7 +370,7 @@ describe("patchTomlStdioApiKey compatibility matrix", () => {
     );
     const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
     try {
-      await patchTomlStdioApiKey(writable(configPath), "context7", "NEW");
+      await writeTomlStdioServer(writable(configPath), "context7", "NEW");
       expect(warn).toHaveBeenCalledOnce();
     } finally {
       warn.mockRestore();
@@ -379,7 +379,7 @@ describe("patchTomlStdioApiKey compatibility matrix", () => {
 
   test.each(serverSettings)("drops $name", async ({ suffix }) => {
     await writeFile(configPath, `[mcp_servers.context7]\nargs = ["${PACKAGE}"]\n${suffix}`);
-    await patchTomlStdioApiKey(writable(configPath), "context7", "NEW");
+    await writeTomlStdioServer(writable(configPath), "context7", "NEW");
     expect(await readFile(configPath, "utf-8")).toBe(
       `[mcp_servers.context7]\ncommand = "npx"\nargs = ["-y","${PACKAGE}","--api-key","NEW"]\n`
     );
@@ -396,7 +396,7 @@ ${other}[mcp_servers."context7".env]
 CONTEXT7_API_URL = "https://example.invalid/api"
 `
     );
-    await patchTomlStdioApiKey(writable(configPath), "context7", "NEW");
+    await writeTomlStdioServer(writable(configPath), "context7", "NEW");
     expect(await readFile(configPath, "utf-8")).toBe(
       `[mcp_servers.context7]\ncommand = "npx"\nargs = ["-y","${PACKAGE}@1.2.3","--api-key","NEW"]\n${other}`
     );
@@ -405,7 +405,7 @@ CONTEXT7_API_URL = "https://example.invalid/api"
   test.each(['"""', "'''"])("preserves multiline instructions delimited by %s", async (quote) => {
     const instructions = `developer_instructions = ${quote}\nUse project conventions.\nKeep tests current.\n${quote}\n`;
     await writeFile(configPath, instructions + `[mcp_servers.context7]\nargs = ["${PACKAGE}"]\n`);
-    expect(await patchTomlStdioApiKey(writable(configPath), "context7", "NEW")).toBe(true);
+    expect(await writeTomlStdioServer(writable(configPath), "context7", "NEW")).toBe(true);
     expect(await readFile(configPath, "utf-8")).toBe(
       instructions +
         `[mcp_servers.context7]\ncommand = "npx"\nargs = ["-y","${PACKAGE}","--api-key","NEW"]\n`
@@ -419,7 +419,7 @@ CONTEXT7_API_URL = "https://example.invalid/api"
       const source = `model = "gpt-5"${lineEnding}[mcp_servers.context7]${lineEnding}args = ["${PACKAGE}", "--api-key", "OLD"]${lineEnding}${suffix}`;
       await writeFile(configPath, source, "utf-8");
 
-      expect(await patchTomlStdioApiKey(writable(configPath), "context7", "NEW")).toBe(true);
+      expect(await writeTomlStdioServer(writable(configPath), "context7", "NEW")).toBe(true);
       expect(await readFile(configPath, "utf-8")).toBe(
         `model = "gpt-5"${lineEnding}[mcp_servers.context7]${lineEnding}command = "npx"${lineEnding}args = ["-y","${PACKAGE}","--api-key","NEW"]${lineEnding}${suffix}`
       );
@@ -431,7 +431,7 @@ CONTEXT7_API_URL = "https://example.invalid/api"
     async ({ source }) => {
       if (source !== undefined) await writeFile(configPath, source, "utf-8");
 
-      expect(await patchTomlStdioApiKey(writable(configPath), "context7", "NEW")).toBe(false);
+      expect(await writeTomlStdioServer(writable(configPath), "context7", "NEW")).toBe(false);
       const prefix = source ? source.trimEnd() + "\n\n" : "";
       expect(await readFile(configPath, "utf-8")).toBe(
         prefix +
@@ -448,7 +448,7 @@ CONTEXT7_API_URL = "https://example.invalid/api"
 args = ["${PACKAGE}"]
 `;
     await writeFile(configPath, source);
-    await expect(patchTomlStdioApiKey(writable(configPath), "context7", "NEW")).rejects.toThrow(
+    await expect(writeTomlStdioServer(writable(configPath), "context7", "NEW")).rejects.toThrow(
       /^Cannot safely replace the Context7 TOML server$/
     );
     expect(await readFile(configPath, "utf-8")).toBe(source);
@@ -459,7 +459,7 @@ args = ["${PACKAGE}"]
     async ({ source }) => {
       await writeFile(configPath, source, "utf-8");
 
-      await expect(patchTomlStdioApiKey(writable(configPath), "context7", "NEW")).rejects.toThrow();
+      await expect(writeTomlStdioServer(writable(configPath), "context7", "NEW")).rejects.toThrow();
       expect(await readFile(configPath, "utf-8")).toBe(source);
     }
   );
@@ -471,7 +471,7 @@ args = ["${PACKAGE}"]
         : `[mcp_servers.context7]\ncommand = "npx"\nargs = ${value}\n`;
     await writeFile(configPath, source, "utf-8");
 
-    await expect(patchTomlStdioApiKey(writable(configPath), "context7", "NEW")).rejects.toThrow();
+    await expect(writeTomlStdioServer(writable(configPath), "context7", "NEW")).rejects.toThrow();
     expect(await readFile(configPath, "utf-8")).toBe(source);
   });
 });

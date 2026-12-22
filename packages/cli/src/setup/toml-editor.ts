@@ -48,7 +48,7 @@ function replaceServer(raw: string, serverName: string, block: string): string {
 }
 
 /** Write a verified stdio server and return whether it replaced an existing one. */
-export async function patchTomlStdioApiKey(
+export async function writeTomlStdioServer(
   filePath: CheckedPath<"write">,
   serverName: string,
   apiKey: string | undefined

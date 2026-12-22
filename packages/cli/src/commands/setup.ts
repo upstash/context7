@@ -57,7 +57,7 @@ import {
   writeJsonConfig,
   patchJsonConfig,
   appendTomlServer,
-  patchTomlStdioApiKey,
+  writeTomlStdioServer,
   getJsonServerEntry,
 } from "../setup/mcp-writer.js";
 import { writeOpenCodeServer } from "../setup/opencode-editor.js";
@@ -466,7 +466,7 @@ async function setupAgent(
       const apiKey = auth.mode === "api-key" ? auth.apiKey : undefined;
       alreadyExists =
         transport === "stdio"
-          ? await patchTomlStdioApiKey(mcpPath, "context7", apiKey)
+          ? await writeTomlStdioServer(mcpPath, "context7", apiKey)
           : (
               await appendTomlServer(
                 mcpPath,

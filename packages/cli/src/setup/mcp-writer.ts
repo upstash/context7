@@ -2,7 +2,7 @@ import { readFile } from "fs/promises";
 import { applyEdits, modify, parse, printParseErrorCode, type ParseError } from "jsonc-parser";
 import { writeChecked, type CheckedPath } from "../utils/checked-path.js";
 
-export { patchTomlStdioApiKey } from "./toml-editor.js";
+export { writeTomlStdioServer } from "./toml-editor.js";
 
 export async function readJsonConfig(filePath: string): Promise<Record<string, unknown>> {
   let raw: string;
