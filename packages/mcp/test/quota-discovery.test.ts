@@ -10,7 +10,10 @@ import { POLL_MS } from "../src/lib/snapshot-poller.js";
 test("equivalent addresses fall into the same group", () => {
   expect(discoveryBucket("192.0.2.1")).toBe(64);
   expect(discoveryBucket("::ffff:192.0.2.1")).toBe(64);
-  expect(discoveryBucket("2001:0db8::1")).toBe(37);
+  // The same vectors as context7app lib/lazyAuth/rollout.test.ts.
+  expect(discoveryBucket("2001:0db8::1")).toBe(96);
+  expect(discoveryBucket("2001:db8:0:1::1")).toBe(13);
+  expect(discoveryBucket("2001:DB8:0:1:aaaa:bbbb:cccc:dddd")).toBe(13);
   expect(discoveryBucket("unknown")).toBe(100);
 });
 
@@ -25,8 +28,6 @@ test("ChatGPT discovery and lookups agree for IPv6 at 50%, including both assign
   try {
     expect(hostedSignIn(call, ctx, ua)).toBeUndefined();
     await startQuotaDiscovery();
-    expect(discoveryBucket(ctx.clientIp)).toBe(40);
-    expect(discoveryBucket("2001:0db8:0000:1:0000:0000:0000:1")).toBe(40);
     expect(hostedSignIn({ ...call, params: { name: "grep-code" } }, ctx, ua)).toBeUndefined();
     for (const [clientIp, arm] of [
       [ctx.clientIp, "offered"],

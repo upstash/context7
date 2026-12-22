@@ -24,13 +24,25 @@ const discovery = createSnapshotPoller({
 });
 export const startQuotaDiscovery = discovery.start;
 
+/** An IPv6 address by its /64, since a host can rotate addresses within it; else as it is. */
+function capAddress(ip: string) {
+  if (isIP(ip) !== 6) return ip;
+  const address = new SocketAddress({ address: ip, family: "ipv6" }).address.replace(
+    /^::ffff:(?=\d+\.)/,
+    ""
+  );
+  if (address.includes(".")) return address;
+  const [left, right] = address.split("::").map((half) => (half ? half.split(":") : []));
+  const zeros = right ? Array<string>(8 - left.length - right.length).fill("0") : [];
+  const prefix = [...left, ...zeros, ...(right ?? [])].slice(0, 4);
+  return prefix.every((group) => group === "0") ? address : `${prefix.join(":")}::/64`;
+}
+
+// The app groups local callers and its conversion report the same way (lib/lazyAuth/rollout.ts in
+// context7app). Both must hash the same string.
 export function discoveryBucket(ip: string) {
-  const family = isIP(ip);
-  if (!family) return 100;
-  const address =
-    family === 6
-      ? new SocketAddress({ address: ip, family: "ipv6" }).address.replace(/^::ffff:(?=\d+\.)/, "")
-      : ip;
+  if (!isIP(ip)) return 100;
+  const address = capAddress(ip);
   return createHash("sha256").update(`lazy-auth-v1:${address}`).digest().readUInt32BE() % 100;
 }
 
