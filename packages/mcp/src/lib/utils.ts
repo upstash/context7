@@ -159,6 +159,9 @@ export function extractClientInfoFromUserAgent(
   // VS Code sends its full product name, not a single HTTP product token.
   const vscode = userAgent.match(/^Visual Studio Code( - Insiders)?\/([^\s(]+)/i);
   if (vscode) return { ide: vscode[1] ? "vscode-insiders" : "vscode", version: vscode[2] };
+  // OpenCode 2 puts its release channel first: "opencode/latest/2.6.7/cli".
+  const opencode = userAgent.match(/^opencode\/[^\/\s]+\/([^\/\s]+)\//i);
+  if (opencode) return { ide: "opencode", version: opencode[1] };
   const match = userAgent.match(/^([^\/\s]+)\/([^\s(]+)/);
   if (match) {
     return { ide: match[1], version: match[2] };

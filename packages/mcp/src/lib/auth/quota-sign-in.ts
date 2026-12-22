@@ -25,12 +25,17 @@ const codex = tool(
   true
 );
 
-function claudeCode(version?: string) {
-  // Earlier versions only offer the interactive menu.
-  const login =
+function atLeast(version: string | undefined, minimum: string) {
+  return (
     typeof version === "string" &&
     /^\d+\.\d+\.\d+$/.test(version) &&
-    version.localeCompare("2.1.186", "en", { numeric: true }) >= 0;
+    version.localeCompare(minimum, "en", { numeric: true }) >= 0
+  );
+}
+
+function claudeCode(version?: string) {
+  // Earlier versions only offer the interactive menu.
+  const login = atLeast(version, "2.1.186");
   return tool(
     login
       ? `${LIMIT} T3 Code: run \`claude mcp login context7\` in the project terminal. Claude Code CLI only: type \`/mcp\` → context7 → Authenticate. ${serverHint} Approve in your browser, then reply “retry”.`
@@ -55,8 +60,13 @@ const policies: Record<SignInClient["kind"], SignInPolicy> = {
   vscode: { hosted: () => http },
   codex: { hosted: () => codex, local: "form" },
   gemini: { hosted: ({ server }) => gemini(server) },
-  opencode: { hosted: () => tool(fallback), local: "auto-or-link" },
+  // Earlier OpenCode versions do not offer sign-in when a connected server answers a call with 401.
+  opencode: {
+    hosted: ({ version }) => (atLeast(version, "2.4.3") ? http : tool(fallback)),
+    local: "auto-or-link",
+  },
   chatgpt: { hosted: () => tool(fallback, true) },
+  "oh-my-pi": { hosted: () => tool(fallback, true) },
   antigravity: { local: "link" },
 };
 

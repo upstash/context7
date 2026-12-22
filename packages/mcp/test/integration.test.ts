@@ -2779,6 +2779,8 @@ describe("hosted monthly quota sign-in", () => {
     ["claude-code", "Claude-User", "Plugins → Add → Add custom connector", "retry"],
     ["opencode", "node/1", "https://context7.com/dashboard", "retry"],
     ["", "opencode/1.19.6", "https://context7.com/dashboard", "retry"],
+    ["", "opencode/latest/2.4.2/cli", "https://context7.com/dashboard", "retry"],
+    ["omp-coding-agent", "node/1", "https://context7.com/dashboard", "retry"],
     ["Claude Code", "node/1", "/mcp", "Authenticate"],
     ["codex", "node/1", "codex mcp login context7", "retry"],
     ["codex-cli", "node/1", "codex mcp login context7", "retry"],
@@ -2864,6 +2866,8 @@ describe("hosted monthly quota sign-in", () => {
               "Codex CLI only: type `/mcp login context7` in the current chat."
             );
             expect(text).toContain("T3 Code or other clients without that command:");
+          } else if (name === "omp-coding-agent") {
+            expect(challenge).toEqual([expect.stringContaining('error="insufficient_scope"')]);
           } else {
             expect(challenge).toBeUndefined();
           }
@@ -3094,6 +3098,8 @@ describe("hosted monthly quota sign-in", () => {
     ["legacy", "claude-code", "claude-code/2.1.354 (claude-desktop, agent-sdk/0.3.354)"],
     ["modern", "claude-code", "claude-code/2.1.354 (claude-desktop, agent-sdk/0.3.354)"],
     ["modern", "Visual Studio Code - Insiders", "codex-mcp-client/1"],
+    ["legacy", "opencode", "opencode/latest/2.4.3/cli"],
+    ["legacy", "opencode", "opencode/latest/2.6.7/cli"],
   ];
   test.each(nativeClients)(
     "%s %s can sign in and retry the blocked lookup with OAuth",
