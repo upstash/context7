@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.7
+
+### Patch Changes
+
+- 9d04126: `ctx7 login` now waits longer between device authorization checks when the server responds with HTTP 429, so you can finish signing in without restarting the command.
+- 4045419: Allow the CLI to follow file list offsets above 10,000 without repeating a page. Reject fractional and unsafe offsets.
+- 0f0951c: Show the most used agents first in setup. Show the full list when it fits and a scroll hint in short terminals. Rename Cursor to Grok Build while keeping `--cursor` and existing configuration paths.
+
 ## 0.13.6
 
 ### Patch Changes
