@@ -5,6 +5,7 @@ import {
   CLAUDE_CODE_INSTRUCTIONS_LIMIT,
   CODEX_FIRST_LINE,
   CODEX_FIRST_LINE_LIMIT,
+  CODE_TOOLS_FIRST_LINE,
   EXPERIMENTAL_INSTRUCTIONS,
   sessionInstructions,
   SERVER_INSTRUCTIONS,
@@ -13,14 +14,18 @@ import {
 
 import { EXPERIMENTAL_TOOL_NAMES, MCP_TOOL_NAMES } from "../src/lib/tool-names.js";
 
+/** The base text of a session with the code tools: only its first line differs. */
+const WITH_CODE_TOOLS = SERVER_INSTRUCTIONS.replace(CODEX_FIRST_LINE, CODE_TOOLS_FIRST_LINE);
+
 describe("sessionInstructions", () => {
   const production = { instructions: SERVER_INSTRUCTIONS, allowExperimentalGuide: true };
   const full = new Set(EXPERIMENTAL_TOOL_NAMES);
 
-  test("keeps every available route visible with the production first line", () => {
+  test("keeps every available route visible with the code tools first line", () => {
     const text = sessionInstructions(full, production);
     expect(text).toBe(EXPERIMENTAL_INSTRUCTIONS);
-    expect(text.split("\n")[0]).toBe(CODEX_FIRST_LINE);
+    expect(text).toContain("Source code diff between tags: diff-code.");
+    expect(text.split("\n")[0]).toBe(CODE_TOOLS_FIRST_LINE);
     expect(text.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
     for (const name of MCP_TOOL_NAMES) expect(text).toContain(name);
   });
@@ -30,9 +35,38 @@ describe("sessionInstructions", () => {
     expect(sessionInstructions(partial, production)).toBe(serverInstructions({ codeTools: true }));
   });
 
+  test("routes migrations but skips version checks only when the guide is enabled", () => {
+    const guide = new Set(["get-upgrade-guide"] as const);
+    const [firstLine, callRule, docsPreference] = SERVER_INSTRUCTIONS.split("\n\n");
+    expect(callRule).toMatch(/^You MUST call Context7 BEFORE/);
+    for (const enabled of [guide, full, new Set([...guide, "code-tools"] as const)]) {
+      const text = sessionInstructions(enabled, production);
+      const visible = text.slice(0, CLAUDE_CODE_INSTRUCTIONS_LIMIT);
+      expect(visible.split("\n\n").slice(0, 4)).toEqual([
+        enabled === guide ? firstLine : CODE_TOOLS_FIRST_LINE,
+        callRule,
+        expect.stringMatching(/^For version-only checks, skip Context7\./),
+        docsPreference,
+      ]);
+      expect(visible).toContain("get-upgrade-guide with both exact versions");
+      expect(visible).toContain("migrations or release changes between versions");
+      expect(visible).toContain("Use official releases to find the latest stable version");
+      expect(visible).toContain(
+        "If the guide is unavailable, use official release notes and query-docs."
+      );
+      expect(visible).toContain("User and project instructions take priority.");
+      if (enabled !== full) expect(text).not.toContain("diff-code");
+      if (enabled !== guide) expect(visible).toContain("read-code");
+    }
+    expect(sessionInstructions(new Set(), production)).toBe(SERVER_INSTRUCTIONS);
+    expect(sessionInstructions(guide, { ...production, allowExperimentalGuide: false })).toBe(
+      SERVER_INSTRUCTIONS
+    );
+  });
+
   test("preserves assigned arms and a custom default outside an experiment", () => {
     expect(sessionInstructions(full, { ...production, allowExperimentalGuide: false })).toContain(
-      SERVER_INSTRUCTIONS
+      WITH_CODE_TOOLS
     );
     expect(
       sessionInstructions(full, { instructions: "Custom prompt", allowExperimentalGuide: false })
@@ -47,7 +81,7 @@ describe("serverInstructions", () => {
       `${SERVER_INSTRUCTIONS}\n\n${DOCS_FEEDBACK_INSTRUCTIONS}`
     );
     expect(serverInstructions({ codeTools: true, feedbackRequest: true })).toBe(
-      `${SERVER_INSTRUCTIONS}\n\n${CODE_TOOLS_INSTRUCTIONS}\n\n${DOCS_FEEDBACK_INSTRUCTIONS}`
+      `${WITH_CODE_TOOLS}\n\n${CODE_TOOLS_INSTRUCTIONS}\n\n${DOCS_FEEDBACK_INSTRUCTIONS}`
     );
   });
 
@@ -64,23 +98,28 @@ describe("serverInstructions", () => {
         0,
         CLAUDE_CODE_INSTRUCTIONS_LIMIT
       )
-    ).toContain(SERVER_INSTRUCTIONS);
+    ).toContain(WITH_CODE_TOOLS);
   });
 
-  test("keeps the code tools trigger sentence within Claude Code's limit when every section is on", () => {
-    // Claude Code cuts the rest of this section. The first sentence says when to read the source.
-    const trigger = CODE_TOOLS_INSTRUCTIONS.slice(0, CODE_TOOLS_INSTRUCTIONS.indexOf(". ") + 1);
-    expect(trigger).toMatch(/read the repository's source with .*'find-symbol'\.$/);
+  test("fits the whole code tools section within Claude Code's limit", () => {
+    expect(serverInstructions({ codeTools: true }).length).toBeLessThanOrEqual(
+      CLAUDE_CODE_INSTRUCTIONS_LIMIT
+    );
     expect(
       serverInstructions({ codeTools: true, feedbackRequest: true }).slice(
         0,
         CLAUDE_CODE_INSTRUCTIONS_LIMIT
       )
-    ).toContain(trigger);
+    ).toContain(CODE_TOOLS_INSTRUCTIONS);
   });
 });
 
 describe("SERVER_INSTRUCTIONS", () => {
+  test("has a first line for the code tools that Codex shows whole", () => {
+    expect(CODE_TOOLS_FIRST_LINE.length).toBeLessThanOrEqual(CODEX_FIRST_LINE_LIMIT);
+    expect(CODE_TOOLS_FIRST_LINE).toContain("grep-code for source");
+  });
+
   test("starts with a directive first line that Codex shows whole", () => {
     expect(SERVER_INSTRUCTIONS.split("\n")[0]).toBe(CODEX_FIRST_LINE);
     expect(CODEX_FIRST_LINE.length).toBeLessThanOrEqual(CODEX_FIRST_LINE_LIMIT);

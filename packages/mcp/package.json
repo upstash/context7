@@ -1,6 +1,6 @@
 {
   "name": "@upstash/context7-mcp",
-  "version": "4.9.15",
+  "version": "4.9.18",
   "mcpName": "io.github.upstash/context7",
   "description": "MCP server for Context7",
   "scripts": {
@@ -59,6 +59,7 @@
     "eventsource-parser": "3.1.1",
     "express": "^5.1.0",
     "jose": "^6.2.12",
+    "open": "^11.0.4",
     "undici": "^7.30.0",
     "zod": "^4.6.5"
   },

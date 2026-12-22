@@ -1,6 +1,6 @@
 import { bearerChallenge } from "../mcp-http-auth.js";
 import { RESOURCE_URL } from "../constants.js";
-import type { SignInClient } from "./client.js";
+import { clientKind, type SignInClient } from "./client.js";
 import { LIMIT } from "./quota.js";
 
 export type QuotaSignIn = { kind: "http" } | { kind: "tool"; challenge: boolean; message: string };
@@ -25,12 +25,17 @@ const codex = tool(
   true
 );
 
-function claudeCode(version?: string) {
-  // Earlier versions only offer the interactive menu.
-  const login =
+function atLeast(version: string | undefined, minimum: string) {
+  return (
     typeof version === "string" &&
     /^\d+\.\d+\.\d+$/.test(version) &&
-    version.localeCompare("2.1.186", "en", { numeric: true }) >= 0;
+    version.localeCompare(minimum, "en", { numeric: true }) >= 0
+  );
+}
+
+function claudeCode(version?: string) {
+  // Earlier versions only offer the interactive menu.
+  const login = atLeast(version, "2.1.186");
   return tool(
     login
       ? `${LIMIT} T3 Code: run \`claude mcp login context7\` in the project terminal. Claude Code CLI only: type \`/mcp\` → context7 → Authenticate. ${serverHint} Approve in your browser, then reply “retry”.`
@@ -43,19 +48,35 @@ function gemini(server?: string) {
   );
 }
 
-const policies: Record<SignInClient["kind"], (client: SignInClient) => QuotaSignIn> = {
-  "claude-code": ({ version }) => claudeCode(version),
-  "claude-cloud": () => cloud,
-  claude: () => http,
-  vscode: () => http,
-  codex: () => codex,
-  gemini: ({ server }) => gemini(server),
-  opencode: () => tool(fallback),
-  chatgpt: () => tool(fallback, true),
+interface SignInPolicy {
+  hosted?: (client: SignInClient) => QuotaSignIn;
+  local?: "auto" | "form" | "link" | "auto-or-link";
+}
+
+const policies: Record<SignInClient["kind"], SignInPolicy> = {
+  "claude-code": { hosted: ({ version }) => claudeCode(version), local: "auto" },
+  "claude-cloud": { hosted: () => cloud },
+  claude: { hosted: () => http },
+  vscode: { hosted: () => http },
+  codex: { hosted: () => codex, local: "form" },
+  gemini: { hosted: ({ server }) => gemini(server) },
+  // Earlier OpenCode versions do not offer sign-in when a connected server answers a call with 401.
+  opencode: {
+    hosted: ({ version }) => (atLeast(version, "2.4.3") ? http : tool(fallback)),
+    local: "auto-or-link",
+  },
+  chatgpt: { hosted: () => tool(fallback, true) },
+  "oh-my-pi": { hosted: () => tool(fallback, true) },
+  antigravity: { local: "link" },
 };
 
 export function quotaSignIn(client: SignInClient) {
-  return policies[client.kind](client);
+  return policies[client.kind].hosted?.(client);
+}
+
+export function localSignIn(ide?: string) {
+  const kind = clientKind(ide);
+  return kind && policies[kind].local;
 }
 
 export function quotaToolError(policy: QuotaSignIn) {

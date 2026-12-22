@@ -17,7 +17,7 @@ export interface SearchResult {
   source?: string;
 }
 
-export type SignInSignal = "nudge" | "quota";
+export type SignInSignal = "nudge" | "quota" | "invalid-key";
 
 export interface SearchResponse {
   signIn?: SignInSignal;
@@ -144,7 +144,7 @@ export interface ClientContext {
     challenge: () => void;
   };
   /** Set only by eligible anonymous documentation lookups. */
-  lazyAuth?: "offered" | "control";
+  lazyAuth?: "offered" | "control" | "1";
   transport?: "stdio" | "http";
   sessionId?: string;
   /** The client's own conversation ID from the tool call's `_meta`; sent for analytics only. */

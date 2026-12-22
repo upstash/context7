@@ -11,6 +11,8 @@ const aliases = [
   ["gemini-cli-mcp-client", "gemini"],
   ["gemini-cli", "gemini"],
   ["opencode", "opencode"],
+  ["omp-coding-agent", "oh-my-pi"],
+  ["antigravity-client", "antigravity"],
   ["claude", "claude"],
   ["claude-ai", "claude"],
   ["claude.ai", "claude"],
@@ -61,6 +63,9 @@ export function identifyClient(
     .match(/^gemini-cli-mcp-client-([a-z0-9][a-z0-9._-]{0,127})$/i)?.[1];
   if (server) return { kind: "gemini", server };
   const kind = clientKind(client?.ide);
+  // Claude Code in the Desktop app opens its own sign-in on a 401. The CLI and T3 Code name themselves here.
+  if (kind === "claude-code" && /^claude-code\/\S+ \(claude-desktop[,)]/i.test(userAgent ?? ""))
+    return { kind: "claude" };
   if (kind) return { kind, version: client?.version };
   if ("openai/session" in hints || /^ChatGPT(?:-User)?(?:[\s/]|$)/i.test(userAgent ?? ""))
     return { kind: "chatgpt" };
