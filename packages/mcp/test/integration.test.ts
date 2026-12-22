@@ -1770,7 +1770,10 @@ describe("experimental tools", () => {
 
   test("lists submit-docs-feedback only when on and sends it to the API", async () => {
     expect(await toolNames(httpUrl)).not.toContain("submit-docs-feedback");
-    expect(await toolNames(`${httpUrl}?experimental=1`)).toContain("submit-docs-feedback");
+    const { tools } = await withClient(`${httpUrl}?experimental=1`, (client) => client.listTools());
+    const description = tools.find((tool) => tool.name === "submit-docs-feedback")?.description;
+    expect(description).toContain("Describe the result in your own words");
+    expect(description).toContain("Do not quote the user");
 
     feedbackBodies.length = 0;
     requests.length = 0;
