@@ -2794,6 +2794,13 @@ describe("hosted monthly quota sign-in", () => {
     ["", "claude-code/2.1.185", "/mcp", "Authenticate"],
     ["", "claude-code/2.1.186", "claude mcp login context7", "Authenticate"],
     ["", "claude-code/2.1.348", "claude mcp login context7", "Authenticate"],
+    ["claude-code", "claude-code/2.1.354 (cli)", "/mcp", "Authenticate"],
+    [
+      "",
+      "claude-code/2.1.354 (t3-code, agent-sdk/0.3.354)",
+      "claude mcp login context7",
+      "Authenticate",
+    ],
     ["", "codex-mcp-client/1", "codex mcp login context7", "retry"],
   ])(
     "%s (%s) receives actionable guidance only on the monthly block",
@@ -3084,6 +3091,8 @@ describe("hosted monthly quota sign-in", () => {
     ["modern", "claude-code", "Claude-User", { "com.anthropic/session": "example" }],
     ["modern", "claude-ai", "codex-mcp-client/1"],
     ["modern", "claude-desktop", "node/1"],
+    ["legacy", "claude-code", "claude-code/2.1.354 (claude-desktop, agent-sdk/0.3.354)"],
+    ["modern", "claude-code", "claude-code/2.1.354 (claude-desktop, agent-sdk/0.3.354)"],
     ["modern", "Visual Studio Code - Insiders", "codex-mcp-client/1"],
   ];
   test.each(nativeClients)(
