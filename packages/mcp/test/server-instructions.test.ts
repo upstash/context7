@@ -41,12 +41,12 @@ describe("sessionInstructions", () => {
       expect(visible.split("\n\n").slice(0, 4)).toEqual([
         firstLine,
         callRule,
-        expect.stringMatching(/^Check official releases/),
+        expect.stringMatching(/^For version-only checks, skip Context7\./),
         docsPreference,
       ]);
       expect(visible).toContain("get-upgrade-guide with both exact versions");
       expect(visible).toContain("migrations or release changes between versions");
-      expect(visible).toContain("compare version numbers only.");
+      expect(visible).toContain("Use official releases to find the latest stable version");
       expect(visible).toContain(
         "If the guide is unavailable, use official release notes and query-docs."
       );
