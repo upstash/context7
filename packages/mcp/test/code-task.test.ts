@@ -359,8 +359,13 @@ describe("getCodeTask", () => {
     );
   });
 
-  test("respects the throttle delay and stops if it outlasts the task", async () => {
-    for (const delay of [59, 600, 3600]) {
+  test.each([
+    { delay: 59, wait: "59 seconds" },
+    { delay: 600, wait: "10 minutes" },
+    { delay: 3600, wait: null },
+  ])(
+    "respects Retry-After of $delay seconds and stops if it outlasts the task",
+    async ({ delay, wait }) => {
       fetchMock.mockResolvedValueOnce(
         Response.json(
           { error: "rate_limited", message: "Too many requests." },
@@ -368,16 +373,16 @@ describe("getCodeTask", () => {
         )
       );
       expect(await poll(60)).toMatchObject(
-        delay < 3600
-          ? {
+        wait === null
+          ? { status: "completed" }
+          : {
               status: "working",
               pollIntervalMs: delay * 1000,
-              statusMessage: "Too many requests. Continue with query-docs meanwhile.",
+              statusMessage: `Too many requests. Do not call a code tool again for about ${wait}: until then every call gives this same answer. Continue with query-docs meanwhile.`,
             }
-          : { status: "completed" }
       );
     }
-  });
+  );
 
   test("bounds the throttle message and gives query-docs advice once", async () => {
     for (const message of ["Too many requests. Use query-docs while you wait.", "x".repeat(500)]) {
