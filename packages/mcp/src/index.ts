@@ -52,7 +52,7 @@ import { aliasArgs, GLOBAL_ALIASES, QUERY_DOCS_ALIASES } from "./lib/tool-args.j
 import { registerExperimentalTools } from "./lib/experimental-tools.js";
 import { sessionInstructions } from "./lib/server-instructions.js";
 import { queryDocsDescription, resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
-import { TASKS_EXTENSION } from "./lib/code-task.js";
+import { endHeldTaskPolls, TASKS_EXTENSION } from "./lib/code-task.js";
 import { installProcessShutdown } from "./lib/process-shutdown.js";
 import { isSnapshotEnabled, snapshotExperimentalTools } from "./lib/experimental-tools-snapshot.js";
 import {
@@ -805,6 +805,7 @@ async function main() {
       {
         close: async () => {
           shuttingDown = true;
+          endHeldTaskPolls();
           const server = activeHttpServer;
           // Drain HTTP before closing the MCP handler: requests that still
           // arrive on open sockets would otherwise get a 500 from the closed
