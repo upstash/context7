@@ -13,6 +13,7 @@ import {
   libraryFields,
   repoTarget,
   clampNumbers,
+  HEAD_LIMIT,
   numericArg,
   PAGE_NORMALIZERS,
   bounded,
@@ -140,9 +141,13 @@ function rewriteHintText(text: string): string {
         line.replace(/\bread: (.+?)(?= \| |$)/g, (_m, target: string) => readCall(target))
       )
       .replace(
-        /Read the file with operation "read" and path "([^"]+)" \(ctx7 code: --op read --path [^)]+\)/g,
+        // The CLI form repeats the path unquoted, and a path may hold ")" (app/(auth)/page.tsx).
+        /Read the file with operation "read" and path "([^"]+)" \(ctx7 code: --op read --path \1\)/g,
         (_m, target: string) => `Read the file: ${readCall(target)}`
       )
+      // The API's CLI syntax for the same step, such as "(ctx7 code: --op list -g '**/a.ts')". The
+      // tool call named before it says the same, and an MCP agent has no ctx7 command.
+      .replace(/ ?\(ctx7 code: (?:'[^']*'|"[^"]*"|[^)'"])*\)/g, "")
       .replace(/query-code operation "read" (?:with|and) path "([^"]+)"/g, (_m, target: string) =>
         readCall(target)
       )
@@ -328,6 +333,9 @@ const grepSchema = z.strictObject({
   offset: bounded(0, 10_000).describe("Skip the first N results, for the next page."),
 });
 
+const decimalNumber = (value: unknown) =>
+  typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : value;
+
 const globSchema = z.strictObject({
   ...libraryFields,
   pattern: z
@@ -343,14 +351,18 @@ const globSchema = z.strictObject({
       "The folder to search in, relative to the repository root. Default: the whole repository."
     ),
   head_limit: bounded(1, 500).describe("Return only the first N paths. Default: 100."),
-  offset: bounded(0, 10_000).describe("Skip the first N paths, for the next page."),
+  offset: z
+    .preprocess(decimalNumber, bounded(0, Number.MAX_SAFE_INTEGER))
+    .describe(
+      "Skip this many paths. Use a nonnegative whole number or a string of decimal digits."
+    ),
 });
 
 // Older clients send decimal strings and use offset 0 for the first line.
 const readNumber = (field: "offset" | "limit", max: number) =>
   z.preprocess(
     (value) => {
-      const n = typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : value;
+      const n = decimalNumber(value);
       return field === "offset" && n === 0 ? 1 : n;
     },
     z
@@ -448,7 +460,7 @@ const symbolSchema = z.strictObject({
 });
 
 /** diff-code's number ranges, as the diff API takes them. */
-const DIFF_LIMITS = { head_limit: [1, 500], offset: [0, 100_000] } as const;
+const DIFF_LIMITS = { head_limit: HEAD_LIMIT, offset: [0, 100_000] } as const;
 
 const DIFF_ALIASES = {
   base: ["from", "fromVersion", "baseVersion", "oldVersion"],
@@ -514,7 +526,7 @@ const diffSchema = z.object({
     .boolean()
     .optional()
     .describe('With view "api": only the possibly breaking changes.'),
-  head_limit: bounded(...DIFF_LIMITS.head_limit).describe(
+  head_limit: bounded(HEAD_LIMIT[0], HEAD_LIMIT[1]).describe(
     "Return only the first N symbols, files or hunks. Default: 50."
   ),
   offset: bounded(...DIFF_LIMITS.offset).describe("Skip the first N results, for the next page."),
@@ -730,7 +742,7 @@ async function recordedAnswer(
   answer: Promise<ContextResponse>
 ): Promise<ContextResponse> {
   const response = await answer;
-  maybeElicitAuthSignIn(server, ctx);
+  maybeElicitAuthSignIn(server, ctx, response.signIn);
   recordToolCallTelemetry(ctx, response.outcome);
   return response;
 }
@@ -786,6 +798,7 @@ export function registerCodeTools(
 
 - Full regex syntax (RE2: no lookaround or backreferences), e.g. "log.*Error" or "function\\\\s+\\\\w+". Escape literal braces and parentheses, or set -F
 - Search one identifier or one exact phrase, not several keywords; join alternatives with |
+- For short or symbol-only patterns, narrow the search with path or glob if the result says it searched only the best-ranked chunks. The "at least" count is a lower bound. Use the next offset to page through results limited by head_limit.
 - Filter files with glob (e.g. "*.js", "src/**/*.tsx") or type (e.g. "py", "go", "rust")
 - output_mode: "content" shows matching lines (default), "files_with_matches" shows file paths, "count" shows match counts
 - A pattern that is a symbol name also lists where it is defined
@@ -794,7 +807,7 @@ export function registerCodeTools(
       inputSchema: z.preprocess(
         (args, ctx) =>
           clampNumbers({
-            head_limit: [1, 500],
+            head_limit: HEAD_LIMIT,
             offset: [0, 10_000],
           })(queryAsPattern(sourceArgs(args, ctx, GREP_CODE_TOOL), ctx)),
         grepSchema
@@ -816,9 +829,7 @@ export function registerCodeTools(
 - Use it when you need files by name, or to count or list them; use ${GREP_CODE_TOOL} to search inside files`,
       inputSchema: z.preprocess(
         (args, ctx) =>
-          clampNumbers({ head_limit: [1, 500], offset: [0, 10_000] })(
-            sourceArgs(args, ctx, GLOB_CODE_TOOL)
-          ),
+          clampNumbers({ head_limit: HEAD_LIMIT })(sourceArgs(args, ctx, GLOB_CODE_TOOL)),
         globSchema
       ),
       annotations: ANNOTATIONS,
@@ -856,7 +867,7 @@ operation:
 ${THIRD_PARTY}`,
       inputSchema: z.preprocess(
         (args, ctx) =>
-          clampNumbers({ head_limit: [1, 500], offset: [0, 10_000] })(
+          clampNumbers({ head_limit: HEAD_LIMIT, offset: [0, 10_000] })(
             sourceArgs(args, ctx, FIND_SYMBOL_TOOL)
           ),
         symbolSchema

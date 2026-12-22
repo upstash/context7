@@ -6,7 +6,7 @@ description: The ctx7 CLI — fetch library documentation and configure Context7
 The `ctx7` CLI is the command-line interface for Context7. It does two things:
 
 - **Fetch library documentation** — search all libraries with one question, or resolve any library by name and query its up-to-date docs directly in your terminal, without opening a browser
-- **Configure your AI coding agent** — set up the Context7 MCP server (or a CLI-based `find-docs` skill) for Claude Code, Cursor, OpenCode, and more with a single command
+- **Configure your AI coding agent** — set up the Context7 MCP server (or a CLI-based `find-docs` skill) for Claude Code, Grok Build (formerly Cursor), OpenCode, and more with a single command
 
 The CLI is useful both as a standalone tool (fetching docs while you code) and as a setup utility (wiring up Context7 for your AI coding agent).
 
@@ -178,7 +178,7 @@ ctx7 setup --pi
 
 # Target a specific install location (CLI + Skills mode)
 ctx7 setup --cli --claude       # Claude Code (~/.claude/skills)
-ctx7 setup --cli --cursor       # Cursor (~/.cursor/skills)
+ctx7 setup --cli --cursor       # Grok Build (~/.cursor/skills)
 ctx7 setup --cli --codex        # Codex (~/.agents/skills)
 ctx7 setup --cli --opencode     # OpenCode (~/.agents/skills)
 ctx7 setup --cli --antigravity  # Antigravity (~/.agent/skills)

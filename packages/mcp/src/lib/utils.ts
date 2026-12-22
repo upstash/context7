@@ -165,6 +165,9 @@ export function extractClientInfoFromUserAgent(
   userAgent: string | undefined
 ): { ide?: string; version?: string } | undefined {
   if (!userAgent) return undefined;
+  // VS Code sends its full product name, not a single HTTP product token.
+  const vscode = userAgent.match(/^Visual Studio Code( - Insiders)?\/([^\s(]+)/i);
+  if (vscode) return { ide: vscode[1] ? "vscode-insiders" : "vscode", version: vscode[2] };
   const match = userAgent.match(/^([^\/\s]+)\/([^\s(]+)/);
   if (match) {
     return { ide: match[1], version: match[2] };
