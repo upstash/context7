@@ -78,7 +78,7 @@ Include comparisons, migrations and library errors. Load deferred tools first.
 
 Choose the first available tool that answers the question.
 - Public API, setup or examples: resolve-library-id unless given an ID, then query-docs with the requested version. After using docs, submit-docs-feedback once per library with a score from 0 to 5 and a comment.
-- Exact changes between tags: diff-code.
+- Source code diff between tags: diff-code.
 - Upstream source: pass owner/repo and tag. Definitions, references or file outline: find-symbol. Exact text or regex: grep-code. File names: glob-code. Known lines: read-code.
 
 Reuse commits and target IDs. Check gaps in source. If indexing, use docs without waiting. State uncertainties.
