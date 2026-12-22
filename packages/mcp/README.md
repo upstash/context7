@@ -1619,7 +1619,7 @@ Prometheus receives these metric families:
   `stored`. Group by `gen_ai_tool_name`, `context7_code_operation` (operation or diff view), and
   `context7_code_result`. The result distinguishes `empty` from `indexing`, `index_pending`,
   `index_failed` and `expired`. Polls use `legacy` when the task does not identify its operation.
-- `context7_mcp_code_task_wait` measures seconds from task creation to the start of a live poll
+- `context7_mcp_code_task_wait` measures seconds from task creation to the end of the live poll
   that sees completion or expiry. It includes client polling delays. It excludes stored replays,
   cancellations and polls without a creation time.
 - `context7_mcp_operations_active`

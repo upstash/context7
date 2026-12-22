@@ -145,6 +145,16 @@ export function createCodeTask(
 
 const unknownTask = () => new ProtocolError(ProtocolErrorCode.InvalidParams, "Unknown task");
 
+const heldPolls = new Set<AbortController>();
+
+/**
+ * Answers every held poll "working" at once, for a process that shuts down: it closes its
+ * connections long before a hold ends. The client polls again, and the API keeps the task.
+ */
+export function endHeldTaskPolls(): void {
+  for (const poll of heldPolls) poll.abort();
+}
+
 /**
  * The state of a code tool task for tasks/get, from the API's answer for it now. A timeout or a
  * gateway error keeps it working. After the 30-minute wait, an index still being built ends it
@@ -160,13 +170,21 @@ export async function getCodeTask(
 ): Promise<CodeTaskView> {
   const { taskId } = id;
   const startedAt = performance.now();
-  const answer: CodeTaskAnswer = await fetchCodeTask(
-    id.apiTaskId,
-    ctx,
-    id.tool,
-    "GET",
-    options.signal
-  );
+  const shutdown = new AbortController();
+  heldPolls.add(shutdown);
+  let answer: CodeTaskAnswer;
+  try {
+    const signal = options.signal
+      ? AbortSignal.any([options.signal, shutdown.signal])
+      : shutdown.signal;
+    answer = await fetchCodeTask(id.apiTaskId, ctx, id.tool, "GET", signal);
+  } catch (error) {
+    if (options.signal?.aborted || !shutdown.signal.aborted) throw error;
+    const nowMs = (options.now ?? Date.now)();
+    return view(taskId, "working", nowMs, nowMs, { held: true });
+  } finally {
+    heldPolls.delete(shutdown);
+  }
   // An API that does not know `wait` answers a pending index at once: then its estimate applies.
   const held = performance.now() - startedAt >= (CODE_TASK_HOLD_SECONDS - 1) * 1000;
   // Read after the poll: the API can hold it for longer than the task has left.

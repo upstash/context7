@@ -23,6 +23,7 @@ import {
   cancelCodeTask,
   clientDeclaresTasks,
   createCodeTask,
+  endHeldTaskPolls,
   getCodeTask,
   parseCodeTaskId,
   pollSeconds,
@@ -570,11 +571,12 @@ describe("over MCP", () => {
   async function rpc(
     method: string,
     params: Record<string, unknown>,
-    options: { name?: string; tasks?: boolean } = {}
+    options: { name?: string; tasks?: boolean; signal?: AbortSignal } = {}
   ) {
     const response = await handler.fetch(
       new Request("http://127.0.0.1/mcp", {
         method: "POST",
+        signal: options.signal,
         headers: {
           "content-type": "application/json",
           accept: "application/json, text/event-stream",
@@ -612,6 +614,36 @@ describe("over MCP", () => {
       { name: "grep-code", tasks }
     );
   const calledUrl = () => new URL(String(fetchMock.mock.calls[0]![0]));
+
+  /** An API that holds a poll until its request is aborted. */
+  function holdPoll() {
+    const upstream: { signal?: AbortSignal | null } = {};
+    fetchMock.mockImplementation((_url, init) => {
+      upstream.signal = init?.signal;
+      return new Promise((_resolve, reject) =>
+        init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason))
+      );
+    });
+    return upstream;
+  }
+
+  test("ends a held poll at the API when the client drops its request", async () => {
+    const upstream = holdPoll();
+    const client = new AbortController();
+    const options = { name: TASK, tasks: true, signal: client.signal };
+    rpc("tasks/get", { taskId: TASK }, options).catch(() => undefined);
+    await vi.waitFor(() => expect(upstream.signal).toBeDefined());
+    client.abort();
+    await vi.waitFor(() => expect(upstream.signal!.aborted).toBe(true));
+  });
+
+  test("answers held polls working when the server shuts down", async () => {
+    const upstream = holdPoll();
+    const pending = rpc("tasks/get", { taskId: TASK }, { name: TASK, tasks: true });
+    await vi.waitFor(() => expect(upstream.signal).toBeDefined());
+    endHeldTaskPolls();
+    expect((await pending).result).toMatchObject({ status: "working", pollIntervalMs: 1_000 });
+  });
 
   test("advertises safe integer offsets for glob-code only", async () => {
     const { result } = await rpc("tools/list", {});
