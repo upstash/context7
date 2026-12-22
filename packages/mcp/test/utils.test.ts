@@ -27,6 +27,21 @@ const filterNotice =
   "**Note:** Your results only include libraries matching your teamspace's library filters. To adjust quality thresholds or blocked libraries, update your filters at https://context7.com/dashboard?tab=policies";
 
 describe("formatSearchResults", () => {
+  test("distinguishes an unprepared library from unknown guide coverage", () => {
+    const text = formatSearchResults(
+      {
+        results: [
+          searchResult,
+          { ...searchResult, id: "/other/library", upgradeGuideThrough: null },
+        ],
+      },
+      { upgradeGuides: true }
+    );
+    const [unknown, absent] = text.split("----------");
+    expect(unknown).not.toContain("Upgrade guides:");
+    expect(absent).toContain("- Upgrade guides: unavailable");
+  });
+
   test("keeps the filter notice when no libraries match", () => {
     expect(formatSearchResults({ results: [], searchFilterApplied: true })).toBe(
       `${filterNotice}\n\nNo documentation libraries found matching your query.`

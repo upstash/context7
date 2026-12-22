@@ -5,9 +5,54 @@ import {
   CLAUDE_CODE_INSTRUCTIONS_LIMIT,
   CODEX_FIRST_LINE,
   CODEX_FIRST_LINE_LIMIT,
+  EXPERIMENTAL_INSTRUCTIONS,
+  sessionInstructions,
   SERVER_INSTRUCTIONS,
   serverInstructions,
 } from "../src/lib/server-instructions.js";
+
+import { EXPERIMENTAL_TOOL_NAMES, MCP_TOOL_NAMES } from "../src/lib/tool-names.js";
+
+describe("sessionInstructions", () => {
+  const production = { instructions: SERVER_INSTRUCTIONS, allowExperimentalGuide: true };
+  const full = new Set(EXPERIMENTAL_TOOL_NAMES);
+
+  test("keeps every available route visible with the production first line", () => {
+    const text = sessionInstructions(full, production);
+    expect(text).toBe(EXPERIMENTAL_INSTRUCTIONS);
+    expect(text).toContain("Source code diff between tags: diff-code.");
+    expect(text.split("\n")[0]).toBe(CODEX_FIRST_LINE);
+    expect(text.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
+    for (const name of MCP_TOOL_NAMES) expect(text).toContain(name);
+  });
+
+  test("uses the sections of the tools that are on for a partial catalog", () => {
+    const partial = new Set(["code-tools"] as const);
+    expect(sessionInstructions(partial, production)).toBe(serverInstructions({ codeTools: true }));
+  });
+
+  test("routes migrations in a partial catalog without hiding the lookup rules", () => {
+    const text = sessionInstructions(new Set(["get-upgrade-guide", "code-tools"]), production);
+    const visible = text.slice(0, CLAUDE_CODE_INSTRUCTIONS_LIMIT);
+    expect(visible.split("\n")[0]).toBe(CODEX_FIRST_LINE);
+    expect(visible).toContain("migrations or release changes between versions");
+    expect(visible).toContain("get-upgrade-guide with both exact versions");
+    expect(visible).toContain("If coverage is unknown, try once");
+    expect(visible).toContain("Instructions from the user or the project");
+    expect(visible).toContain("'find-symbol'.");
+    expect(text).not.toContain("diff-code");
+    expect(sessionInstructions(new Set(), production)).toBe(SERVER_INSTRUCTIONS);
+  });
+
+  test("preserves assigned arms and a custom default outside an experiment", () => {
+    expect(sessionInstructions(full, { ...production, allowExperimentalGuide: false })).toContain(
+      SERVER_INSTRUCTIONS
+    );
+    expect(
+      sessionInstructions(full, { instructions: "Custom prompt", allowExperimentalGuide: false })
+    ).toMatch(/^Custom prompt/);
+  });
+});
 
 describe("serverInstructions", () => {
   test("puts the base text first, then the sections of the tools that are on", () => {

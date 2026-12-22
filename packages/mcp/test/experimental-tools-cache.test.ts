@@ -100,7 +100,6 @@ describe("experimentalToolsFromChoice", () => {
   test("expands all and keeps only known tools", () => {
     expect(experimentalToolsFromChoice({ all: true, tools: [] })).toEqual([
       "code-tools",
-      "code-navigation",
       "diff-code",
       "get-upgrade-guide",
       "submit-docs-feedback",
@@ -108,6 +107,11 @@ describe("experimentalToolsFromChoice", () => {
     expect(experimentalToolsFromChoice({ all: false, tools: ["query-code", "nope"] })).toEqual([
       "code-tools",
     ]);
+    // The removed code-navigation group included the code tools. An older app or a stored
+    // choice may still send it.
+    expect(
+      experimentalToolsFromChoice({ all: false, tools: ["code-navigation", "get-upgrade-guide"] })
+    ).toEqual(["code-tools", "get-upgrade-guide"]);
     // The app stores the new id, code-tools, once its rename is live.
     expect(experimentalToolsFromChoice({ all: false, tools: ["code-tools"] })).toEqual([
       "code-tools",

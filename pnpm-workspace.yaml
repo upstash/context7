@@ -10,10 +10,13 @@ allowBuilds:
 minimumReleaseAge: 10080
 
 overrides:
+  "@earendil-works/pi-coding-agent>cross-spawn": ^7.1.1
   "@earendil-works/pi-coding-agent>undici": ^8.12.2
   "@modelcontextprotocol/sdk": ^1.32.0
   "@opencode-ai/plugin>effect": 4.0.0-beta.103
   "@opencode-ai/plugin>zod": ^4.6.6
+  "@opencode-ai/sdk>cross-spawn": ^7.1.1
+  "@opencode/util>cross-spawn": ^7.1.1
   toml: ^5.0.1
 
 # Single source of truth for the shared dev toolchain. Packages reference these

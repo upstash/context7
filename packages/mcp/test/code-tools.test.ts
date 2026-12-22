@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { indexingAnswer, isEmptyCodeResult, retryMinutes } from "../src/lib/api.js";
-import { repoTarget } from "../src/lib/code-tool-args.js";
-import { diffRequest, grepRequest, rewriteCodeHints } from "../src/lib/code-tools.js";
+import { clampNumbers, codeArgs, HEAD_LIMIT, repoTarget } from "../src/lib/code-tool-args.js";
+import { diffRequest, grepRequest, readRequest, rewriteCodeHints } from "../src/lib/code-tools.js";
 
 const HEADER =
   "Library: /colinhacks/zod at v3.24.2 (commit 0123456789ab, the commit the docs were built from) | License: MIT";
@@ -50,7 +50,7 @@ describe("indexingAnswer", () => {
       "grep-code"
     );
     expect(text).toBe(
-      'Git tag "v4.7.0" is not a docs version of /honojs/hono, so its source is being indexed from the tag. A first index usually takes 1 to 3 minutes, and longer for a very large repository. This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. If the source is still needed at the end of the task, call grep-code again. A large repository can take several such calls, for up to 3 minutes. After that, answer from query-docs only.'
+      'Git tag "v4.7.0" is not a docs version of /honojs/hono, so its source is being indexed from the tag. A first index usually takes 1 to 3 minutes, and longer for a very large repository. This is not an error. Do not wait: answer from query-docs now. If the source is still needed at the end of the task, call grep-code again. A large repository can take several such calls, for up to 3 minutes. After that, answer from query-docs only.'
     );
     expect(text).not.toMatch(/keep calling|call again/i);
   });
@@ -99,6 +99,20 @@ describe("rewriteCodeHints", () => {
     );
   });
 
+  test("distinguishes a starting line from a one-line range", () => {
+    expect(rewriteCodeHints("Next: read: a.ts#L10 | more: offset 20")).toBe(
+      'Next: read-code with file_path "a.ts", offset 10 | more: offset 20'
+    );
+    expect(rewriteCodeHints("Next: read: a.ts#L10-L10")).toBe(
+      'Next: read-code with file_path "a.ts", offset 10, limit 1'
+    );
+    const input = { repo: "koajs/koa", file_path: "a.ts", offset: 10 };
+    expect(readRequest(input)).toMatchObject({ request: { path: "a.ts#L10" } });
+    expect(readRequest({ ...input, limit: 1 })).toMatchObject({
+      request: { path: "a.ts#L10-L10" },
+    });
+  });
+
   test("turns a Next: read hint into a read-code call", () => {
     expect(rewriteCodeHints("Next: read: src/client.ts#L40-L80 | more: offset 20")).toBe(
       'Next: read-code with file_path "src/client.ts", offset 40, limit 41 | more: offset 20'
@@ -108,13 +122,22 @@ describe("rewriteCodeHints", () => {
     );
   });
 
+  test("keeps the full selector when a read needs another page", () => {
+    expect(rewriteCodeHints("Next: read: a.ts#L10-L209")).toBe(
+      'Next: read-code with file_path "a.ts", offset 10, limit 200'
+    );
+    expect(rewriteCodeHints("Next: read: a.ts#L10-L210 | more: offset 20")).toBe(
+      'Next: read-code with file_path "a.ts#L10-L210" | more: offset 20'
+    );
+  });
+
   test("turns the diff API's hints into code tool calls", () => {
     expect(
       rewriteCodeHints(
         'One hunk of src/a.ts is larger than max_patch_bytes and was cut. Read the rest with query-code operation "read" and path "src/a.ts#L10-L400".'
       )
     ).toBe(
-      'One hunk of src/a.ts is larger than max_patch_bytes and was cut. Read the rest with read-code with file_path "src/a.ts", offset 10, limit 391.'
+      'One hunk of src/a.ts is larger than max_patch_bytes and was cut. Read the rest with read-code with file_path "src/a.ts#L10-L400".'
     );
     expect(rewriteCodeHints("Source code diff failed. Use query-code for now.")).toBe(
       "Source code diff failed. Use grep-code or read-code for now."
@@ -132,6 +155,11 @@ describe("rewriteCodeHints", () => {
         'Read the file with operation "read" and path "src/a.ts" (ctx7 code: --op read --path src/a.ts)'
       )
     ).toBe('Read the file: read-code with file_path "src/a.ts"');
+    expect(
+      rewriteCodeHints(
+        'Read the file with operation "read" and path "app/(auth)/page.tsx" (ctx7 code: --op read --path app/(auth)/page.tsx)'
+      )
+    ).toBe('Read the file: read-code with file_path "app/(auth)/page.tsx"');
     expect(rewriteCodeHints('Use operation "grep" or "definition" now.')).toBe(
       'Use grep-code or "definition" now.'
     );
@@ -140,6 +168,17 @@ describe("rewriteCodeHints", () => {
     );
     expect(rewriteCodeHints("Pass fixed_strings: true for text, or try ignore_case: true.")).toBe(
       "Pass -F: true for text, or try -i: true."
+    );
+  });
+
+  test("drops the API's CLI syntax, whatever the step", () => {
+    expect(
+      rewriteCodeHints(
+        `No file matches. Use operation "list" with glob "**/a(b).ts" (ctx7 code: --op list -g '**/a(b).ts'), or search the name.`
+      )
+    ).toBe(`No file matches. Use glob-code with glob "**/a(b).ts", or search the name.`);
+    expect(rewriteCodeHints('Try operation "grep" (ctx7 code: --op grep -e "x)y").')).toBe(
+      "Try grep-code."
     );
   });
 
@@ -209,5 +248,42 @@ describe("diffRequest", () => {
     expect(diffRequest({ repo: "expressjs/express", base: "4.18.2", version: "5.0.0" })).toEqual(
       expect.objectContaining({ libraryId: "/expressjs/express", base: "4.18.2", version: "5.0.0" })
     );
+  });
+});
+
+describe("codeArgs repository revisions", () => {
+  const parse = (repo: string, version?: string) => {
+    const issues: string[] = [];
+    const ctx = { addIssue: (i: { message: string }) => issues.push(i.message) };
+    const args = codeArgs({ repo, ...(version ? { version } : {}) }, ctx as never, { repo: [] });
+    return { version: args?.version, issues };
+  };
+
+  test("reads a revision only from Context7 IDs, Context7 URLs and owner/repo@tag", () => {
+    const other = parse("gitlab.com/acme/widgets");
+    expect(other.version).toBeUndefined();
+    expect(other.issues.join(" ")).toContain("Pass owner/repo");
+    expect(parse("/vercel/next.js/v15.1.0")).toEqual({ version: "v15.1.0", issues: [] });
+    expect(parse("https://context7.com/vercel/next.js/v15.1.0").version).toBe("v15.1.0");
+    expect(parse("colinhacks/zod@v3")).toEqual({ version: "v3", issues: [] });
+  });
+});
+
+describe("head_limit 0", () => {
+  test("means the largest page, as in Claude Code's Grep, and other values still clamp", () => {
+    const clamp = clampNumbers({ head_limit: HEAD_LIMIT, offset: [0, 10_000] });
+    for (const [given, want] of [
+      [0, 500],
+      ["0", 500],
+      [-5, 1],
+      [0.5, 1],
+      [-0.5, 1],
+      ["0.5", 1],
+      [7, 7],
+      [900, 500],
+    ] as const)
+      expect(clamp({ head_limit: given }), String(given)).toEqual({ head_limit: want });
+    // offset has no such rule: 0 stays 0.
+    expect(clamp({ offset: 0 })).toEqual({ offset: 0 });
   });
 });
