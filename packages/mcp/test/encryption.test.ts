@@ -42,16 +42,20 @@ describe("client IP assertions", () => {
 });
 
 describe("generateHeaders", () => {
-  test("marks experimental use, and the code tools only when they are on", () => {
+  test("marks experimental use, and the code tools only when they are on", async () => {
     const off = generateHeaders({});
     expect(off["X-Context7-Experimental"]).toBeUndefined();
     expect(off["X-Context7-Code-Tools"]).toBeUndefined();
 
-    const guide = generateHeaders({ experimentalTools: ["get-upgrade-guide"] });
+    const guide = generateHeaders({
+      experimentalTools: new Set(["get-upgrade-guide"] as const),
+    });
     expect(guide["X-Context7-Experimental"]).toBe("1");
     expect(guide["X-Context7-Code-Tools"]).toBeUndefined();
 
-    const code = generateHeaders({ experimentalTools: ["code-tools"] });
+    const code = generateHeaders({
+      experimentalTools: new Set(["code-tools"] as const),
+    });
     expect(code["X-Context7-Code-Tools"]).toBe("1");
   });
 

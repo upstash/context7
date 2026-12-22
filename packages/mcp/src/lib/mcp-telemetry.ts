@@ -134,6 +134,14 @@ function getInstruments() {
       unit: "s",
       advice: { explicitBucketBoundaries: MCP_DURATION_BUCKETS_SECONDS },
     }),
+    catalogPages: meter.createCounter("context7.mcp.catalog.pages", {
+      description: "Number of tools/list result pages sent successfully",
+      unit: "{page}",
+    }),
+    catalogTools: meter.createCounter("context7.mcp.catalog.tools", {
+      description: "Number of successfully sent tools/list pages containing each known tool",
+      unit: "{page}",
+    }),
     sessionDuration: meter.createHistogram("mcp.server.session.duration", {
       description: "Duration of a stateful MCP server session",
       unit: "s",
@@ -312,6 +320,28 @@ function operationIsFinished(operation: McpOperation): boolean {
   return operation.state === "finished";
 }
 
+function recordCatalogPage(operation: McpOperation, message: JSONRPCMessage): void {
+  // A cancellation or a reused request ID can finish the operation during send.
+  if (
+    operation.attributes["mcp.method.name"] !== "tools/list" ||
+    operationIsFinished(operation) ||
+    !isJSONRPCResultResponse(message) ||
+    !Array.isArray(message.result.tools)
+  )
+    return;
+
+  const { catalogPages, catalogTools } = mcpInstruments();
+  const attributes = {
+    "network.transport": operation.attributes["network.transport"],
+    "context7.mcp.route": operation.attributes["context7.mcp.route"],
+  };
+  catalogPages.add(1, attributes);
+  const names = new Set(message.result.tools.map((tool) => asRecord(tool)?.name));
+  for (const name of KNOWN_TOOLS) {
+    if (names.has(name)) catalogTools.add(1, { ...attributes, "gen_ai.tool.name": name });
+  }
+}
+
 function runOperation<T>(operation: McpOperation, handler: () => T): T {
   return runInMcpOperationScope(operation, () => context.with(operation.context, handler));
 }
@@ -342,6 +372,10 @@ export function classifyServerResponse(
 
 function applyServerResponse(message: JSONRPCMessage, operation: McpOperation): void {
   const classification = classifyServerResponse(message, operation.attributes["mcp.method.name"]);
+  // Clients receive sign-in instructions as tool errors so they stop the lookup.
+  // Preserve that distinction in telemetry without hiding actual JSON-RPC errors.
+  if (operation.toolOutcome === "sign_in_prompt" && classification.errorType === "tool_error")
+    return;
   // A JSON-RPC error is the canonical final classification, including caller
   // faults that intentionally clear a provisional server error. Successful
   // envelopes retain an application-level tool_error captured by the tool
@@ -525,6 +559,7 @@ class InstrumentedTransport implements Transport {
       applyServerResponse(message, operation);
       operation.state = "sending";
       await this.transport.send(message, options);
+      recordCatalogPage(operation, message);
     } catch (error) {
       if (operation && !operationIsFinished(operation)) {
         operation.errorType = "transport_error";

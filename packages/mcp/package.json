@@ -1,6 +1,6 @@
 {
   "name": "@upstash/context7-mcp",
-  "version": "4.9.9",
+  "version": "4.9.17",
   "mcpName": "io.github.upstash/context7",
   "description": "MCP server for Context7",
   "scripts": {
@@ -56,8 +56,10 @@
     "@opentelemetry/sdk-metrics": "^2.11.0",
     "@types/express": "^5.0.4",
     "commander": "^13.1.0",
+    "eventsource-parser": "3.1.1",
     "express": "^5.1.0",
     "jose": "^6.2.12",
+    "open": "^11.0.4",
     "undici": "^7.30.0",
     "zod": "^4.6.5"
   },

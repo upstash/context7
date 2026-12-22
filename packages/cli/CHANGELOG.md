@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.13.7
+
+### Patch Changes
+
+- 9d04126: `ctx7 login` now waits longer between device authorization checks when the server responds with HTTP 429, so you can finish signing in without restarting the command.
+- 4045419: Allow the CLI to follow file list offsets above 10,000 without repeating a page. Reject fractional and unsafe offsets.
+- 0f0951c: Show the most used agents first in setup. Show the full list when it fits and a scroll hint in short terminals. Rename Cursor to Grok Build while keeping `--cursor` and existing configuration paths.
+
+## 0.13.6
+
+### Patch Changes
+
+- 368e827: Describe a bare major or major.minor `fromVersion` and `toVersion` of the upgrade guide as the newest release of that line, as the API reads them
+
+## 0.13.5
+
+### Patch Changes
+
+- 11c5d6b: Find implementations and overrides reported by SCIP with the experimental `find-symbol` operation `implementations` and `ctx7 code --op implementations`.
+- 11c5d6b: Find ranked source excerpts for a question with `behavior: true` on experimental `grep-code` or `ctx7 code --op behavior`.
+
+## 0.13.4
+
+### Patch Changes
+
+- 9ff8295: Add the experimental `diff-code` MCP tool and the `ctx7 diff` command: compare a library's source code between two git tags (changed exported symbols, changed files or the unified diff).
+
 ## 0.13.3
 
 ### Patch Changes

@@ -3,6 +3,7 @@ import {
   startExperimentalToolsSnapshot,
 } from "./experimental-tools-snapshot.js";
 import { isTeamSkillsSnapshotEnabled, startTeamSkillsSnapshot } from "./team-skills-snapshot.js";
+import { startQuotaDiscovery } from "./auth/quota-discovery.js";
 import { startTeamSkillsUsage } from "./team-skills-usage.js";
 
 /**
@@ -12,7 +13,11 @@ import { startTeamSkillsUsage } from "./team-skills-usage.js";
  */
 export async function startAppSync(): Promise<void> {
   // At most one 5 s request each; a failed first read starts with nothing on.
-  await Promise.all([startExperimentalToolsSnapshot(), startTeamSkillsSnapshot()]);
+  await Promise.all([
+    startExperimentalToolsSnapshot(),
+    startTeamSkillsSnapshot(),
+    startQuotaDiscovery(),
+  ]);
   startTeamSkillsUsage();
   if (!isSnapshotEnabled()) {
     console.warn(

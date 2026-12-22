@@ -165,6 +165,7 @@ describe("treatment text in the config", () => {
       treatment: { toolSummaries },
     });
     expect(everyone.sessionConfig(undefined)).toMatchObject({
+      allowExperimentalGuide: false,
       instructions: SERVER_INSTRUCTIONS,
       toolSummaries,
     });
@@ -376,6 +377,7 @@ describe("sessionConfig", () => {
   test("both arms get the production text, alwaysLoad, and private lists while no treatment is set", () => {
     for (const variant of ["control", "treatment"] as const) {
       expect(experiment(50).sessionConfig(arm(variant))).toEqual({
+        allowExperimentalGuide: false,
         instructions: SERVER_INSTRUCTIONS,
         toolMeta: ALWAYS_LOAD_META,
         toolSummaries: TOOL_SUMMARIES,
@@ -386,6 +388,7 @@ describe("sessionConfig", () => {
 
   test("without a test, everyone gets the production text and alwaysLoad", () => {
     expect(createInstructionsExperiment(undefined).sessionConfig(undefined)).toEqual({
+      allowExperimentalGuide: true,
       instructions: SERVER_INSTRUCTIONS,
       toolMeta: ALWAYS_LOAD_META,
       toolSummaries: TOOL_SUMMARIES,
@@ -395,12 +398,16 @@ describe("sessionConfig", () => {
 
   test("without an experiment ID, 100 gives everyone control and 0 treatment, uncounted", () => {
     expect(experiment(100, null).sessionConfig(undefined)).toEqual({
+      allowExperimentalGuide: true,
       instructions: SERVER_INSTRUCTIONS,
       toolMeta: ALWAYS_LOAD_META,
       toolSummaries: TOOL_SUMMARIES,
       privateLists: false,
     });
-    expect(experiment(0, null).sessionConfig(undefined).instructions).toBe(SERVER_INSTRUCTIONS);
+    expect(experiment(0, null).sessionConfig(undefined)).toMatchObject({
+      instructions: SERVER_INSTRUCTIONS,
+      allowExperimentalGuide: false,
+    });
   });
 });
 

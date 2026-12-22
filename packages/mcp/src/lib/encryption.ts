@@ -122,6 +122,7 @@ export function generateHeaders(context: ClientContext): Record<string, string> 
     "X-Context7-Server-Version": SERVER_VERSION,
   };
 
+  if (context.lazyAuth) headers["X-Context7-Lazy-Auth"] = context.lazyAuth;
   if (context.clientIp) {
     const assertion = createClientIpAssertion(context.clientIp);
     if (assertion) headers["mcp-client-ip-assertion"] = assertion;
@@ -147,11 +148,11 @@ export function generateHeaders(context: ClientContext): Record<string, string> 
   if (context.transport) {
     headers["X-Context7-Transport"] = context.transport;
   }
-  if (context.experimentalTools?.length) {
+  if (context.experimentalTools?.size) {
     headers["X-Context7-Experimental"] = "1";
   }
   // Tells the app the agent has the code tools, so a query-docs answer can point at them.
-  if (context.experimentalTools?.includes(CODE_TOOLS)) {
+  if (context.experimentalTools?.has(CODE_TOOLS)) {
     headers["X-Context7-Code-Tools"] = "1";
   }
   if (context.instructionsArm) {
