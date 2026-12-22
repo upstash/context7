@@ -167,9 +167,10 @@ function readPromptSignal(
   context: ClientContext,
   json?: ApiError
 ): SignInSignal | undefined {
+  if (response.status === 401 && json?.error === "invalid_api_key") return "invalid-key";
   if (
     response.status === 429 &&
-    context.lazyAuth === "offered" &&
+    (context.lazyAuth === "offered" || context.lazyAuth === "1") &&
     response.headers.get("X-Context7-Lazy-Auth") === "1" &&
     response.headers.get("Context7-Quota-Tier") === "anonymous" &&
     json?.error === "Quota Exceeded"

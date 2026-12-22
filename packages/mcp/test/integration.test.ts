@@ -3,12 +3,13 @@ import { Client } from "@modelcontextprotocol/client";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/client/stdio";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
-import { readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { execSync } from "node:child_process";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createDecipheriv, createHash, createHmac } from "node:crypto";
 import http from "node:http";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import { createInstructionsExperiment } from "../src/lib/instructions-experiment.js";
 import type { InstructionsVariant } from "../src/lib/types.js";
@@ -3451,6 +3452,265 @@ describe("expired OAuth access tokens", () => {
       /context7_mcp_upstream_requests_total\{[^}]*context7_upstream_operation="auth_check"[^}]*\} [1-9]/
     );
   });
+});
+
+describe("local monthly quota sign-in", () => {
+  const lookup = { name: QUERY_DOCS_TOOL, arguments: { libraryId: "/a/b", query: "docs" } };
+  const search = { name: RESOLVE_LIBRARY_ID_TOOL, arguments: { libraryName: "b", query: "docs" } };
+
+  async function connectLocal(
+    dir: string,
+    name: string,
+    env: Record<string, string> = {},
+    legacy = false,
+    elicit = true
+  ) {
+    const client = new Client(
+      { name, version: "1.0" },
+      {
+        versionNegotiation: { mode: legacy ? "legacy" : { pin: "2026-07-28" } },
+        capabilities: elicit ? { elicitation: { url: {}, form: {} } } : {},
+      }
+    );
+    const prompts: unknown[] = [];
+    if (elicit)
+      client.setRequestHandler("elicitation/create", async ({ params }) => {
+        prompts.push(params);
+        return params.mode === "url" ? { action: "accept" } : { action: "decline" };
+      });
+    const fixture = path.join(PKG_ROOT, "test/fixtures/device-api.mjs");
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: ["--import", pathToFileURL(fixture).href, DIST],
+        env: { ...getDefaultEnvironment(), XDG_CONFIG_HOME: dir, ...env },
+      })
+    );
+    return { client, prompts };
+  }
+
+  test.for([
+    ["zed", "docs", false],
+    ["claude-desktop", "docs", false],
+    ["codex-mcp-client", "docs", false],
+    ["sdk", "forced", true],
+    ["claude-code", "control", true],
+    ["opencode", "control", false],
+  ] as const)(
+    "keeps the original error with %j",
+    async ([name, query, elicit], { onTestFinished }) => {
+      const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+      onTestFinished(() => rm(dir, { recursive: true, force: true }));
+      const { client, prompts } = await connectLocal(dir, name, {}, false, elicit);
+      onTestFinished(() => client.close());
+      expect(
+        await client.callTool({ ...lookup, arguments: { ...lookup.arguments, query } })
+      ).toMatchObject({
+        isError: true,
+        content: [{ text: "Monthly quota exceeded." }],
+      });
+      expect(prompts).toEqual([]);
+    }
+  );
+
+  test.for([true, false])(
+    "a failed prompt offers manual setup (legacy: %s)",
+    async (legacy, { onTestFinished }) => {
+      const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+      onTestFinished(() => rm(dir, { recursive: true, force: true }));
+      const { client } = await connectLocal(dir, "codex-mcp-client", {}, legacy);
+      onTestFinished(() => client.close());
+      let attempted = false;
+      client.setRequestHandler("elicitation/create", async () => {
+        attempted = true;
+        throw new Error("Prompt unavailable");
+      });
+      // Clients surface the failed prompt either as a tool error or a rejection.
+      const first = await client.callTool(lookup).catch((err) => ({ thrown: err.message }));
+      if (legacy) {
+        expect(first).toMatchObject({
+          isError: true,
+          content: [{ text: expect.stringContaining("https://context7.com/dashboard") }],
+        });
+      } else {
+        // The modern client fails locally before it can return an input response.
+        expect(first).toEqual({ thrown: "Prompt unavailable" });
+      }
+      expect(attempted).toBe(true);
+      expect(await client.callTool(search)).toMatchObject({
+        isError: true,
+        content: [{ text: expect.stringContaining("https://context7.com/dashboard") }],
+      });
+    }
+  );
+
+  test("a late anonymous block retries with the concurrently approved key", async ({
+    onTestFinished,
+  }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const { client, prompts } = await connectLocal(dir, "claude-code");
+    onTestFinished(() => client.close());
+    const results = await Promise.all([
+      client.callTool({ ...lookup, arguments: { ...lookup.arguments, query: "late-block" } }),
+      client.callTool(lookup),
+    ]);
+    for (const result of results)
+      expect(result).toMatchObject({ content: [{ text: "Authorized docs" }] });
+    expect(prompts).toHaveLength(1);
+  });
+
+  test("legacy clients can sign in using capabilities from initialize", async ({
+    onTestFinished,
+  }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const { client, prompts } = await connectLocal(dir, "claude-code", {}, true);
+    onTestFinished(() => client.close());
+    const completed: string[] = [];
+    client.setNotificationHandler("notifications/elicitation/complete", ({ params }) => {
+      completed.push(params.elicitationId);
+    });
+    expect(await client.callTool(lookup)).toMatchObject({
+      content: [{ text: "Authorized docs" }],
+    });
+    expect(completed).toHaveLength(1);
+    expect(prompts).toMatchObject([{ elicitationId: completed[0] }]);
+    expect(prompts).toMatchObject([
+      {
+        mode: "url",
+        message: expect.stringContaining(
+          "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required."
+        ),
+      },
+    ]);
+  });
+
+  test("retries approved docs, persists across restarts and isolates API overrides", async ({
+    onTestFinished,
+  }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const { client, prompts } = await connectLocal(dir, "claude-code");
+    try {
+      expect(
+        await client.callTool({ ...lookup, arguments: { ...lookup.arguments, query: "burst" } })
+      ).toMatchObject({ isError: true });
+      expect(prompts).toEqual([]);
+      expect(await client.callTool(lookup)).toMatchObject({
+        content: [{ text: "Authorized docs" }],
+      });
+      expect(prompts).toMatchObject([
+        { mode: "url", url: "https://context7.com/oauth/device?user_code=BCDF-GHJK&source=mcp" },
+      ]);
+      expect(JSON.stringify(prompts)).not.toContain("private");
+      if (process.platform !== "win32") {
+        expect((await stat(path.join(dir, "context7/mcp-key"))).mode & 0o777).toBe(0o600);
+      }
+    } finally {
+      await client.close();
+    }
+    for (const [env, expected] of [
+      [{}, "Authorized docs"],
+      [{ CONTEXT7_API_KEY: "ctx7sk-explicit" }, "Explicit docs"],
+      [{ CONTEXT7_API_KEY: "ctx7sk-revoked" }, "Invalid key"],
+      [{ CONTEXT7_API_URL: "https://other.invalid/api" }, "Monthly quota exceeded."],
+    ] as const) {
+      const next = await connectLocal(dir, "claude-code", env);
+      try {
+        expect(await next.client.callTool(lookup)).toMatchObject({ content: [{ text: expected }] });
+        expect(next.prompts).toEqual([]);
+      } finally {
+        await next.client.close();
+      }
+    }
+  }, 30000);
+
+  test.for([
+    ["ctx7sk-fixture", "Authorized docs", true],
+    ["ctx7sk-revoked", "Monthly quota exceeded.", false],
+  ] as const)(
+    "Cursor uses the saved key for discovery and lookups without prompting (%s)",
+    async ([key, expected, signedIn], { onTestFinished }) => {
+      const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+      onTestFinished(() => rm(dir, { recursive: true, force: true }));
+      await mkdir(path.join(dir, "context7"));
+      await writeFile(path.join(dir, "context7/mcp-key"), key, { mode: 0o600 });
+      const { client, prompts } = await connectLocal(dir, "cursor");
+      onTestFinished(() => client.close());
+      expect((await client.listTools()).tools.some((tool) => tool.name === "grep-code")).toBe(
+        signedIn
+      );
+      expect(await client.callTool(lookup)).toMatchObject({ content: [{ text: expected }] });
+      expect(prompts).toEqual([]);
+    }
+  );
+
+  test("recovers from a revoked device key and can sign in again", async ({ onTestFinished }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    await mkdir(path.join(dir, "context7"));
+    await writeFile(path.join(dir, "context7/mcp-key"), "ctx7sk-revoked", { mode: 0o600 });
+    const { client, prompts } = await connectLocal(dir, "claude-code");
+    try {
+      expect(await client.callTool(lookup)).toMatchObject({
+        content: [{ text: "Authorized docs" }],
+      });
+      expect(prompts).toHaveLength(1);
+    } finally {
+      await client.close();
+    }
+  }, 15000);
+
+  test.for(["antigravity-client", "Antigravity Client", "opencode"])(
+    "%s can sign in without a prompt or a new connection",
+    async (name, { onTestFinished }) => {
+      const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+      onTestFinished(() => rm(dir, { recursive: true, force: true }));
+      const { client, prompts } = await connectLocal(dir, name, {}, false, name !== "opencode");
+      onTestFinished(() => client.close());
+      const blocked = await client.callTool(search);
+      expect(blocked).toMatchObject({
+        isError: true,
+        content: [
+          {
+            text: expect.stringContaining(
+              "[Sign in to Context7](https://context7.com/oauth/device?user_code=BCDF-GHJK&source=mcp)"
+            ),
+          },
+        ],
+      });
+      expect(JSON.stringify(blocked)).not.toContain("private");
+      expect((await client.callTool(lookup)).content).toEqual(blocked.content);
+      await expect
+        .poll(async () => (await client.callTool(lookup)).content, { interval: 500, timeout: 9000 })
+        .toMatchObject([{ text: "Authorized docs" }]);
+      expect(prompts).toEqual([]);
+    },
+    15000
+  );
+
+  test("Codex gets a form and declining suppresses further prompts across tools", async ({
+    onTestFinished,
+  }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const { client, prompts } = await connectLocal(dir, "codex-mcp-client");
+    try {
+      expect(await client.callTool(search)).toMatchObject({ isError: true });
+      expect(await client.callTool(lookup)).toMatchObject({ isError: true });
+      expect(prompts).toMatchObject([
+        {
+          requestedSchema: { type: "object" },
+          message: expect.stringContaining(
+            "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required."
+          ),
+        },
+      ]);
+    } finally {
+      await client.close();
+    }
+  }, 15000);
 });
 
 describe("code tools", () => {

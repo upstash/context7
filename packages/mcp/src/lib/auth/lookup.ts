@@ -1,3 +1,4 @@
+import type { DeviceLogin } from "./device-login.js";
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import type { ClientContext, ContextResponse, SearchResponse } from "../types.js";
 import { recordToolCallTelemetry } from "../auth-lifecycle-telemetry.js";
@@ -24,12 +25,20 @@ export function searchAnswer(response: SearchResponse, sourceCode: boolean): Con
 export function withQuotaSignIn<Args>(
   server: McpServer,
   context: (tool: ServerContext) => ClientContext,
-  lookup: (args: Args, ctx: ClientContext) => Promise<ContextResponse>
+  lookup: (args: Args, ctx: ClientContext) => Promise<ContextResponse>,
+  device?: DeviceLogin
 ) {
   return async (args: Args, tool: ServerContext) => {
-    const ctx = context(tool);
+    const initial = context(tool);
+    const answer = device
+      ? await device.lookup(initial, tool.mcpReq, server.server, (ctx) => lookup(args, ctx))
+      : { ctx: initial, result: await lookup(args, initial) };
+    if (answer.reply) {
+      recordToolCallTelemetry(answer.ctx, answer.outcome);
+      return answer.reply;
+    }
+    const { ctx, result } = answer;
     const hosted = ctx.hostedQuota;
-    const result = await lookup(args, ctx);
     if (result.signIn === "quota" && hosted) {
       recordToolCallTelemetry(ctx, "sign_in_prompt");
       if (hosted.policy.kind === "http") hosted.challenge();
