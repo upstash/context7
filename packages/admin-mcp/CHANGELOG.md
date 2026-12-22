@@ -1,5 +1,12 @@
 # @upstash/context7-admin-mcp
 
+## 0.1.4
+
+### Patch Changes
+
+- 028594b: Remove the Context7 Agent schedule (`improve_schedule`) from docs7_update_site and the site lists: the Context7 Agent now runs only when an owner presses Fix in Library Owners.
+- 9a60e3e: Remove the retired Docs7 agents (Build Fix, PR Review, Code Watch and Example Check): docs7_update_site no longer takes `build_fix_schedule`, `example_check_schedule`, `pull_request_review` or `code_watch`, the `docs7_manage_example_check` tool is gone, the site lists and docs7_get_site drop their settings, and agent usage and docs7_get_agent_runs cover the Context7 Agent only.
+
 ## 0.1.3
 
 ### Patch Changes

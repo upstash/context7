@@ -129,6 +129,9 @@ export function generateHeaders(context: ClientContext): Record<string, string> 
   if (context.sessionId) {
     headers["mcp-session-id"] = context.sessionId;
   }
+  if (context.conversationId) {
+    headers["X-Context7-Conversation-Id"] = context.conversationId;
+  }
   if (context.apiKey) {
     headers["Authorization"] = `Bearer ${context.apiKey}`;
   }
@@ -144,11 +147,11 @@ export function generateHeaders(context: ClientContext): Record<string, string> 
   if (context.transport) {
     headers["X-Context7-Transport"] = context.transport;
   }
-  if (context.experimentalTools?.length) {
+  if (context.experimentalTools?.size) {
     headers["X-Context7-Experimental"] = "1";
   }
   // Tells the app the agent has the code tools, so a query-docs answer can point at them.
-  if (context.experimentalTools?.includes(CODE_TOOLS)) {
+  if (context.experimentalTools?.has(CODE_TOOLS)) {
     headers["X-Context7-Code-Tools"] = "1";
   }
   if (context.instructionsArm) {

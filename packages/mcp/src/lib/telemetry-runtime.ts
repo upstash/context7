@@ -8,6 +8,7 @@ import type {
 } from "@modelcontextprotocol/server";
 import type {
   AuthenticationEventObservation,
+  CodeRequestObservation,
   AuthenticationObservation,
   AuthenticationObservationOptions,
   UpstreamObservationOptions,
@@ -128,6 +129,10 @@ export async function observeUpstreamRequest<T>(
 
 export function recordInstructionRequest(variant: InstructionsVariant, clientName?: string): void {
   implementation?.recordInstructionRequest(variant, clientName);
+}
+
+export function recordCodeRequest(startedAt: number, observation: CodeRequestObservation): void {
+  implementation?.recordCodeRequest(startedAt, observation);
 }
 
 export function recordToolCallOutcome(

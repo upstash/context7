@@ -153,6 +153,34 @@ describe("destructive tools", () => {
     expect(names).not.toContain("docs7_delete_site");
   });
 
+  // Only the Context7 Agent is left; the Build Fix, PR Review, Code Watch and Example Check Agents are retired.
+  test("no tool sets or reads the retired Docs7 agents", async () => {
+    const { tools } = await (await connect()).listTools();
+    expect(tools.map((t) => t.name)).not.toContain("docs7_manage_example_check");
+    const update = tools.find((t) => t.name === "docs7_update_site")!;
+    const retired = /build_fix|example_check|review|code_watch/;
+    expect(Object.keys(update.inputSchema.properties ?? {}).filter((k) => retired.test(k))).toEqual(
+      []
+    );
+    const runs = tools.find((t) => t.name === "docs7_get_agent_runs")!;
+    expect(Object.keys(runs.inputSchema.properties ?? {})).not.toContain("history");
+  });
+
+  test("docs7_get_site reads the Context7 Agent history only", async () => {
+    apiReply = (call) =>
+      call.path.includes("/agent-runs")
+        ? { body: { data: [] } }
+        : { body: { data: { id: "s-1", source: "github", hosting: "on" } } };
+    const result = await (
+      await connect()
+    ).callTool({ name: "docs7_get_site", arguments: { teamspace: TS, site_id: "s-1" } });
+    expect(result.isError).toBeFalsy();
+    const runs = apiCalls.filter((c) => c.path.includes("/agent-runs"));
+    expect(runs.map((c) => new URLSearchParams(c.path.split("?")[1]).get("history"))).toEqual([
+      "improve",
+    ]);
+  });
+
   test("docs7_get_site skips agent usage for a CLI site, which has no agent", async () => {
     apiReply = () => ({ body: { data: { id: "site-1", source: "local" } } });
     const client = await connect();
@@ -510,7 +538,7 @@ test("a read-only key gets the build without its origin, not an error", async ()
   expect(text(result)).toContain('"origin":{"error":"write_access_required"');
 });
 
-// Docs7 agents run on their schedules only; the server reads suggestions, it starts no Box run.
+// No tool starts an agent run.
 test("suggestions are read per library, and no tool starts an agent run", async () => {
   const client = await connect();
   const names = (await client.listTools()).tools.map((t) => t.name);
@@ -582,7 +610,6 @@ test("docs7_list_sites keeps what an agent needs and drops internal ids", async 
     customDomain: "acme.com/docs",
     customDomainStatus: "active",
     libraryId: "/acme/docs",
-    codeWatchRepositories: 2,
   });
   expect(result.cliSites[0]).toMatchObject({ id: "c-1", name: "CLI docs" });
 });
@@ -672,35 +699,25 @@ test("the server card and serverInfo carry the Context7 icon", async () => {
   );
 });
 
-test("agent usage counts this UTC month's runs by agent, without superseded runs", () => {
+test("agent usage counts this UTC month's Context7 Agent runs, without superseded or retired runs", () => {
   const now = new Date("2026-10-22T12:00:00Z");
   const usage = agentActivity(
-    {
-      improve: [
-        { state: "completed", createdAt: "2026-10-02T00:00:00Z", pullRequest: { state: "merged" } },
-        { state: "completed", createdAt: "2026-10-04T00:00:00Z", pullRequest: { state: "open" } },
-        { state: "failed", createdAt: "2026-10-03T00:00:00Z", input: { kind: "health" } },
-        { state: "completed", createdAt: "2026-09-30T23:59:59Z", pullRequest: { state: "open" } },
-      ],
-      review: [
-        { state: "superseded", createdAt: "2026-10-05T00:00:00Z", input: { kind: "review" } },
-      ],
-      watch: [
-        {
-          state: "completed",
-          createdAt: "2026-10-21T00:00:00Z",
-          input: { kind: "code_change" },
-          pullRequest: { state: "open" },
-        },
-      ],
-    },
+    [
+      { state: "completed", createdAt: "2026-10-02T00:00:00Z", pullRequest: { state: "merged" } },
+      { state: "completed", createdAt: "2026-10-04T00:00:00Z", pullRequest: { state: "open" } },
+      { state: "failed", createdAt: "2026-10-06T00:00:00Z", input: { kind: "suggestions" } },
+      { state: "superseded", createdAt: "2026-10-07T00:00:00Z" },
+      // A run of the retired Build Fix Agent, still in the improve history.
+      { state: "failed", createdAt: "2026-10-03T00:00:00Z", input: { kind: "health" } },
+      { state: "completed", createdAt: "2026-09-30T23:59:59Z", pullRequest: { state: "open" } },
+    ],
     now
   );
   expect(usage).toEqual({
     month: "2026-10",
-    runs: { context7: 2, buildFix: 1, codeWatch: 1 },
-    failedRuns: { buildFix: 1 },
-    pullRequests: { context7: { merged: 1, open: 1 }, codeWatch: { open: 1 } },
+    runs: 3,
+    failedRuns: 1,
+    pullRequests: { merged: 1, open: 1 },
   });
 });
 
@@ -727,6 +744,45 @@ test("docs7_get_agent_runs turns the summary's result blocks into fields", async
     suggestionResults: [{ suggestion: 1, status: "fixed" }],
     summary: "- **One** — done",
   });
+});
+
+test("docs7_get_agent_runs reads a full page and fills the limit with Context7 Agent runs", async () => {
+  apiReply = () => ({
+    body: {
+      data: [
+        { id: "health-1", input: { kind: "health" } },
+        { id: "fix-1", input: { kind: "suggestions" } },
+        { id: "fix-2", input: { kind: "suggestions" } },
+        { id: "fix-3", input: { kind: "suggestions" } },
+      ],
+    },
+  });
+  const result = await (
+    await connect()
+  ).callTool({
+    name: "docs7_get_agent_runs",
+    arguments: { teamspace: TS, site_id: "s-1", limit: 2 },
+  });
+  const body = JSON.parse(text(result).split("\n").slice(2, -1).join("\n"));
+  expect(body.data.map((run: { id: string }) => run.id)).toEqual(["fix-1", "fix-2"]);
+  const call = apiCalls.find((c) => c.path.includes("/agent-runs"))!;
+  expect(new URLSearchParams(call.path.split("?")[1]).get("limit")).toBe("50");
+});
+
+test("docs7_get_agent_runs leaves out older Build Fix runs", async () => {
+  apiReply = () => ({
+    body: {
+      data: [
+        { id: "fix-1", input: { kind: "suggestions" } },
+        { id: "health-1", input: { kind: "health" } },
+      ],
+    },
+  });
+  const result = await (
+    await connect()
+  ).callTool({ name: "docs7_get_agent_runs", arguments: { teamspace: TS, site_id: "s-1" } });
+  const body = JSON.parse(text(result).split("\n").slice(2, -1).join("\n"));
+  expect(body.data.map((run: { id: string }) => run.id)).toEqual(["fix-1"]);
 });
 
 test("get_library_benchmarks gives the lowest scores first", async () => {
@@ -862,25 +918,14 @@ test("approving a request says when its filter mode is off", async () => {
   expect(text(result)).toContain('not in \\"quality\\" mode');
 });
 
-test("agent usage names the agents whose history may hold more runs this month", () => {
+test("agent usage says when the history may hold more runs this month", () => {
   const full = Array.from({ length: 50 }, () => ({
     state: "completed",
     createdAt: "2026-10-20T00:00:00Z",
-    input: { kind: "review" },
+    input: { kind: "suggestions" },
   }));
-  const usage = agentActivity(
-    {
-      improve: full.map((run) => ({ ...run, input: { kind: "suggestions" } })),
-      review: full,
-      watch: [],
-    },
-    new Date("2026-10-22T00:00:00Z")
-  );
-  // Build Fix shares the improve history: not in the window, still possibly undercounted.
-  expect(usage).toMatchObject({
-    runs: { context7: 50, prReview: 50 },
-    minimumCounts: ["context7", "buildFix", "prReview"],
-  });
+  const usage = agentActivity(full, new Date("2026-10-22T00:00:00Z"));
+  expect(usage).toMatchObject({ runs: 50, minimumCounts: true });
 });
 
 test("approve reads the policies first, so a rejected credential writes nothing", async () => {

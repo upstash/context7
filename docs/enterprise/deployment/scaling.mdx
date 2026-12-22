@@ -126,7 +126,7 @@ docker run -d --name postgres \
   pgvector/pgvector:pg16
 ```
 
-For an existing server, install the extension package (`apt-get install postgresql-16-pgvector` on Debian/Ubuntu) or build from source, then run `CREATE EXTENSION vector;`. See [pgvector installation](https://github.com/pgvector/pgvector#installation). Set `--shm-size` at least as large as `maintenance_work_mem` so parallel HNSW index builds do not run out of shared memory.
+For an existing server, install the extension package (`apt-get install postgresql-16-pgvector` on Debian/Ubuntu, `zypper install postgresql16-pgvector` on openSUSE) or build from source, then run `CREATE EXTENSION vector;`. See [pgvector installation](https://github.com/pgvector/pgvector#installation). Set `--shm-size` at least as large as `maintenance_work_mem` so parallel HNSW index builds do not run out of shared memory.
 
 </Tab>
 

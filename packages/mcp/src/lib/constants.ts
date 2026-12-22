@@ -88,6 +88,8 @@ export function mcpServerCard(resourceUrl = RESOURCE_URL) {
 
 /**
  * Tool `_meta` that asks Claude Code to load the tool up front instead of
- * deferring it behind tool search. Other clients ignore the key.
+ * deferring it behind tool search. Other clients ignore the key. Antigravity is
+ * deliberately excluded: under a tight prompt budget it evicts alwaysLoad tools
+ * from both Eager: and Lazy: instead of falling back, leaving them uncallable.
  */
 export const ALWAYS_LOAD_META = { "anthropic/alwaysLoad": true } as const;
