@@ -4,6 +4,7 @@ import { fetchLibraryCode, fetchLibraryDiff } from "./api.js";
 import { clientDeclaresTasks, createCodeTask, registerCodeTaskHandlers } from "./code-task.js";
 import { maybeElicitAuthSignIn } from "./auth/auth-prompt.js";
 import { recordToolCallTelemetry } from "./auth-lifecycle-telemetry.js";
+import type { ALWAYS_LOAD_META } from "./constants.js";
 import type { AliasMap } from "./tool-args.js";
 import {
   ANNOTATIONS,
@@ -47,9 +48,12 @@ import {
  * Added to the server instructions with the code tools on. Clients such as Claude Code load MCP
  * tools on demand and show the agent only their names and these instructions, so without it the
  * agent searches the user's project for a library's code first. Keep it short: with the base text
- * it must fit CLAUDE_CODE_INSTRUCTIONS_LIMIT, and a longer text gave fewer correct answers (CTX7-4802).
+ * it must fit CLAUDE_CODE_INSTRUCTIONS_LIMIT, and a longer text gave fewer correct answers
+ * (CTX7-4802). It does not name find-symbol, which is not needed for these questions (CTX7-4819).
  */
-export const CODE_TOOLS_INSTRUCTIONS = `For how a repository works inside, exact defaults or error origins, use '${GREP_CODE_TOOL}', '${GLOB_CODE_TOOL}' and '${READ_CODE_TOOL}' first. Pass 'owner/repo' in 'repo'. Copy a given git tag into 'version', else omit it. For usage and setup, use '${QUERY_DOCS_TOOL}', also while the source is being indexed.`;
+export const CODE_TOOLS_INSTRUCTIONS = `For how a library works inside, where an error comes from, or its code use '${GREP_CODE_TOOL}', '${GLOB_CODE_TOOL}' and '${READ_CODE_TOOL}' first. Pass 'owner/repo' as 'repo'. Put a given git tag in 'version', else omit it. For usage, options and API use '${QUERY_DOCS_TOOL}', also while source is being indexed.`;
+
+const OWN_FILES = "For files in the user's project, use your own tools.";
 
 /** The most lines one read returns (the API's limit). */
 export const MAX_READ_LINES = 200;
@@ -755,7 +759,12 @@ async function recordedAnswer(
  */
 export function registerCodeTools(
   server: McpServer,
-  getClientContext: (toolCtx: ServerContext) => ClientContext
+  getClientContext: (toolCtx: ServerContext) => ClientContext,
+  /**
+   * The session's up-front loading hint, for the tools the instructions name. Behind tool search,
+   * Claude Code calls them before it has their schema, with wrong arguments (CTX7-4842).
+   */
+  toolMeta?: typeof ALWAYS_LOAD_META
 ): void {
   const run = async (
     tool: CodeTool,
@@ -796,7 +805,8 @@ export function registerCodeTools(
     GREP_CODE_TOOL,
     {
       title: "Grep Repository Source Code",
-      description: `Searches the contents of a repository's source files at one version (by default the one its Context7 docs describe, or the default branch head), like ripgrep on a checkout of that version. Use it when the docs do not answer an exact question: a signature or type, a default value, an option name, where an error message comes from, or how something works inside. Use query-docs for how-to and setup questions.
+      ...(toolMeta && { _meta: toolMeta }),
+      description: `Searches the contents of a repository's source files at one version (by default the one its Context7 docs describe, or the default branch head), like ripgrep on a checkout of that version. Use it first for how a library works inside, where an error message comes from, or the code itself. Use ${QUERY_DOCS_TOOL} for usage, setup, options and their defaults, and your own tools for files in the user's project.
 
 - Full regex syntax (RE2: no lookaround or backreferences), e.g. "log.*Error" or "function\\\\s+\\\\w+". Escape literal braces and parentheses, or set -F
 - Search one identifier or one exact phrase, not several keywords; join alternatives with |
@@ -823,7 +833,8 @@ export function registerCodeTools(
     GLOB_CODE_TOOL,
     {
       title: "Glob Repository Source Files",
-      description: `Finds files in a repository's source by name at one version (by default the one its Context7 docs describe, or the default branch head), like rg --files -g on a checkout of that version.
+      ...(toolMeta && { _meta: toolMeta }),
+      description: `Finds files in a repository's source by name at one version (by default the one its Context7 docs describe, or the default branch head), like rg --files -g on a checkout of that version. ${OWN_FILES}
 
 - Glob patterns like "**/*.js" or "src/**/*.ts"
 - With path and no pattern, it lists the files and folders of that folder
@@ -843,7 +854,8 @@ export function registerCodeTools(
     READ_CODE_TOOL,
     {
       title: "Read Repository Source File",
-      description: `Reads a file from a repository's source at one version (by default the one its Context7 docs describe, or the default branch head).
+      ...(toolMeta && { _meta: toolMeta }),
+      description: `Reads a file from a repository's source at one version (by default the one its Context7 docs describe, or the default branch head). ${OWN_FILES}
 
 - file_path is relative to the repository root, e.g. "src/client.ts", as ${GREP_CODE_TOOL} and ${GLOB_CODE_TOOL} print it
 - Lines are numbered. By default it reads from the start of the file, up to ${MAX_READ_LINES} lines

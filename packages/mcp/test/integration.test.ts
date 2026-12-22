@@ -1152,10 +1152,10 @@ describe("experimental tools", () => {
     );
 
     test.each(["control", "treatment"] as const)(
-      "gives submit-docs-feedback the %s arm's up-front loading hint",
+      "gives submit-docs-feedback and the source tools the %s arm's up-front loading hint",
       async (arm) => {
         // Behind tool search, agents often skip loading the feedback tool after query-docs, so
-        // both arms load it up front.
+        // both arms load it up front. They call the source tools before the schema is there.
         const transport = new StreamableHTTPClientTransport(new URL(`${abUrl}?experimental=1`), {
           requestInit: { headers: { Authorization: `Bearer ${keyFor(arm)}` } },
         });
@@ -1165,8 +1165,12 @@ describe("experimental tools", () => {
         );
         const alwaysLoad = (name: string) =>
           tools.find((t) => t.name === name)?._meta?.["anthropic/alwaysLoad"];
-        expect(alwaysLoad("submit-docs-feedback")).toBe(true);
-        expect(alwaysLoad("grep-code")).toBeUndefined();
+        for (const name of ["submit-docs-feedback", "grep-code", "glob-code", "read-code"]) {
+          expect(alwaysLoad(name), name).toBe(true);
+        }
+        for (const name of ["find-symbol", "get-upgrade-guide", "diff-code"]) {
+          expect(alwaysLoad(name), name).toBeUndefined();
+        }
       }
     );
 

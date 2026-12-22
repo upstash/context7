@@ -65,9 +65,7 @@ export function formatSearchResult(result: SearchResult, options: FormatOptions 
   }
 
   if (options.sourceCode && hasSourceCode(result)) {
-    formattedResult.push(
-      `- Source code: searchable with grep-code, glob-code, read-code and find-symbol`
-    );
+    formattedResult.push(`- Source code: searchable with grep-code, glob-code and read-code`);
   }
 
   // Join all parts with newlines

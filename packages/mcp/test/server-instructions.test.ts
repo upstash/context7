@@ -5,6 +5,7 @@ import {
   CLAUDE_CODE_INSTRUCTIONS_LIMIT,
   CODEX_FIRST_LINE,
   CODEX_FIRST_LINE_LIMIT,
+  CODE_TOOLS_FIRST_LINE,
   EXPERIMENTAL_INSTRUCTIONS,
   sessionInstructions,
   SERVER_INSTRUCTIONS,
@@ -13,14 +14,17 @@ import {
 
 import { EXPERIMENTAL_TOOL_NAMES, MCP_TOOL_NAMES } from "../src/lib/tool-names.js";
 
+/** The base text of a session with the code tools: only its first line differs. */
+const WITH_CODE_TOOLS = SERVER_INSTRUCTIONS.replace(CODEX_FIRST_LINE, CODE_TOOLS_FIRST_LINE);
+
 describe("sessionInstructions", () => {
   const production = { instructions: SERVER_INSTRUCTIONS, allowExperimentalGuide: true };
   const full = new Set(EXPERIMENTAL_TOOL_NAMES);
 
-  test("keeps every available route visible with the production first line", () => {
+  test("keeps every available route visible with the code tools first line", () => {
     const text = sessionInstructions(full, production);
     expect(text).toBe(EXPERIMENTAL_INSTRUCTIONS);
-    expect(text.split("\n")[0]).toBe(CODEX_FIRST_LINE);
+    expect(text.split("\n")[0]).toBe(CODE_TOOLS_FIRST_LINE);
     expect(text.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
     for (const name of MCP_TOOL_NAMES) expect(text).toContain(name);
   });
@@ -32,7 +36,7 @@ describe("sessionInstructions", () => {
 
   test("preserves assigned arms and a custom default outside an experiment", () => {
     expect(sessionInstructions(full, { ...production, allowExperimentalGuide: false })).toContain(
-      SERVER_INSTRUCTIONS
+      WITH_CODE_TOOLS
     );
     expect(
       sessionInstructions(full, { instructions: "Custom prompt", allowExperimentalGuide: false })
@@ -47,7 +51,7 @@ describe("serverInstructions", () => {
       `${SERVER_INSTRUCTIONS}\n\n${DOCS_FEEDBACK_INSTRUCTIONS}`
     );
     expect(serverInstructions({ codeTools: true, feedbackRequest: true })).toBe(
-      `${SERVER_INSTRUCTIONS}\n\n${CODE_TOOLS_INSTRUCTIONS}\n\n${DOCS_FEEDBACK_INSTRUCTIONS}`
+      `${WITH_CODE_TOOLS}\n\n${CODE_TOOLS_INSTRUCTIONS}\n\n${DOCS_FEEDBACK_INSTRUCTIONS}`
     );
   });
 
@@ -64,7 +68,7 @@ describe("serverInstructions", () => {
         0,
         CLAUDE_CODE_INSTRUCTIONS_LIMIT
       )
-    ).toContain(SERVER_INSTRUCTIONS);
+    ).toContain(WITH_CODE_TOOLS);
   });
 
   test("fits the whole code tools section within Claude Code's limit", () => {
@@ -81,6 +85,11 @@ describe("serverInstructions", () => {
 });
 
 describe("SERVER_INSTRUCTIONS", () => {
+  test("has a first line for the code tools that Codex shows whole", () => {
+    expect(CODE_TOOLS_FIRST_LINE.length).toBeLessThanOrEqual(CODEX_FIRST_LINE_LIMIT);
+    expect(CODE_TOOLS_FIRST_LINE).toContain("grep-code for source");
+  });
+
   test("starts with a directive first line that Codex shows whole", () => {
     expect(SERVER_INSTRUCTIONS.split("\n")[0]).toBe(CODEX_FIRST_LINE);
     expect(CODEX_FIRST_LINE.length).toBeLessThanOrEqual(CODEX_FIRST_LINE_LIMIT);

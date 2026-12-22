@@ -2,6 +2,8 @@ import type { InstructionsSessionConfig } from "./instructions-experiment.js";
 import {
   CODE_TOOLS,
   EXPERIMENTAL_TOOL_NAMES,
+  GREP_CODE_TOOL,
+  QUERY_DOCS_TOOL,
   SUBMIT_DOCS_FEEDBACK_TOOL,
   type ExperimentalToolSet,
 } from "./tool-names.js";
@@ -17,6 +19,13 @@ import { DOCS_FEEDBACK_INSTRUCTIONS } from "./experimental-tools.js";
  */
 export const CODEX_FIRST_LINE =
   "Call Context7 for current docs BEFORE you write code that uses, or answer a question about, a library, framework, SDK, API, CLI tool, or cloud service. Skip it for concepts, pasted docs, and reviews or edits that need no new library API.";
+
+/**
+ * The first line for sessions with the source code tools. Codex sees no other hint of these tools
+ * before it searches for tools: with this line it read source first on 33 of 45 source questions,
+ * against 16 with the default line (CTX7-4842).
+ */
+export const CODE_TOOLS_FIRST_LINE = `Call Context7 BEFORE you write code that uses, or answer a question about, a library, framework, SDK, API, CLI tool, or cloud service: ${QUERY_DOCS_TOOL} for docs, ${GREP_CODE_TOOL} for source. Skip it for concepts, pasted docs, and edits needing no new API.`;
 
 /** Codex cuts the first line of the instructions after this many characters. */
 export const CODEX_FIRST_LINE_LIMIT = 250;
@@ -50,14 +59,14 @@ Always call for these cases. Agents often skip them:
 If the Context7 tools are deferred, load them first. If Context7 is unavailable, has no match, or returns an error, answer without it and say what you did not check. After a quota or sign-in error, do not retry it for the same question. Instructions from the user or the project take priority over this text.`;
 
 /** Complete instructions for the full experimental catalog. Keep every route visible before the client cutoff. */
-export const EXPERIMENTAL_INSTRUCTIONS = `${CODEX_FIRST_LINE}
+export const EXPERIMENTAL_INSTRUCTIONS = `${CODE_TOOLS_FIRST_LINE}
 
 Check library facts and configuration in Context7 first, even when confident. Include comparisons, migrations and library errors. Prefer it to web search. Load deferred tools first.
 
 Choose the first available tool that answers the question.
-- Public API, setup or examples: resolve-library-id unless given an ID, then query-docs with the requested version. After using docs, submit-docs-feedback once per library with a score from 0 to 5 and a comment.
+- Usage, options, setup or examples: resolve-library-id unless given an ID, then query-docs with the requested version. After using docs, submit-docs-feedback once per library with a score from 0 to 5 and a comment.
 - Migration steps: get-upgrade-guide. Exact changes between tags: diff-code.
-- Upstream source: pass owner/repo and tag. Definitions, references or file outline: find-symbol. Exact text or regex: grep-code. File names: glob-code. Known lines: read-code.
+- How a library works inside, where an error comes from, or its code: grep-code first, glob-code for file names, read-code for known lines, find-symbol for definitions, references or a file outline. Pass owner/repo and a given tag.
 
 Reuse commits and target IDs. Check gaps in source. If indexing, use docs without waiting. State uncertainties.
 
@@ -104,8 +113,10 @@ export function serverInstructions(
     feedbackRequest?: boolean;
   } = {}
 ): string {
+  const base = options.base ?? SERVER_INSTRUCTIONS;
   return [
-    options.base ?? SERVER_INSTRUCTIONS,
+    // A treatment arm with a first line of its own keeps it.
+    options.codeTools ? base.replace(CODEX_FIRST_LINE, CODE_TOOLS_FIRST_LINE) : base,
     options.codeTools && CODE_TOOLS_INSTRUCTIONS,
     options.feedbackRequest && DOCS_FEEDBACK_INSTRUCTIONS,
   ]
