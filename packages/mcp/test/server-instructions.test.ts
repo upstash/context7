@@ -25,6 +25,12 @@ describe("sessionInstructions", () => {
     for (const name of MCP_TOOL_NAMES) expect(text).toContain(name);
   });
 
+  test("routes source questions in the experimental guide only", () => {
+    const route = "For source questions with owner/repo, start directly with find-symbol";
+    expect(EXPERIMENTAL_INSTRUCTIONS).toContain(route);
+    expect(serverInstructions({ codeTools: true, feedbackRequest: true })).not.toContain(route);
+  });
+
   test("uses the sections of the tools that are on for a partial catalog", () => {
     const partial = new Set(["code-tools"] as const);
     expect(sessionInstructions(partial, production)).toBe(serverInstructions({ codeTools: true }));
