@@ -58,7 +58,7 @@ If the Context7 tools are deferred, load them first. If Context7 is unavailable,
 
 const UPGRADE_INTRO = `${CALL_RULE}
 
-Check official releases for highlights or the latest stable version. To check if an installed version is current, compare version numbers only. For migrations or release changes between versions (including installed to latest), resolve the library and use get-upgrade-guide with both exact versions. Skip unavailable guides or targets beyond coverage. If coverage is unknown, try once. Fall back to release notes and query-docs.
+Check official releases for highlights or the latest stable version. To check if an installed version is current, compare version numbers only. For migrations or release changes between versions (including installed to latest), resolve the library and use get-upgrade-guide with both exact versions. If the guide is unavailable, use official release notes and query-docs.
 
 ${DOCS_PREFERENCE}`;
 

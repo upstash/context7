@@ -47,8 +47,9 @@ describe("sessionInstructions", () => {
       expect(visible).toContain("get-upgrade-guide with both exact versions");
       expect(visible).toContain("migrations or release changes between versions");
       expect(visible).toContain("compare version numbers only.");
-      expect(visible).toContain("Skip unavailable guides or targets beyond coverage.");
-      expect(visible).toContain("If coverage is unknown, try once");
+      expect(visible).toContain(
+        "If the guide is unavailable, use official release notes and query-docs."
+      );
       expect(visible).toContain("User and project instructions take priority.");
       if (enabled !== full) expect(text).not.toContain("diff-code");
       if (enabled !== guide) expect(visible).toContain("find-symbol");
