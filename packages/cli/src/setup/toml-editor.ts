@@ -16,44 +16,9 @@ function parseConfig(raw: string): TomlTable {
   }
 }
 
-/** Replace the server and all its subtables, keeping unrelated TOML intact. */
-export async function patchTomlStdioApiKey(
-  filePath: CheckedPath<"write">,
-  serverName: string,
-  apiKey: string | undefined
-): Promise<boolean> {
-  let raw: string;
-  try {
-    raw = await readFile(filePath, "utf-8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw error;
-  }
+const unsafeRewrite = "Cannot safely replace the Context7 TOML server";
 
-  const expected = parseConfig(raw);
-  const servers = expected.mcp_servers as TomlTable | undefined;
-  const existing = servers?.[serverName] as TomlTable | undefined;
-  if (!servers || existing === undefined) {
-    // The append fallback locates tables by literal header. Never let it
-    // overwrite a matching example inside a string or comment.
-    if (raw.includes(`[mcp_servers.${serverName}]`)) {
-      throw new Error("Cannot safely replace the Context7 TOML server");
-    }
-    return false;
-  }
-  const spec = stdioPackage(existing.args);
-  if (
-    !spec ||
-    !Array.isArray(existing.args) ||
-    !existing.args.every((arg) => typeof arg === "string")
-  ) {
-    throw new Error("Existing MCP server has no safely editable Context7 args array");
-  }
-
-  const args = stdioArgs(apiKey ? { mode: "api-key", apiKey } : { mode: "none" }, spec);
-  servers[serverName] = Object.assign(Object.create(null), { command: "npx", args });
-  const newline = raw.includes("\r\n") ? "\r\n" : "\n";
-  const block = `[mcp_servers.${serverName}]${newline}command = "npx"${newline}args = ${JSON.stringify(args)}${newline}`;
+function replaceServer(raw: string, serverName: string, block: string): string {
   const escapedName = serverName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const target = new RegExp(
     `^[\\t ]*\\[[\\t ]*(?:mcp_servers|"mcp_servers"|'mcp_servers')[\\t ]*\\.[\\t ]*(?:${escapedName}|"${escapedName}"|'${escapedName}')[\\t ]*[.\\]]`
@@ -78,13 +43,58 @@ export async function patchTomlStdioApiKey(
       })
       .join("");
 
-  // A dotted key or unusual header could otherwise leave an env override behind.
-  if (!inserted || !isDeepStrictEqual(parseConfig(content), expected)) {
-    throw new Error("Cannot safely replace the Context7 TOML server");
+  if (!inserted) throw new Error(unsafeRewrite);
+  return content;
+}
+
+/** Write a verified stdio server and return whether it replaced an existing one. */
+export async function patchTomlStdioApiKey(
+  filePath: CheckedPath<"write">,
+  serverName: string,
+  apiKey: string | undefined
+): Promise<boolean> {
+  let raw = "";
+  try {
+    raw = await readFile(filePath, "utf-8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
+
+  const expected = parseConfig(raw);
+  const servers = (expected.mcp_servers ??= Object.create(null)) as TomlTable;
+  if (!servers || typeof servers !== "object" || Array.isArray(servers))
+    throw new Error(unsafeRewrite);
+  const existing = servers[serverName] as TomlTable | undefined;
+  const spec = stdioPackage(existing?.args);
+  if (
+    existing !== undefined &&
+    (!spec ||
+      !Array.isArray(existing.args) ||
+      !existing.args.every((arg) => typeof arg === "string"))
+  ) {
+    throw new Error("Existing MCP server has no safely editable Context7 args array");
+  }
+
+  const args = stdioArgs(apiKey ? { mode: "api-key", apiKey } : { mode: "none" }, spec);
+  servers[serverName] = Object.assign(Object.create(null), { command: "npx", args });
+  const newline = raw.includes("\r\n") ? "\r\n" : "\n";
+  const block = `[mcp_servers.${serverName}]${newline}command = "npx"${newline}args = ${JSON.stringify(args)}${newline}`;
+  // A header in a comment or example is not a server. Append after the original text.
+  const separator = !raw ? "" : raw.endsWith("\n") ? newline : newline + newline;
+  const content =
+    existing === undefined ? raw + separator + block : replaceServer(raw, serverName, block);
+
+  // Only the original file's parse errors have meaningful locations for the user.
+  let actual: TomlTable;
+  try {
+    actual = parseConfig(content);
+  } catch {
+    throw new Error(unsafeRewrite);
+  }
+  if (!isDeepStrictEqual(actual, expected)) throw new Error(unsafeRewrite);
   if (content !== raw) {
-    warnOnStdioReset(existing, { command: "npx", args });
+    if (existing) warnOnStdioReset(existing, { command: "npx", args });
     await writeChecked(filePath, content);
   }
-  return true;
+  return existing !== undefined;
 }

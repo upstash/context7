@@ -464,17 +464,16 @@ async function setupAgent(
     let alreadyExists: boolean;
     if (mcpPath.endsWith(".toml")) {
       const apiKey = auth.mode === "api-key" ? auth.apiKey : undefined;
-      const patched =
-        transport === "stdio" ? await patchTomlStdioApiKey(mcpPath, "context7", apiKey) : false;
       alreadyExists =
-        patched ||
-        (
-          await appendTomlServer(
-            mcpPath,
-            "context7",
-            resolveEntryToWrite(agent, auth, transport, undefined, mcpUrl)
-          )
-        ).alreadyExists;
+        transport === "stdio"
+          ? await patchTomlStdioApiKey(mcpPath, "context7", apiKey)
+          : (
+              await appendTomlServer(
+                mcpPath,
+                "context7",
+                agent.mcp.buildEntry(auth, transport, mcpUrl)
+              )
+            ).alreadyExists;
     } else if (agentName === "opencode") {
       alreadyExists = await writeOpenCodeServer(mcpPath, (existing) =>
         resolveEntryToWrite(agent, auth, transport, existing, mcpUrl)

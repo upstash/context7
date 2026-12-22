@@ -229,6 +229,16 @@ interface SourceCase {
 }
 
 const absentTargets: OptionalSourceCase[] = [
+  {
+    name: "only a decoy header in multiline instructions",
+    source: `developer_instructions = """
+[mcp_servers.context7]
+args = ["${PACKAGE}"]
+"""
+`,
+  },
+  { name: "commented-out entry", source: "# [mcp_servers.context7]\n# command = 'custom'" },
+  { name: "literal example", source: 'example = "[mcp_servers.context7]"\n' },
   { name: "missing file" },
   { name: "empty file", source: "" },
   { name: "different server", source: `[mcp_servers.other]\nargs = ["${PACKAGE}"]\n` },
@@ -275,14 +285,6 @@ const unsafeTargets: SourceCase[] = [
   {
     name: "package belongs to another server",
     source: `[mcp_servers.context7]\nargs = ["other-package"]\n\n[mcp_servers.other]\nargs = ["${PACKAGE}"]\n`,
-  },
-  {
-    name: "only a decoy header in multiline instructions",
-    source: `developer_instructions = """
-[mcp_servers.context7]
-args = ["${PACKAGE}"]
-"""
-`,
   },
   {
     name: "target table and args inside a multiline string",
@@ -425,14 +427,32 @@ CONTEXT7_API_URL = "https://example.invalid/api"
   );
 
   test.each(absentTargets)(
-    "leaves configs without the target unchanged: $name",
+    "appends a verified server without changing existing text: $name",
     async ({ source }) => {
       if (source !== undefined) await writeFile(configPath, source, "utf-8");
 
       expect(await patchTomlStdioApiKey(writable(configPath), "context7", "NEW")).toBe(false);
-      if (source !== undefined) expect(await readFile(configPath, "utf-8")).toBe(source);
+      const prefix = source ? source.trimEnd() + "\n\n" : "";
+      expect(await readFile(configPath, "utf-8")).toBe(
+        prefix +
+          `[mcp_servers.context7]\ncommand = "npx"\nargs = ["-y","${PACKAGE}","--api-key","NEW"]\n`
+      );
     }
   );
+
+  test("reports an unsafe rewrite when only the generated TOML is invalid", async () => {
+    const source = `developer_instructions = """
+[mcp_servers.context7]
+"""
+[mcp_servers.context7]
+args = ["${PACKAGE}"]
+`;
+    await writeFile(configPath, source);
+    await expect(patchTomlStdioApiKey(writable(configPath), "context7", "NEW")).rejects.toThrow(
+      /^Cannot safely replace the Context7 TOML server$/
+    );
+    expect(await readFile(configPath, "utf-8")).toBe(source);
+  });
 
   test.each(unsafeTargets)(
     "fails closed for an unsafe existing target: $name",
