@@ -1,5 +1,42 @@
 # @upstash/context7-mcp
 
+## 4.9.15
+
+### Patch Changes
+
+- b7ede8a: Allow experimental `grep-code` users to set `include_owner` to show enclosing declarations for matching lines when available.
+- bc644c3: Keep experimental source tools on the requested repository, revision and file. Report conflicting selectors and unsupported grep options. Preserve full read ranges so the API can suggest the next page after 200 lines.
+- 4bdf23e: Remove the experimental code navigation tools: `find-calls`, `find-callers`, `find-callees`, `trace-call-path`, `search-code`, `analyze-impact` and `get-repo-map`. The source code tools `grep-code`, `glob-code`, `read-code` and `find-symbol` stay. The `behavior` search of `grep-code` and the `implementations` operation of `find-symbol` came only with code navigation, so they go too. A saved `code-navigation` choice now turns on these source code tools.
+- 368e827: Describe a bare major or major.minor `fromVersion` and `toVersion` of the upgrade guide as the newest release of that line, as the API reads them
+- 5d81787: Reject invalid repository selectors and conflicting revisions before a code lookup. The experimental `grep-code` tool now rejects line ranges in `path` and directs callers to `read-code`.
+
+## 4.9.14
+
+### Patch Changes
+
+- 42c2d12: Measure MCP code request latency with finer Prometheus buckets between 50 ms and 2.5 seconds.
+- c2b859d: Guide agents to the right tool for each question when the full experimental catalog is enabled.
+
+## 4.9.13
+
+### Patch Changes
+
+- 902ba20: Report successful tool listings and the known tools they contain in Prometheus.
+- 699edbf: Use `view: "sites"` on experimental `analyze-impact` to inspect individual calls. Set `include_targets: true` on `search-code` to follow graph links from lexical results.
+- c224571: Attribute MCP requests on /mcp/oauth to the OAuth route in telemetry.
+- 5b93b67: Validate find-symbol options and let agents select a reference target independently of the files they search.
+
+## 4.9.12
+
+### Patch Changes
+
+- 8982579: Report stale navigation targets, expired pages and unavailable operations with guidance for the next request.
+- 3593c09: Report code requests by operation and result in Prometheus. Separate empty searches, index waits, live polls and stored task results.
+- 3c1078e: Use the experimental `find-calls` tool to get direct callers and callees in one request when the server enables it.
+- e20a7cf: Log the User-Agent product name and version with each rejected HTTP request
+- 11c5d6b: Find implementations and overrides reported by SCIP with the experimental `find-symbol` operation `implementations` and `ctx7 code --op implementations`.
+- 11c5d6b: Find ranked source excerpts for a question with `behavior: true` on experimental `grep-code` or `ctx7 code --op behavior`.
+
 ## 4.9.11
 
 ### Patch Changes

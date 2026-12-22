@@ -217,15 +217,55 @@ describe("ctx7 code", () => {
     }
   });
 
+  test.each(["0", "10001", "9007199254740991"])(
+    "sends list offset %s in the URL",
+    async (offset) => {
+      const api = await vi.importActual<typeof import("../utils/api.js")>("../utils/api.js");
+      mockGetLibraryCode.mockImplementationOnce(api.getLibraryCode);
+      const fetchMock = vi.fn().mockResolvedValue(new Response("ok"));
+      vi.stubGlobal("fetch", fetchMock);
+      try {
+        await run(registerDocsCommands, "code", "/a/b", "--op", "list", "--offset", offset);
+        const url = new URL(fetchMock.mock.calls[0]![0]);
+        expect(url.pathname).toBe("/api/v2/code");
+        expect(url.searchParams.get("operation")).toBe("list");
+        expect(url.searchParams.get("large_list_offsets")).toBe("true");
+        expect(url.searchParams.get("offset")).toBe(offset === "0" ? null : offset);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  );
+
+  test.each(["-1", "1.5", "9007199254740990.1", "9007199254740992", "1e4", "0xff", "1 2"])(
+    "rejects invalid list offset %s before the request",
+    async (offset) => {
+      await run(registerDocsCommands, "code", "/a/b", "--op", "list", "--offset", offset);
+      expect(process.exitCode).toBe(1);
+      expect(mockGetLibraryCode).not.toHaveBeenCalled();
+    }
+  );
+
   test("clamps out-of-range numbers like the MCP tool", async () => {
     mockGetLibraryCode.mockResolvedValue({ kind: "result", body: "ok" });
 
-    await run(registerDocsCommands, "code", "/a/b", "x", "-C", "25", "--head-limit", "900");
+    await run(
+      registerDocsCommands,
+      "code",
+      "/a/b",
+      "x",
+      "-C",
+      "25",
+      "--head-limit",
+      "900",
+      "--offset",
+      "10001"
+    );
 
     expect(mockGetLibraryCode).toHaveBeenCalledWith(
       "/a/b",
       "x",
-      expect.objectContaining({ context: 10, headLimit: 500 }),
+      expect.objectContaining({ context: 10, headLimit: 500, offset: 10000 }),
       REFRESHED
     );
   });

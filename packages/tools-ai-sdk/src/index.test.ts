@@ -1,4 +1,5 @@
-import { describe, test, expect } from "vitest";
+import { afterEach, describe, test, expect, vi } from "vitest";
+import { MockLanguageModelV3 } from "ai/test";
 import { generateText, stepCountIs, tool } from "ai";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { z } from "zod";
@@ -99,6 +100,52 @@ describe("@upstash/context7-tools-ai-sdk", () => {
   });
 
   describe("Context7Agent class", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    test.each([
+      { calls: 6, finishReason: "stop", text: "Routing guide" },
+      { calls: 7, finishReason: "tool-calls", text: "" },
+    ])("limits $calls tool calls to seven steps", async ({ calls, finishReason, text }) => {
+      vi.stubGlobal("fetch", async () => new Response("Next.js routing documentation"));
+      let step = 0;
+      const model = new MockLanguageModelV3({
+        doGenerate: async () => {
+          const answer = ++step > calls;
+          const resolve = step <= 3;
+          return {
+            content: answer
+              ? [{ type: "text", text: "Routing guide" }]
+              : [
+                  {
+                    type: "tool-call",
+                    toolCallId: String(step),
+                    toolName: resolve ? "resolveLibraryId" : "queryDocs",
+                    input: JSON.stringify({
+                      query: "routing",
+                      ...(resolve ? { libraryName: "Next.js" } : { libraryId: "/vercel/next.js" }),
+                    }),
+                  },
+                ],
+            finishReason: { unified: answer ? "stop" : "tool-calls", raw: undefined },
+            usage: {
+              inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+              outputTokens: { total: 1, text: 1, reasoning: 0 },
+            },
+            warnings: [],
+          };
+        },
+      });
+      const agent = new Context7Agent({ model, apiKey: "ctx7sk-test" });
+
+      const result = await agent.generate({ prompt: "How does routing work?" });
+
+      expect(result.steps).toHaveLength(7);
+      expect(result.text).toBe(text);
+      expect(result.finishReason).toBe(finishReason);
+    });
+
     test("should accept additional tools alongside Context7 tools", () => {
       const customTool = tool({
         description: "A custom test tool",
@@ -150,10 +197,19 @@ describe("@upstash/context7-tools-ai-sdk", () => {
       expect(SYSTEM_PROMPT.length).toBeGreaterThan(0);
     });
 
-    test("should export AGENT_PROMPT", () => {
-      expect(AGENT_PROMPT).toBeDefined();
-      expect(typeof AGENT_PROMPT).toBe("string");
-      expect(AGENT_PROMPT).toContain("Context7");
+    test("AGENT_PROMPT names both inputs in the resolver step", () => {
+      const resolver = AGENT_PROMPT.split("\n\n").find((step) => step.includes("resolveLibraryId"));
+      expect(resolver).toBeDefined();
+      expect(resolver).toMatch(/\blibraryName\b/);
+      expect(resolver).toMatch(/\bquery\b/);
+    });
+
+    test("AGENT_PROMPT skips resolution for both explicit ID formats", () => {
+      const directLookup = AGENT_PROMPT.split("\n\n").find((step) => step.includes("/org/project"));
+      expect(directLookup).toBeDefined();
+      expect(directLookup).toMatch(/\/org\/project\b(?!\/)/);
+      expect(directLookup).toContain("/org/project/version");
+      expect(directLookup).toMatch(/\bskip\b/i);
     });
 
     test("should export RESOLVE_LIBRARY_ID_DESCRIPTION", () => {

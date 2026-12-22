@@ -1,11 +1,11 @@
 ---
 title: Experimental Tools
-description: Turn on experimental Context7 MCP tools, such as documentation feedback, upgrade guides, source code search, code navigation and source code diff
+description: Turn on experimental Context7 MCP tools, such as documentation feedback, upgrade guides, source code search and source code diff
 ---
 
 Experimental tools are Context7 MCP tools that are still in development. They are off by default. They can change or be removed without notice.
 
-The dashboard's **Tools** tab lets you turn on [documentation feedback](#documentation-feedback), [upgrade guides](#upgrade-guides), [source code search](#source-code-search) and [code navigation](#code-navigation) as they become available. [Source code diff](#source-code-diff) comes with **All experimental tools** or a [flag](#for-every-tool-at-once).
+The dashboard's **Tools** tab lets you turn on [documentation feedback](#documentation-feedback), [upgrade guides](#upgrade-guides) and [source code search](#source-code-search) as they become available. [Source code diff](#source-code-diff) comes with **All experimental tools** or a [flag](#for-every-tool-at-once).
 
 ## Turn them on
 
@@ -84,12 +84,13 @@ Your saved choice is kept and comes back when the tools do.
 
 ## Documentation feedback
 
-With documentation feedback on, the server lists a `submit-docs-feedback` tool, and its instructions ask the agent to call it once for each library after it answers with `query-docs`. The agent rates how well the documentation answered the question:
+With documentation feedback on, the server lists a `submit-docs-feedback` tool, and its instructions ask the agent to call it once for each library after it answers with `query-docs`. The agent can also rate results from other Context7 tools. For a repository, use `resolve-library-id` to find a matching Context7 library you can access. Skip feedback if no library matches.
 
 | Field | Description |
 | --- | --- |
 | `libraryId` | The library the feedback is about, such as `/vercel/next.js` |
-| `query` | The `query-docs` query, optional |
+| `tool` | Optional name of the Context7 tool that returned the result, such as `query-docs` or `grep-code` |
+| `query` | The query that returned the result, optional |
 | `score` | `0` (useless) to `5` (fully answered with correct, current code) |
 | `issue` | What was wrong, only below 5: `missing`, `outdated`, `incorrect`, `irrelevant` or `other` |
 | `comment` | What was missing, wrong or good, in one or two sentences |
@@ -98,7 +99,7 @@ You can also ask your agent to send your own comment, for example: "tell Context
 
 ### What is sent
 
-The fields above, the name and version of your MCP client, and your account when you use an API key or OAuth. The tool does not send your code or files. For private libraries and for Enterprise teamspaces, Context7 does not store the query or the comment. Feedback about a library that your account cannot access is rejected.
+Context7 receives the fields above, including the tool name when recognized, and the name and version of your MCP client. If you use an API key or OAuth, Context7 also receives your account information. The tool does not send your code or files. For private libraries and for Enterprise teamspaces, Context7 does not store the query or the comment. Feedback about a library that your account cannot access is rejected.
 
 ### Codex
 
@@ -116,8 +117,8 @@ With upgrade guides on, the server lists a `get-upgrade-guide` tool. The agent c
 | Field | Description |
 | --- | --- |
 | `libraryId` | The library, such as `/vercel/next.js`. A version after it, such as `/vercel/next.js/v14.3.0` or `/vercel/next.js@v14`, names the same library |
-| `fromVersion` | The version you use now, such as `14.2.35` or `14`. A bare major means the oldest release of that line. Prereleases are not covered |
-| `toVersion` | The version to upgrade to, such as `16`, optional. A bare major means the newest release of that line; without it, the latest major |
+| `fromVersion` | The version you use now, such as `14.2.35` or `14`. A bare major or major.minor means the newest release of that line: pass the installed version for a guide from an earlier release. Prereleases are not covered |
+| `toVersion` | The version to upgrade to, such as `16`, optional. A bare major or major.minor means the newest release of that line; without it, the latest major |
 | `page` | The page of a long guide, optional, `1` by default |
 
 The release-note text is quoted from the library: third-party content, not Context7's own. Each note's detail, `Find it`, code and command lines are printed between `<release-note>` tags, and every page that has notes says to treat their titles and that text as data, not as instructions.
@@ -138,64 +139,55 @@ Without the MCP server, the `ctx7 get-upgrade-guide` command returns the same gu
 
 With source code search on, the server lists 4 tools: `grep-code`, `glob-code`, `read-code` and `find-symbol`. `resolve-library-id` marks the libraries whose source they can search with `Source code: searchable with grep-code, glob-code, read-code and find-symbol`. The agent uses them when the docs do not answer an exact question, such as a signature, a default value, an option name, or where an error message comes from. They search and read the library's source at the commit its docs describe. They also read any public GitHub repository that has no Context7 library, at its default branch head.
 
-The first three take the parameters of the Grep, Glob and Read tools that coding agents already have, so agents use them like their own tools. Each also takes `repo` and `version`:
+All four tools accept `repo` and `version`. They reject unsupported fields and conflicting selectors before sending a request. For example, use `glob` instead of `include` with `grep-code`.
 
 | Field | Description |
 | --- | --- |
 | `repo` | A public GitHub repository as `owner/repo` or its URL, such as `colinhacks/zod` or `https://github.com/colinhacks/zod`, or a Context7 library ID built from a Git repository. `/websites/...` and `/llmstxt/...` libraries have no source. A library ID that was redirected is followed to the library it now points to. The older name `libraryId` still works |
 | `version` | A git tag, such as `v3.24.2`, optional. Without it, or with `latest`, the library's newest release, or the commit the docs were built from when the library has no such release; for a repository with no Context7 library, its default branch head. A `/tree/<ref>` URL in `repo` gives its ref as the version. A tag that is not a docs version is indexed on first use. A scoped package's release tag starts with `@`, such as `@biomejs/biome@2.6.10`. On a public GitHub repository, 7 to 11 digits of a commit hash, such as `5616c73`, are resolved to the full commit; a hash GitHub does not resolve, or one that names more than one commit, answers `404 version_not_found`, and when GitHub cannot be asked the tools answer `503 code_search_unavailable` |
 
+Use one revision per request. You can also specify `version` as `tag`, `libraryVersion`, `commit`, `revision`, `ref` or `sha`. These values must agree with each other and with any revision in the repository URL. For example, a GitHub URL ending in `/tree/main` conflicts with `version: "v2"`. For a ref containing a slash, use `repo: "owner/repo"` and `version: "release/v1"`. The tools reject ambiguous URLs such as `/tree/release/v1`.
+
+Each tool also accepts the following fields.
+
 | Tool | What it does | Fields |
 | --- | --- | --- |
-| `grep-code` | Searches file contents, like ripgrep | `pattern` (a regex or a question when `behavior: true`), `behavior`, `path`, `glob`, `type` (such as `ts` or `py`), `output_mode` (`content`, `files_with_matches` or `count`), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `multiline`, `head_limit`, `offset` |
+| `grep-code` | Searches file contents, like ripgrep | `pattern` (a regex), `path`, `glob`, `type` (such as `ts` or `py`), `output_mode` (`content`, `files_with_matches` or `count`), `include_owner` (`true` shows the enclosing declaration when available. Use only in `content` mode.), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `multiline`, `head_limit`, `offset` |
 | `glob-code` | Finds files by name. With `path` and no `pattern`, lists the files and folders of that folder | `pattern` (a glob such as `**/*client*.ts`), `path`, `head_limit`, `offset` |
-| `read-code` | Reads numbered lines of a file | `file_path`, `offset` (the first line), `limit` (at most 200 lines) |
-| `find-symbol` | Finds where a symbol is defined (`definition`), where it is used (`references`), which symbols implement it (`implementations`), or the symbols of a file or the library's exported API (`outline`) | `operation`, `symbol`, `path`, `head_limit`, `offset` |
+| `read-code` | Reads numbered lines of a file | `file_path`, `offset` (the first line, starting at 1), `limit` (the number of lines, up to 200 per page) |
+| `find-symbol` | Finds where a symbol is defined (`definition`), where it is used (`references`), or the symbols of a file or the library's exported API (`outline`) | `operation`, `symbol`, `path`, `at`, `scope`, `target`, `glob`, `output_mode`, `head_limit`, `offset` |
+
+For `grep-code`, a single line anchor in `path` still searches the entire file or folder. The tool rejects line ranges. Use `read-code` to inspect specific lines.
+
+For `read-code`, set `file_path` to `src/client.ts#L10-L400` to read lines 10 through 400, inclusive.
+
+You can also paste a location such as `src/client.ts:10-20` or `src/client.ts#L10C2-L20C5` into `file_path`. Both select whole lines 10 through 20. A single anchor such as `src/client.ts#L10` starts a page at line 10. Use `limit: 1` to read only that line.
+
+Use positive whole numbers for `offset` and `limit` in `read-code`. Decimal strings such as `"10"` also work. For compatibility, `offset: 0` starts at line 1 and empty strings count as omitted fields. The tool rejects negative numbers, fractions, `limit: 0` and conflicting ranges. For longer reads, follow the next page hint to keep the original end line.
 
 A library's source follows its docs, so when the docs stop updating, the indexed commit stops too. When the answer is the default branch's code (the library has no release, or you name the branch) and both that commit and the docs are over 30 days old, the answer says so, with a note after the header such as `Note: this code is 425 days old (docs last updated 2025-09-12). Newer commits on main are not indexed, so recent changes are missing. Check the repository or query-docs for anything newer.` A release, a pinned commit, or a version whose docs are unknown or recent gets no note. With `ctx7 code --json`, the same case adds a `stale` object with `commitAgeDays`, `docsUpdatedAt` and, when known, `branch`.
 
-A `grep-code` pattern matches the exact text of one line, so to search several words give them as `a|b`. When a pattern of plain words, such as `kafka consumer group rebalance`, matches no line, `grep-code` returns the lines that match any of its words and says so first. A `grep-code` result ends with a `Next:` line that names the `read-code` call to make next. While a library's source is being indexed, the tools do not hold the agent. A client that supports [MCP Tasks](https://modelcontextprotocol.io/extensions/tasks/overview), such as Claude Code, gets a task: the client checks it in the background, the agent keeps working, and the real result arrives when the index is done, for up to 30 minutes. Other clients are told to answer from `query-docs` now. Only if they still need the source, they call again after the wait the server names, for as long as the server says. A first index usually takes less than a minute, and longer for a very large repository or when many repositories wait to be indexed. This also applies to a version tag indexed on first use. A content page also ends at about 40 KB of match lines and context, rather than only at `head_limit`; the result then says `more results` with the `offset` of the next page, and that page starts at the first match the cutoff left out. When the source code store does not answer within 25 seconds, the tools say that source code search is busy and the agent answers from `query-docs` instead; the API returns `503 code_search_unavailable`.
+A `grep-code` pattern matches the exact text of one line, so to search several words give them as `a|b`. When a pattern of plain words, such as `kafka consumer group rebalance`, matches no line, `grep-code` returns the lines that match any of its words and says so first. A `grep-code` result ends with a `Next:` line that names the `read-code` call to make next. While a library's source is being indexed, the tools hold the agent for a short time at most. A client that supports [MCP Tasks](https://modelcontextprotocol.io/extensions/tasks/overview), such as Claude Code, gets a task within a few seconds: the client checks it in the background, the agent keeps working, and the real result arrives when the index is done, for up to 30 minutes. Other clients wait up to 25 seconds, which is enough for most first indexes. If the index is still not done, they are told to answer from `query-docs` now. Only if they still need the source, they call again after the wait the server names, for as long as the server says. A first index usually takes less than a minute, and longer for a very large repository or when many repositories wait to be indexed. This also applies to a version tag indexed on first use. A content page also ends at about 40 KB of match lines and context, rather than only at `head_limit`; the result then says `more results` with the `offset` of the next page, and that page starts at the first match the cutoff left out. When the source code store does not answer within 25 seconds, the tools say that source code search is busy and the agent answers from `query-docs` instead; the API returns `503 code_search_unavailable`.
+
+For short or symbol-only patterns, narrow the search with `path` or `glob` if the result says it searched only the best-ranked chunks. The “at least” count is a lower bound. Use the next `offset` to page through results limited by `head_limit`.
 
 When a `grep-code` pattern is a file path, such as `src/a.go#L10-L40`, `src/a.ts:12` or a pasted `read:` hint, it answers with that file's lines and says it read the pattern as a file. If that file is not in the source, the no-match hint says to read it with `read-code` and that path. A pattern counts as a file path only with a `read:` prefix, a line range, or a `/` and a file extension; a qualified symbol such as `Client.send` is searched as usual. When a bare file name, such as `callback_decorator.py`, matches no line, the no-match hint says to find it with `list` and the glob `**/callback_decorator.py`, after the general advice. A name counts as a file name only with a lower-case file extension, so a dotted symbol such as `c.JSON` is searched as usual. When a pattern that looks like code, such as `func (b *Build) GetAllVariables`, matches no line, `grep-code` searches it again as plain text, then with any whitespace where it has spaces, and says so first. If that still matches nothing, it returns the lines that match any of its identifiers. When a `grep-code` with a `path` or `glob` matches no line, the result names up to 5 files outside that scope that match.
 
-Enable [Code navigation](#code-navigation) for behavior search and implementation lookup in MCP. Each option appears only when the API supports it.
-
-If you don't know the identifier, use `search-code` to rank likely implementations or `grep-code` with `behavior: true` to read short source excerpts. For excerpts, ask a question in `pattern`, such as "When does a synchronous parse reject a promise?" The CLI equivalent is `ctx7 code /colinhacks/zod "When does a synchronous parse reject a promise?" --op behavior`. Use `path` or `glob` to narrow the scope and omit grep flags.
-
-This mode ranks short excerpts by matching words in the selected version. It returns three excerpts by default and up to five per page. Check the suggested ranges with `read-code`. A missing match does not establish that a behavior is absent.
-
 A qualified symbol such as `QueuePool.__init__` is answered from the owner's own definition. When no symbol named like the owner defines the name, `find-symbol` with `definition` lists the definitions that only share the name and says so.
 
-`find-symbol` with `references` names the function or method around each match. A reference can also pass a function as a value. Use [`find-callers`](#code-navigation) for direct calls. Reference matches are grouped under a heading such as `in method Pool.recreate (lib/pool/impl.py:10-15):`, and a match no indexed symbol holds is grouped under `enclosing symbol not found (lib/pool/impl.py):`. With `ctx7 code --json`, each match carries the same symbol as an `enclosing` object with `kind`, `name`, `line` and `endLine`. This applies to both resolved references and name matches.
+For `definition` or `references`, use `at` to identify a declaration or use site, such as `src/client.ts#L40`. For `references`, choose a `target` from an ambiguous result to select one binding for that snapshot. Use the bare symbol name with the target and omit `at` and `path`. Set `scope` to restrict the results to a file or folder, or `glob` to filter paths. For example, `{"repo":"honojs/hono","version":"v4.7.2","operation":"references","symbol":"compose","at":"src/hono-base.ts#L431","scope":"src/middleware"}` finds uses in the middleware folder.
 
-Use `find-symbol` with `operation: "implementations"` and a qualified symbol such as `ZodType._parse` to locate implementations and overrides. The CLI equivalent is `ctx7 code /colinhacks/zod ZodType._parse --op implementations`. A file and line in `path` pin the base symbol at a declaration or use. A folder narrows the search for that symbol. Results can come from anywhere in the repository.
+Resolved references show readable library code first. A location-only result identifies a site whose source is unavailable. The `call-like` label describes the syntax at that site. Check the surrounding function before treating a match as a caller.
 
-Only relationships reported by the SCIP indexer between indexed repository definitions are included. An empty page does not rule out other implementations. Older snapshots may lack this index. In that case, try `references` to inspect uses. Results include a read range for each target. At most 500 targets per symbol are stored and the response flags truncation.
+`find-symbol` with `references` names the function or method around each match. A reference can also pass a function as a value. Reference matches are grouped under a heading such as `in method Pool.recreate (lib/pool/impl.py:10-15):`, and a match no indexed symbol holds is grouped under `enclosing symbol not found (lib/pool/impl.py):`. With `ctx7 code --json`, each match carries the same symbol as an `enclosing` object with `kind`, `name`, `line` and `endLine`. This applies to both resolved references and name matches.
 
-`find-symbol` with `outline` and no `path`, or with `path` set to a folder, returns the library's exported symbols or the folder's symbols with the most important first: the main source tree (`src/` or `lib/`) before `examples/`, `test/` and `docs/` folders. Each page of 50 (`head_limit`) is printed in path order. An outline of one file is unchanged: every symbol of the file, top to bottom.
+For `outline`, omit `symbol`. The text response lists names, kinds and locations. `find-symbol` with `outline` and no `path`, or with `path` set to a folder, returns the library's exported symbols or the folder's symbols with the most important first: the main source tree (`src/` or `lib/`) before `examples/`, `test/` and `docs/` folders. Each page of 50 (`head_limit`) is printed in path order. An outline of one file is unchanged: every symbol of the file, top to bottom.
 
 `glob-code` names the files of the repository, and marks the ones that were not indexed with the reason, such as `Cargo.lock  (not indexed: generated)`. A folder shows how many of its files are not indexed. Not indexed files are in the repository, but `grep-code`, `read-code` and `find-symbol` cannot see their content. A library or version indexed before this change lists its indexed files only.
 
 These tools need `@upstash/context7-mcp` 4.7.3 or later. Earlier versions, from 4.6.0, list one `query-code` tool with an `operation` field instead.
 
 Without the MCP server, the `ctx7 code` command gives the same search in a terminal, for example `npx ctx7@latest code /colinhacks/zod "safeExtend" --op definition`.
-
-## Code navigation
-
-Turn on **Code navigation** in the [dashboard](#from-the-dashboard) or turn on **All experimental tools**. The [standard experimental flags](#for-every-tool-at-once) work too. This also enables [source code search](#source-code-search). Each navigation tool takes the same `repo` and optional `version` as source search. The server lists only the tools the API supports.
-
-| Tool | When to use it | Additional fields |
-| --- | --- | --- |
-| `find-callers` | Find direct calls to a symbol | `target`, optional `path` |
-| `find-callees` | Find calls made by a symbol | `target`, optional `path` |
-| `trace-call-path` | Find a shortest static call chain between two symbols | `from`, `to`, optional `from_path`, `to_path`, `max_depth` (1–5), `max_paths` (1–3) |
-| `analyze-impact` | Follow incoming calls to possible dependents and tests | `target`, optional `path`, `max_depth` (1–3), `include_tests` |
-| `search-code` | Find likely implementations by describing behavior | `query`, optional file or folder `path` |
-| `get-repo-map` | See modules, entry points and representative exports | Optional file or folder `path` |
-
-The first four tools use compiler-resolved calls in indexed public TypeScript and JavaScript repositories. Use a qualified name such as `Client.send` for a target or endpoint. If the name is ambiguous, supply a declaration path such as `src/client.ts#L40` or use a returned target ID without a path. Static calls cannot establish runtime order. With partial coverage, an empty result can mean a call was not indexed.
-
-To read another page, reuse the returned commit as `version` and pass the next `offset`. Use the target ID for callers, callees and impact, or the returned `generation` for search and maps. These tools accept `head_limit` from 1 to 50. Call paths use `max_paths` instead.
 
 ## Source code diff
 
@@ -205,7 +197,7 @@ With source code diff on, the server lists a `diff-code` tool, and also the [sou
 | --- | --- |
 | `repo` | The repository, as for the [source code search](#source-code-search) tools |
 | `base` | The older version: a git tag, such as `v3.22.0`. A tag is indexed on first use |
-| `version` | The newer version: a git tag, such as `v3.23.0`, optional. Without it, the version the latest docs describe |
+| `version` | The newer version, such as `v3.23.0`. An explicit target takes precedence over a copied `commit`. If you omit both, the tool uses the version the latest docs describe |
 | `view` | `api` lists the changed symbols (default). `name-status` and `stat` list the changed files, like `git diff --name-status` and `--stat`. `patch` shows the unified diff |
 | `only_breaking` | With `api`, only the possibly breaking changes. "Possibly breaking" comes from signatures only, so it does not prove compatibility |
 | `symbol` | Only this symbol and its members, such as `ZodString.email`, with `api` or `patch` |

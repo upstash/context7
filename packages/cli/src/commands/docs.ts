@@ -375,7 +375,16 @@ async function codeCommand(
         ? CODE_LIMITS.implementationsHeadLimit
         : CODE_LIMITS.headLimit
   );
-  const offset = wholeNumber(options.offset, "--offset", CODE_LIMITS.offset);
+  // Check the digits before Number() can round a large fraction to an integer.
+  if (op === "list" && options.offset !== undefined && !/^\d+$/.test(options.offset.trim())) {
+    log.error("--offset must be a nonnegative decimal integer for --op list.");
+    process.exitCode = 1;
+    return;
+  }
+  const offset =
+    op === "list"
+      ? wholeNumber(options.offset, "--offset", CODE_LIMITS.listOffset, "reject")
+      : wholeNumber(options.offset, "--offset", CODE_LIMITS.offset);
   if (context === null || headLimit === null || offset === null) return;
   const navigation = op === "behavior" || op === "implementations";
   if (
@@ -594,7 +603,10 @@ export function registerDocsCommands(program: Command): void {
       "--head-limit <n>",
       "Maximum results, 1 to 500 (default: 20; behavior 3 (max 5), implementations 20 (max 50), definition 10, outline 50, list 100)"
     )
-    .option("--offset <n>", "Skip this many results (0 to 10000)")
+    .option(
+      "--offset <n>",
+      "Skip this many results (0 to 10000, or a nonnegative safe integer for --op list)"
+    )
     .option("--json", "Output as JSON")
     .option(
       "--tag <tag>",
@@ -651,11 +663,11 @@ export function registerDocsCommands(program: Command): void {
     .argument("<libraryId>", "Context7 library ID (e.g., /vercel/next.js)")
     .argument(
       "<fromVersion>",
-      "The version the project uses now (e.g., 14.2.35 or 14); a bare major means the oldest release of that line"
+      "The version the project uses now (e.g., 14.2.35 or 14); a bare major or major.minor means the newest release of that line, so pass the installed version for a guide from an earlier release"
     )
     .argument(
       "[toVersion]",
-      "The version to upgrade to (e.g., 16); a bare major means the newest release of that line (default: the latest major)"
+      "The version to upgrade to (e.g., 16); a bare major or major.minor means the newest release of that line (default: the latest major)"
     )
     .option("--page <n>", "Page of a long guide, from 1 (default: 1); each page names the next")
     .option("--json", "Output as JSON")

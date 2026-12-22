@@ -75,6 +75,12 @@ Check out our [project addition guide](https://context7.com/docs/adding-librarie
 >
 > From then on, you'll get Context7's docs in any related conversation without typing anything extra. You can alter the rule to match your use cases.
 
+### Hosted sign-in at the monthly limit
+
+When the monthly anonymous allowance runs out on `https://mcp.context7.com/mcp`, supported clients may offer sign-in during the gradual rollout. Follow the prompt or the steps in the tool reply. Sign-in gives you 1,000 free calls per month.
+
+Use your configured server name if it differs from `context7`. Approve in your browser, then ask the agent to retry if it doesn't resume. If your client doesn't support sign-in, configure a [free API key](https://context7.com/dashboard).
+
 <details>
 <summary><b>Installing via Smithery</b></summary>
 
@@ -1428,19 +1434,13 @@ Context7 MCP provides the following tools that LLMs can use:
   - `libraryId` (required): Exact Context7-compatible library ID (e.g., `/mongodb/docs`, `/vercel/next.js`)
   - `query` (required): The concept to look up, scoped to a single topic
   - `language` (optional): The programming language you write in, used to rank code examples in that language first
+  - `version` (optional): The library version your project uses (e.g., `15.4.3`, `^15.4.3`, or `14`). Context7 returns docs for that version or the closest available match. Omit for the latest docs.
 
 - `grep-code`, `glob-code`, `read-code` and `find-symbol` (experimental): Search and read the source code of a Context7 library at the version its docs describe, or of any public GitHub repository. They take the parameters of the Grep, Glob and Read tools that coding agents have, with `repo` (`owner/repo`, a GitHub URL or a library ID) and an optional `version` (a git tag) added. Listed only when the code tools are on: turn them on at [Dashboard > Settings > MCP Tools](https://context7.com/dashboard?tab=settings) for a signed-in client, or turn on every experimental tool with `--experimental` or `CONTEXT7_EXPERIMENTAL=1` (stdio), or `?experimental=1` on the MCP URL (HTTP).
-  - `grep-code`: ripgrep over the source. With Code navigation enabled and `behavior` available, set `behavior: true` and pass a question in `pattern` to rank source excerpts and omit regex flags. `pattern` (required), `path`, `glob`, `type`, `output_mode` (`content`, `files_with_matches`, `count`), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `multiline`, `head_limit`, `offset`
+  - `grep-code`: ripgrep over the source. For short or symbol-only patterns, narrow the search with `path` or `glob` if the result says it searched only the best-ranked chunks. The “at least” count is a lower bound. Use the next `offset` to page through results limited by `head_limit`. A line anchor in `path` searches the entire file or folder. Use `read-code` for line ranges. `pattern` (required), `path`, `glob`, `type`, `output_mode` (`content`, `files_with_matches`, `count`), `include_owner` (`true` shows the enclosing declaration when available. Use only in `content` mode.), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `multiline`, `head_limit`, `offset`
   - `glob-code`: files by name. `pattern` (a glob such as `**/*client*.ts`), `path`, `head_limit`, `offset`; with `path` and no `pattern`, the files and folders of that folder
-  - `read-code`: numbered lines of a file. `file_path` (required), `offset` (first line), `limit` (at most 200 lines)
-  - `find-symbol`: `operation` `definition`, `references` (resolved with SCIP where indexed), `implementations` (SCIP implementations and overrides when available with Code navigation) or `outline`, with `symbol`, and `path` for a file
-
-- [Code navigation](https://context7.com/docs/howto/experimental-tools#code-navigation) (experimental) includes source search and uses the same `repo` and optional `version`. Enable **Code navigation** in the dashboard or use the standard all-experimental flags above. The server lists only supported tools. Call relationships require an indexed public TypeScript or JavaScript repository and can be incomplete.
-  - `find-callers` and `find-callees` show incoming and outgoing calls for a `target` name or ID. An optional declaration `path` disambiguates names.
-  - `trace-call-path` finds static paths between `from` and `to`, bounded by `max_depth` and `max_paths`.
-  - `analyze-impact` follows callers of a `target` up to `max_depth` hops, with optional test candidates.
-  - `search-code` ranks likely implementations for a behavior `query`. Set `path` to restrict the search. For short excerpts with line ranges, use `grep-code` with `behavior: true` when available.
-  - `get-repo-map` lists modules and exports for a repository or an optional `path`.
+  - `read-code`: numbered lines of a file. `file_path` (required) accepts an inclusive range such as `src/client.ts#L10-L400`. You can also pass `offset` (first line) and `limit` (up to 200 lines per page).
+  - `find-symbol` looks up a `symbol` by name. Use `operation: "definition"` (default) or `"references"`. Set `at` to a use site such as `src/router.ts#L40`, or pass a returned `target` with the bare symbol name and version to select a binding for references. Filter references separately with `scope` (file or folder) or `glob`. For `operation: "outline"`, omit `symbol` and pass a file or folder in `path`, or omit `path` for the exported API.
 
 - `diff-code` (experimental): Compares a repository's source between two git tags: the changed exported symbols (possibly breaking first), the changed files, or the unified diff. `repo` and `base` (the older tag) are required; `version` (the newer tag, default: the docs version), `view` (`api`, `name-status`, `stat`, `patch`), `symbol`, `grep`, `path`, `glob`, `scope` (`package` or `repo`), `only_breaking`, `head_limit` and `offset` are optional. Listed with every experimental tool (`--experimental`, `CONTEXT7_EXPERIMENTAL=1` or `?experimental=1`), or when the signed-in user turned on all experimental tools in the dashboard.
 
@@ -1604,6 +1604,18 @@ Prometheus receives these metric families:
   series include the `context7_mcp_tool_outcome` label)
 - `mcp_server_session_duration` for real stateful stdio sessions (stateless HTTP request transports
   are intentionally excluded)
+- `context7_mcp_catalog_pages_total` counts successful `tools/list` responses, including empty pages.
+  `context7_mcp_catalog_tools_total` counts each known tool once per page by `gen_ai_tool_name`.
+  Compare counters by `context7_mcp_route` and `network_transport`. Repeated listings count again. Cached reads do not reach the server.
+  These counts measure pages sent. They cannot identify unique users or confirm that an agent saw a tool.
+- `context7_mcp_code_request_duration` measures code API calls in seconds. Filter on
+  `context7_code_phase="call"` for initial requests. Live polls use `poll` and saved answers use
+  `stored`. Group by `gen_ai_tool_name`, `context7_code_operation` (operation or diff view), and
+  `context7_code_result`. The result distinguishes `empty` from `indexing`, `index_pending`,
+  `index_failed` and `expired`. Polls use `legacy` when the task does not identify its operation.
+- `context7_mcp_code_task_wait` measures seconds from task creation to the start of a live poll
+  that sees completion or expiry. It includes client polling delays. It excludes stored replays,
+  cancellations and polls without a creation time.
 - `context7_mcp_operations_active`
 - `context7_mcp_subscriptions_active` and `context7_mcp_subscription_duration`
 - `context7_mcp_upstream_requests_total` and `context7_mcp_upstream_request_duration`
