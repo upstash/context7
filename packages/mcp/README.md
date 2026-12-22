@@ -882,8 +882,9 @@ Use these alternatives to run the local Context7 MCP server with other runtimes.
       "command": "deno",
       "args": [
         "run",
-        "--allow-env=NO_DEPRECATION,TRACE_DEPRECATION",
+        "--allow-env",
         "--allow-net",
+        "--allow-read",
         "npm:@upstash/context7-mcp"
       ]
     }
