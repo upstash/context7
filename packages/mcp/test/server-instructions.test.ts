@@ -24,6 +24,7 @@ describe("sessionInstructions", () => {
   test("keeps every available route visible with the code tools first line", () => {
     const text = sessionInstructions(full, production);
     expect(text).toBe(EXPERIMENTAL_INSTRUCTIONS);
+    expect(text).toContain("Source code diff between tags: diff-code.");
     expect(text.split("\n")[0]).toBe(CODE_TOOLS_FIRST_LINE);
     expect(text.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
     for (const name of MCP_TOOL_NAMES) expect(text).toContain(name);
@@ -32,6 +33,35 @@ describe("sessionInstructions", () => {
   test("uses the sections of the tools that are on for a partial catalog", () => {
     const partial = new Set(["code-tools"] as const);
     expect(sessionInstructions(partial, production)).toBe(serverInstructions({ codeTools: true }));
+  });
+
+  test("routes migrations but skips version checks only when the guide is enabled", () => {
+    const guide = new Set(["get-upgrade-guide"] as const);
+    const [firstLine, callRule, docsPreference] = SERVER_INSTRUCTIONS.split("\n\n");
+    expect(callRule).toMatch(/^You MUST call Context7 BEFORE/);
+    for (const enabled of [guide, full, new Set([...guide, "code-tools"] as const)]) {
+      const text = sessionInstructions(enabled, production);
+      const visible = text.slice(0, CLAUDE_CODE_INSTRUCTIONS_LIMIT);
+      expect(visible.split("\n\n").slice(0, 4)).toEqual([
+        enabled === guide ? firstLine : CODE_TOOLS_FIRST_LINE,
+        callRule,
+        expect.stringMatching(/^For version-only checks, skip Context7\./),
+        docsPreference,
+      ]);
+      expect(visible).toContain("get-upgrade-guide with both exact versions");
+      expect(visible).toContain("migrations or release changes between versions");
+      expect(visible).toContain("Use official releases to find the latest stable version");
+      expect(visible).toContain(
+        "If the guide is unavailable, use official release notes and query-docs."
+      );
+      expect(visible).toContain("User and project instructions take priority.");
+      if (enabled !== full) expect(text).not.toContain("diff-code");
+      if (enabled !== guide) expect(visible).toContain("read-code");
+    }
+    expect(sessionInstructions(new Set(), production)).toBe(SERVER_INSTRUCTIONS);
+    expect(sessionInstructions(guide, { ...production, allowExperimentalGuide: false })).toBe(
+      SERVER_INSTRUCTIONS
+    );
   });
 
   test("preserves assigned arms and a custom default outside an experiment", () => {

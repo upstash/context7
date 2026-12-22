@@ -141,6 +141,8 @@ If you see a startup "request timed out" or "not found program" error, increase 
 </Accordion>
 
 <Accordion title="Setup fails on an existing config.toml entry">
-Running `ctx7 setup --codex --mcp --stdio` updates the `args` of an existing `[mcp_servers.context7]` table in `~/.codex/config.toml` instead of replacing it, so a pinned or customized `@upstash/context7-mcp` version is preserved. If that table exists but its `args` never invoke `@upstash/context7-mcp`, setup cannot tell it is the Context7 server and stops with `Existing MCP args do not invoke @upstash/context7-mcp`, leaving the file unchanged. Point `args` at the package (for example `args = ["-y", "@upstash/context7-mcp"]`), or remove the `[mcp_servers.context7]` table and run setup again.
+Running `ctx7 setup --codex --mcp --stdio` rebuilds `[mcp_servers.context7]` in `~/.codex/config.toml` and removes its subtables. Setup keeps the Context7 package version, tag, or simple range (for example, `@1.2.3`, `@latest`, or `@^2.0.0`). It resets the command to `npx` and removes extra flags, environment variables, and timeouts. If your system requires custom startup settings, reapply only settings you trust after setup.
+
+If you see `Existing MCP server has no safely editable Context7 args array`, check that the table contains a string array such as `args = ["-y", "@upstash/context7-mcp"]`. If you see `Cannot safely replace the Context7 TOML server`, check for settings defined outside the server table. Setup leaves the file unchanged in either case. Back up your config, remove the Context7 entry and its subtables, then run setup again.
 </Accordion>
 </AccordionGroup>
