@@ -239,7 +239,7 @@ const absentTargets: OptionalSourceCase[] = [
 ];
 
 const unsafeTargets: SourceCase[] = [
-  ...["evil.tgz", "1-x.tar", "1.2.3+build.TAR.GZ"].map((selector) => ({
+  ...["evil.tgz", "evil.tar-gz", "1-x.tar-gz", "1-x.tar", "1.2.3+build.TAR.GZ"].map((selector) => ({
     name: `archive selector ${selector}`,
     source: `[mcp_servers.context7]\nargs = ["-y","${PACKAGE}@${selector}"]\n`,
   })),
@@ -275,6 +275,14 @@ const unsafeTargets: SourceCase[] = [
   {
     name: "package belongs to another server",
     source: `[mcp_servers.context7]\nargs = ["other-package"]\n\n[mcp_servers.other]\nargs = ["${PACKAGE}"]\n`,
+  },
+  {
+    name: "only a decoy header in multiline instructions",
+    source: `developer_instructions = """
+[mcp_servers.context7]
+args = ["${PACKAGE}"]
+"""
+`,
   },
   {
     name: "target table and args inside a multiline string",
@@ -389,6 +397,16 @@ CONTEXT7_API_URL = "https://example.invalid/api"
     await patchTomlStdioApiKey(writable(configPath), "context7", "NEW");
     expect(await readFile(configPath, "utf-8")).toBe(
       `[mcp_servers.context7]\ncommand = "npx"\nargs = ["-y","${PACKAGE}@1.2.3","--api-key","NEW"]\n${other}`
+    );
+  });
+
+  test.each(['"""', "'''"])("preserves multiline instructions delimited by %s", async (quote) => {
+    const instructions = `developer_instructions = ${quote}\nUse project conventions.\nKeep tests current.\n${quote}\n`;
+    await writeFile(configPath, instructions + `[mcp_servers.context7]\nargs = ["${PACKAGE}"]\n`);
+    expect(await patchTomlStdioApiKey(writable(configPath), "context7", "NEW")).toBe(true);
+    expect(await readFile(configPath, "utf-8")).toBe(
+      instructions +
+        `[mcp_servers.context7]\ncommand = "npx"\nargs = ["-y","${PACKAGE}","--api-key","NEW"]\n`
     );
   });
 

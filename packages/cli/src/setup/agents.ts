@@ -30,8 +30,9 @@ export function stdioPackage(args: unknown): string | undefined {
   const version =
     /^(?:[a-zA-Z][a-zA-Z0-9._-]*|[~^]?\d+(?:\.\d+){0,2}(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?)$/;
   return args.find((arg): arg is string => {
-    // npm treats archive suffixes as local files, even after a package name.
-    if (typeof arg !== "string" || /\.(?:tar|tar\.gz|tgz)$/i.test(arg)) return false;
+    // The wildcard in tar.gz is deliberate. Some npm versions also treat
+    // suffixes like .tar-gz as local archives, even after a package name.
+    if (typeof arg !== "string" || /\.(?:tar|tar.gz|tgz)$/i.test(arg)) return false;
     return (
       arg === STDIO_PACKAGE || (arg.startsWith(prefix) && version.test(arg.slice(prefix.length)))
     );

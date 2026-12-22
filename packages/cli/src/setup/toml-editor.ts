@@ -30,14 +30,17 @@ export async function patchTomlStdioApiKey(
     throw error;
   }
 
-  if (raw.includes('"""') || raw.includes("'''")) {
-    throw new Error("TOML files containing multiline strings are not safely editable");
-  }
-
   const expected = parseConfig(raw);
   const servers = expected.mcp_servers as TomlTable | undefined;
   const existing = servers?.[serverName] as TomlTable | undefined;
-  if (!servers || existing === undefined) return false;
+  if (!servers || existing === undefined) {
+    // The append fallback locates tables by literal header. Never let it
+    // overwrite a matching example inside a string or comment.
+    if (raw.includes(`[mcp_servers.${serverName}]`)) {
+      throw new Error("Cannot safely replace the Context7 TOML server");
+    }
+    return false;
+  }
   const spec = stdioPackage(existing.args);
   if (
     !spec ||
