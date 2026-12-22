@@ -9,6 +9,7 @@ import {
   QUERY_DOCS_TOOL,
   RESOLVE_LIBRARY_ID_TOOL,
   CODE_TOOLS,
+  MCP_TOOL_NAMES,
   DIFF_CODE_TOOL,
   SUBMIT_DOCS_FEEDBACK_TOOL,
   type ExperimentalToolSet,
@@ -19,18 +20,23 @@ import type { ClientContext } from "./types.js";
 export const DOCS_FEEDBACK_INSTRUCTIONS = `After you answer a question with documentation from '${QUERY_DOCS_TOOL}', call '${SUBMIT_DOCS_FEEDBACK_TOOL}' once for that library with a score from 0 to 5 and a short comment on the docs. The user turned on this experimental tool to collect this feedback.`;
 
 const docsFeedbackSchema = z.object({
+  tool: z
+    .enum(MCP_TOOL_NAMES.filter((name) => name !== SUBMIT_DOCS_FEEDBACK_TOOL))
+    .optional()
+    .catch(undefined)
+    .describe("The tool whose result you are rating. Omit if unknown."),
   libraryId: z
     .string()
     .describe(
-      "The Context7-compatible library ID the feedback is about, as passed to 'query-docs' (e.g., '/vercel/next.js')."
+      "The ID of a Context7 library you can access (e.g., '/vercel/next.js'). For a repository, use the matching ID from 'resolve-library-id'. Skip feedback if no library matches."
     ),
-  query: z.string().optional().describe("The 'query-docs' query the feedback is about."),
+  query: z.string().optional().describe("The query that produced the result."),
   score: z
     .number()
     .int()
     .min(0)
     .max(5)
-    .describe("How well the docs answered the question, from 0 (useless) to 5 (fully)."),
+    .describe("How well the result answered the question, from 0 (useless) to 5 (fully)."),
   issue: z
     .enum(["missing", "outdated", "incorrect", "irrelevant", "other"])
     .optional()
@@ -113,10 +119,10 @@ export function registerExperimentalTools(
       {
         title: "Submit Documentation Feedback",
         ...(toolMeta && { _meta: toolMeta }),
-        description: `Sends feedback on documentation that 'Query Documentation' returned, so Context7 can fix its docs.
+        description: `Sends feedback on a Context7 result. Set tool to the name of the tool that returned it.
 
-Call it once after you used the documentation of a library to answer a question:
-- score: how well the docs answered it, from 0 (useless) to 5 (fully answered with correct, current code).
+Call it once after using a library result to answer a question:
+- score: how well the result answered it, from 0 (useless) to 5 (fully answered with correct, current code).
 - issue: what was wrong, only when the score is below 5: 'missing' (the docs do not cover it), 'outdated' (they describe an old version), 'incorrect' (the code or facts are wrong), 'irrelevant' (the results were about something else) or 'other'.
 - comment: what was missing or wrong, or what was good, in one or two sentences. When the user comments on the documentation, pass on their words.
 

@@ -359,6 +359,40 @@ describe("getCodeTask", () => {
     );
   });
 
+  test("respects the throttle delay and stops if it outlasts the task", async () => {
+    for (const delay of [59, 600, 3600]) {
+      fetchMock.mockResolvedValueOnce(
+        Response.json(
+          { error: "rate_limited", message: "Too many requests." },
+          { status: 429, headers: { "Retry-After": String(delay) } }
+        )
+      );
+      expect(await poll(60)).toMatchObject(
+        delay < 3600
+          ? {
+              status: "working",
+              pollIntervalMs: delay * 1000,
+              statusMessage: "Too many requests. Continue with query-docs meanwhile.",
+            }
+          : { status: "completed" }
+      );
+    }
+  });
+
+  test("bounds the throttle message and gives query-docs advice once", async () => {
+    for (const message of ["Too many requests. Use query-docs while you wait.", "x".repeat(500)]) {
+      fetchMock.mockResolvedValueOnce(
+        Response.json(
+          { error: "rate_limited", message },
+          { status: 429, headers: created({ "Retry-After": "60" }) }
+        )
+      );
+      const view = await poll(60);
+      expect(view.statusMessage!.length).toBeLessThanOrEqual(300);
+      expect(view.statusMessage!.match(/query-docs/g)).toHaveLength(1);
+    }
+  });
+
   test("waits on after the API's per-caller rate limit", async () => {
     fetchMock.mockResolvedValue(
       Response.json(
@@ -526,6 +560,76 @@ describe("over MCP", () => {
       { name: "grep-code", tasks }
     );
   const calledUrl = () => new URL(String(fetchMock.mock.calls[0]![0]));
+
+  test("advertises safe integer offsets for glob-code only", async () => {
+    const { result } = await rpc("tools/list", {});
+    const tools = result?.tools as { name: string; inputSchema: unknown }[];
+    for (const name of ["glob-code", "grep-code", "find-symbol"]) {
+      expect(tools.find((tool) => tool.name === name)?.inputSchema).toMatchObject({
+        properties: {
+          offset: {
+            type: "integer",
+            minimum: 0,
+            maximum: name === "glob-code" ? Number.MAX_SAFE_INTEGER : 10_000,
+          },
+        },
+      });
+    }
+  });
+
+  test.each([
+    [0, null],
+    [10_001, "10001"],
+    [" 0010500 ", "10500"],
+    [Number.MAX_SAFE_INTEGER, "9007199254740991"],
+  ] as const)(
+    "forwards glob-code offset %s without repeating a previous page",
+    async (offset, expected) => {
+      fetchMock.mockResolvedValueOnce(result200());
+      const name = "glob-code";
+      await rpc(
+        "tools/call",
+        { name, arguments: { repo: "a/b", offset, head_limit: 0 } },
+        { name }
+      );
+      const query = calledUrl().searchParams;
+      expect(query.get("operation")).toBe("list");
+      expect(query.get("large_list_offsets")).toBe("true");
+      expect(query.get("offset")).toBe(expected);
+      expect(query.get("head_limit")).toBe("500");
+    }
+  );
+
+  test.each([
+    -1,
+    1.5,
+    "1.5",
+    "1e3",
+    "9007199254740990.1",
+    "bad",
+    Number.MAX_SAFE_INTEGER + 1,
+    "9007199254740993",
+  ])("rejects invalid glob-code offset %s before fetching", async (offset) => {
+    const name = "glob-code";
+    const { result } = await rpc(
+      "tools/call",
+      { name, arguments: { repo: "a/b", offset } },
+      { name }
+    );
+    expect(result?.isError).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test.each(["grep-code", "find-symbol"])("keeps the offset cap for %s", async (name) => {
+    fetchMock.mockResolvedValueOnce(result200());
+    await rpc(
+      "tools/call",
+      { name, arguments: { repo: "a/b", pattern: "serve", offset: 10_001 } },
+      { name }
+    );
+    expect(calledUrl().searchParams.has("large_list_offsets")).toBe(false);
+    expect(calledUrl().searchParams.get("offset")).toBe("10000");
+  });
 
   test("rejects behavior search, which only the removed code navigation group had", async () => {
     const { result } = await rpc(
