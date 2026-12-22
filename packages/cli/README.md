@@ -33,6 +33,8 @@ ctx7 setup --pi
 ctx7 setup --t3
 ```
 
+Grok Build (formerly Cursor) uses `--cursor` and the existing `.cursor` paths.
+
 T3 Code uses its providers’ configuration. `ctx7 setup --t3` configures both Claude Code
 and Codex; use `--claude` or `--codex` to configure just one. This also affects those
 providers outside T3 Code. `ctx7 remove --t3` removes their Context7 setup. Both
@@ -130,7 +132,7 @@ ctx7 get-upgrade-guide /colinhacks/zod 3.24.2
 ctx7 get-upgrade-guide /vercel/next.js 14 16 --page 2
 ```
 
-A bare major such as `14` means the oldest release of that line as the start and the newest as the target. Without a target version, the guide goes to the latest major. A long guide comes in pages; page 1 starts with what is needed to migrate and says what the next pages hold. The first request for a pair of versions can take a few minutes while the guide is prepared: the command then exits with code 75 and says when to run it again. Guides are prepared for the most used libraries; for any other library the command says that its guide is not prepared yet.
+A bare major or major.minor such as `14` means the newest release of that line, as the start and as the target; pass the installed version, such as `14.2.10`, for a guide from an earlier release. Without a target version, the guide goes to the latest major. A long guide comes in pages; page 1 starts with what is needed to migrate and says what the next pages hold. The first request for a pair of versions can take a few minutes while the guide is prepared: the command then exits with code 75 and says when to run it again. Guides are prepared for the most used libraries; for any other library the command says that its guide is not prepared yet.
 
 ### Setup
 
@@ -235,7 +237,7 @@ The CLI automatically detects which AI coding agents you have installed and conf
 | ------------------------------------------------------------------- | ----------------- |
 | Universal (Amp, Codex, Gemini CLI, GitHub Copilot, OpenCode + more) | `.agents/skills/` |
 | Claude Code                                                         | `.claude/skills/` |
-| Cursor                                                              | `.cursor/skills/` |
+| Grok Build (formerly Cursor)                                        | `.cursor/skills/` |
 | VS Code                                                             | `.agents/skills/` |
 | Devin                                                               | `.devin/skills/`  |
 | GitHub Copilot CLI                                                  | `.agents/skills/` |

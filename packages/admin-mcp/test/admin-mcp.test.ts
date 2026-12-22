@@ -785,6 +785,40 @@ test("docs7_get_agent_runs leaves out older Build Fix runs", async () => {
   expect(body.data.map((run: { id: string }) => run.id)).toEqual(["fix-1"]);
 });
 
+test("get_library_insights reads the library's insights route", async () => {
+  apiReply = () => ({ body: { library: "/acme/docs", plan: "free" } });
+  const result = await (
+    await connect()
+  ).callTool({
+    name: "get_library_insights",
+    arguments: { teamspace: TS, library_id: "acme/docs" },
+  });
+  expect(result.isError).toBeFalsy();
+  expect(apiCalls.at(-1)).toMatchObject({
+    method: "GET",
+    path: `/v2/teamspaces/${TS}/libraries/acme/docs/insights`,
+  });
+});
+
+test("a plan_required refusal says what the owner can do", async () => {
+  apiReply = () => ({
+    status: 403,
+    body: {
+      error: "plan_required",
+      message: "Library insights are available on the Pro plan.",
+    },
+  });
+  const result = await (
+    await connect()
+  ).callTool({
+    name: "get_library_insights",
+    arguments: { teamspace: TS, library_id: "acme/docs" },
+  });
+  expect(result.isError).toBe(true);
+  expect(text(result)).toContain("plan_required");
+  expect(text(result)).toContain("https://context7.com/plans");
+});
+
 test("get_library_benchmarks gives the lowest scores first", async () => {
   apiReply = () => ({
     body: {

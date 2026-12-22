@@ -16,6 +16,11 @@ import type { InstructionsVariant } from "./types.js";
 
 const METER_NAME = "io.github.upstash.context7.mcp";
 const DURATION_BUCKETS_SECONDS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60];
+// Code calls cluster around 100–200 ms. Keep the extra series local to this histogram.
+const CODE_REQUEST_SECONDS = [
+  0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.125, 0.15, 0.2, 0.25, 0.35, 0.5, 0.75, 1, 1.5, 2.5, 5, 10,
+  30, 60,
+];
 const TIMEOUT_ERROR_CODES = new Set([
   "ETIMEDOUT",
   "UND_ERR_BODY_TIMEOUT",
@@ -46,7 +51,7 @@ function createInstruments() {
     codeRequestDuration: meter.createHistogram("context7.mcp.code.request.duration", {
       description: "Duration of code API calls and task polls, including response processing",
       unit: "s",
-      advice: { explicitBucketBoundaries: DURATION_BUCKETS_SECONDS },
+      advice: { explicitBucketBoundaries: CODE_REQUEST_SECONDS },
     }),
     codeTaskWait: meter.createHistogram("context7.mcp.code.task.wait", {
       description: "Time from task creation to a live poll that observes completion or expiry",

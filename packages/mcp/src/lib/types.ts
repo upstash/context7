@@ -1,8 +1,5 @@
-import type {
-  ResolvedExperimentalTools,
-  NavigationOperation,
-  ToolCallOutcome,
-} from "./tool-names.js";
+import type { QuotaSignIn } from "./auth/quota-sign-in.js";
+import type { ExperimentalToolSet, ToolCallOutcome } from "./tool-names.js";
 import type { TeamMember } from "./team-skills-snapshot.js";
 
 export interface SearchResult {
@@ -20,7 +17,10 @@ export interface SearchResult {
   source?: string;
 }
 
+export type SignInSignal = "nudge" | "quota" | "invalid-key";
+
 export interface SearchResponse {
+  signIn?: SignInSignal;
   error?: string;
   results: SearchResult[];
   searchFilterApplied?: boolean;
@@ -37,6 +37,7 @@ export type ContextRequest = {
 };
 
 export type ContextResponse = {
+  signIn?: SignInSignal;
   data: string;
   outcome: ToolCallOutcome;
   /** Set on a code tool answer while the source is being indexed (the API's 202). */
@@ -54,10 +55,8 @@ export type ContextResponse = {
 
 export const CODE_OPERATIONS = [
   "grep",
-  "behavior",
   "definition",
   "references",
-  "implementations",
   "outline",
   "read",
   "list",
@@ -70,17 +69,9 @@ export type CodeRequest = {
   libraryId: string;
   /** A git tag, or a commit from a result header. A version suffix on libraryId also works. */
   version?: string;
-  operation?: CodeOperation | NavigationOperation;
+  operation?: CodeOperation;
   scope?: string;
   target?: string;
-  to?: string;
-  to_path?: string;
-  max_depth?: number;
-  max_paths?: number;
-  include_targets?: boolean;
-  view?: "sites";
-  include_tests?: boolean;
-  generation?: string;
   pattern?: string;
   fixed_strings?: boolean;
   ignore_case?: boolean;
@@ -92,6 +83,7 @@ export type CodeRequest = {
   word_regexp?: boolean;
   multiline?: boolean;
   multiline_dotall?: boolean;
+  include_owner?: boolean;
   output_mode?: (typeof CODE_OUTPUT_MODES)[number];
   head_limit?: number;
   offset?: number;
@@ -146,6 +138,13 @@ export interface ClientContext {
   plugin?: string;
   mcpEndpoint?: "/mcp" | "/mcp/oauth" | "/mcp/ema";
   mcpAuthMode?: "observe" | "required";
+  offerAccountLinking?: boolean;
+  hostedQuota?: {
+    policy: QuotaSignIn;
+    challenge: () => void;
+  };
+  /** Set only by eligible anonymous documentation lookups. */
+  lazyAuth?: "offered" | "control" | "1";
   transport?: "stdio" | "http";
   sessionId?: string;
   /** The client's own conversation ID from the tool call's `_meta`; sent for analytics only. */
@@ -155,12 +154,9 @@ export interface ClientContext {
    * `X-Context7-Experimental: 1` so the app counts experimental use. With the code tools on,
    * `X-Context7-Code-Tools: 1` too.
    */
-  experimentalTools?: ResolvedExperimentalTools;
+  experimentalTools?: ExperimentalToolSet;
   /** The caller's arm in the server instructions A/B test; sent on API calls (see encryption.ts). */
   instructionsArm?: InstructionsArm;
   /** The caller in its teamspace (`teamMemberOf`), whose skills are served next to context7-mcp. */
   teamMember?: TeamMember;
-  /** Mutable: set by the upstream API layer when the backend signals the
-   *  client should be prompted to sign in. Read by the auth-prompt wrapper. */
-  shouldPrompt?: boolean;
 }

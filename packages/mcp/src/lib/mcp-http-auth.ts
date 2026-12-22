@@ -1,5 +1,5 @@
 import { BlockList, isIP } from "node:net";
-import type { Request, Response } from "express";
+import type { Request, Response as ExpressResponse } from "express";
 import {
   EMA_AUTH_SERVER_URL,
   EMA_ISSUER,
@@ -214,17 +214,29 @@ function protectedResourceMetadataUrl(endpoint: McpEndpoint): string {
 }
 
 export function setBearerChallenge(
-  res: Response,
+  res: ExpressResponse,
   endpoint: McpEndpoint,
   errorDescription?: string
 ): void {
+  res.set("WWW-Authenticate", bearerChallenge(endpoint, errorDescription));
+}
+
+export function bearerChallenge(endpoint: McpEndpoint, errorDescription?: string): string {
   const parameters = [`resource_metadata="${protectedResourceMetadataUrl(endpoint)}"`];
   if (errorDescription) {
     const description = errorDescription.replace(/["\\]/g, "");
     parameters.unshift(`error="invalid_token"`, `error_description="${description}"`);
   }
-  res.set("WWW-Authenticate", `Bearer ${parameters.join(", ")}`);
+  return `Bearer ${parameters.join(", ")}`;
 }
+
+const oauthScopes = ["profile", "email"];
+
+// ChatGPT discovers optional account linking at tools/list, before we know which
+// client will call the tool. A list with this hint is private.
+export const hostedToolAuth = {
+  securitySchemes: [{ type: "noauth" }, { type: "oauth2", scopes: oauthScopes }],
+};
 
 /**
  * Anthropic's published egress range for Claude's hosted connectors
@@ -293,7 +305,7 @@ export function protectedResourceMetadata(
         : options.emaFirst
           ? [EMA_AUTH_SERVER_URL, OAUTH_AUTH_SERVER_URL]
           : Array.from(new Set([OAUTH_AUTH_SERVER_URL, EMA_ISSUER])),
-    scopes_supported: ["profile", "email"],
+    scopes_supported: oauthScopes,
     bearer_methods_supported: ["header"],
   };
 }

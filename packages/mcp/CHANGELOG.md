@@ -1,5 +1,44 @@
 # @upstash/context7-mcp
 
+## 4.9.16
+
+### Patch Changes
+
+- fd821b0: Gradually offer sign-in to supported clients when a hosted documentation lookup hits the monthly anonymous limit. Compatible clients can prompt for OAuth, and terminal users get instructions for their client.
+- 9d04126: Offer browser sign-in on supported local clients when a documentation lookup reaches the anonymous monthly limit. All local MCP clients sharing the saved teamspace key can reuse it for tool discovery and calls.
+- 5f04eb8: Code tool fixes: a code task whose final answer is a 404, such as a path that is not indexed, now returns that answer instead of "Unknown task". `head_limit` 0 returns the largest page instead of one result. The "being indexed" answer no longer says that every code tool call gives the same result. The CLI syntax in the API's hints is removed.
+- 6ec8a6d: Agents can identify the tool they rate in submit-docs-feedback.
+- 17923a3: Clarify when to narrow a short or symbol-only `grep-code` search and when to request the next page with `offset`.
+- eb3cdad: Allow `glob-code` to follow file list offsets above 10,000 without repeating a page. Reject invalid offsets before sending a request.
+- 23753b3: The code tools wait up to 25 seconds, instead of 5, for a library source that is indexed on first use, so most first calls return the source instead of "being indexed". A client that supports MCP Tasks still gets its task within 5 seconds. When the API limits a caller's code requests, the answer now says how long to wait before a call can succeed.
+- a35e380: Source tasks respect the retry delay when the API limits polling.
+
+## 4.9.15
+
+### Patch Changes
+
+- b7ede8a: Allow experimental `grep-code` users to set `include_owner` to show enclosing declarations for matching lines when available.
+- bc644c3: Keep experimental source tools on the requested repository, revision and file. Report conflicting selectors and unsupported grep options. Preserve full read ranges so the API can suggest the next page after 200 lines.
+- 4bdf23e: Remove the experimental code navigation tools: `find-calls`, `find-callers`, `find-callees`, `trace-call-path`, `search-code`, `analyze-impact` and `get-repo-map`. The source code tools `grep-code`, `glob-code`, `read-code` and `find-symbol` stay. The `behavior` search of `grep-code` and the `implementations` operation of `find-symbol` came only with code navigation, so they go too. A saved `code-navigation` choice now turns on these source code tools.
+- 368e827: Describe a bare major or major.minor `fromVersion` and `toVersion` of the upgrade guide as the newest release of that line, as the API reads them
+- 5d81787: Reject invalid repository selectors and conflicting revisions before a code lookup. The experimental `grep-code` tool now rejects line ranges in `path` and directs callers to `read-code`.
+
+## 4.9.14
+
+### Patch Changes
+
+- 42c2d12: Measure MCP code request latency with finer Prometheus buckets between 50 ms and 2.5 seconds.
+- c2b859d: Guide agents to the right tool for each question when the full experimental catalog is enabled.
+
+## 4.9.13
+
+### Patch Changes
+
+- 902ba20: Report successful tool listings and the known tools they contain in Prometheus.
+- 699edbf: Use `view: "sites"` on experimental `analyze-impact` to inspect individual calls. Set `include_targets: true` on `search-code` to follow graph links from lexical results.
+- c224571: Attribute MCP requests on /mcp/oauth to the OAuth route in telemetry.
+- 5b93b67: Validate find-symbol options and let agents select a reference target independently of the files they search.
+
 ## 4.9.12
 
 ### Patch Changes

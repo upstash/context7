@@ -1,20 +1,21 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { navigationInstructions } from "../src/lib/code-navigation.js";
 import { Client } from "@modelcontextprotocol/client";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/client/stdio";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
-import { readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { execSync } from "node:child_process";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createDecipheriv, createHash, createHmac } from "node:crypto";
 import http from "node:http";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import { createInstructionsExperiment } from "../src/lib/instructions-experiment.js";
 import type { InstructionsVariant } from "../src/lib/types.js";
 import {
   CLAUDE_CODE_INSTRUCTIONS_LIMIT,
+  EXPERIMENTAL_INSTRUCTIONS,
   SERVER_INSTRUCTIONS,
   serverInstructions,
   TOOL_SUMMARIES,
@@ -30,6 +31,18 @@ import { MCP_TOOL_NAMES, QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL } from "../src
 
 const PKG_ROOT = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 const DIST = path.join(PKG_ROOT, "dist", "index.js");
+/** Every tool listed with all experimental tools on. The code navigation tools are gone. */
+const EXPERIMENTAL_CATALOG = [
+  "resolve-library-id",
+  "query-docs",
+  "submit-docs-feedback",
+  "get-upgrade-guide",
+  "grep-code",
+  "glob-code",
+  "read-code",
+  "find-symbol",
+  "diff-code",
+];
 const MODULE_LOAD_RECORDER = path.join(PKG_ROOT, "test", "fixtures", "module-load-recorder.mjs");
 const BASE_PORT = 43117;
 const STUB_DOCS = "stub docs text";
@@ -109,6 +122,7 @@ const teamSkillsUsageReports: {
   dropped: number;
 }[] = [];
 let stubServer: http.Server;
+let hostedShare = 50;
 let childEnv: Record<string, string>;
 let httpChild: ChildProcess;
 let httpUrl: string;
@@ -235,6 +249,11 @@ function startStubApi(): Promise<string> {
       }
       return;
     }
+    if (apiPath === "/internal/mcp/lazy-auth") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ hosted: hostedShare }));
+      return;
+    }
     if (apiPath === "/internal/mcp/experimental-tools-snapshot") {
       // Stands in for the app's snapshot (the hosted HTTP server holds the assertion key): the
       // ctx7sk-exp-code-N keys' user turned on the code tools by their old name query-code (and an
@@ -317,26 +336,8 @@ function startStubApi(): Promise<string> {
       return;
     }
     if (apiPath === "/v2/mcp/experimental-tools") {
-      if (url.searchParams.get("capabilities") === "code") {
-        res.end(
-          JSON.stringify({
-            operations: [
-              "calls",
-              "callers",
-              "callees",
-              "trace",
-              "impact",
-              "discover",
-              "map",
-              "behavior",
-              "implementations",
-            ],
-          })
-        );
-        return;
-      }
       // Stands in for the dashboard choice: ctx7sk-exp-code turned on the code tools by their old
-      // name query-code,
+      // name query-code, ctx7sk-exp-nav by the removed group code-navigation,
       // ctx7sk-exp-all turned on all experimental tools (the app lists none of them here, as
       // for a tool it does not know yet), ctx7sk-exp-fail cannot be read, every other
       // credential turned on nothing.
@@ -384,6 +385,27 @@ function startStubApi(): Promise<string> {
       res.statusCode = 401;
       res.setHeader("Content-Type", "application/json");
       res.end(JSON.stringify(INVALID_API_KEY_BODY));
+      return;
+    }
+    const query = url.searchParams.get("query");
+    if (
+      (query === "monthly-block" && !bearer) ||
+      query === "control" ||
+      query === "short-limit" ||
+      query === "paid-limit"
+    ) {
+      res.writeHead(429, {
+        "Content-Type": "application/json",
+        ...(query !== "control" &&
+          req.headers["x-context7-lazy-auth"] === "offered" && { "X-Context7-Lazy-Auth": "1" }),
+        "Context7-Quota-Tier": query === "paid-limit" ? "free" : "anonymous",
+      });
+      res.end(
+        JSON.stringify({
+          error: query === "short-limit" ? "rate_limited" : "Quota Exceeded",
+          message: query,
+        })
+      );
       return;
     }
     if (apiPath === "/v2/libs/search") {
@@ -1014,6 +1036,14 @@ describe("HTTP API key headers", () => {
   });
 });
 
+/** Calls a tool and returns the /v2/code request it sent, if any. */
+async function sent(client: Client, name: string, args: Record<string, unknown>) {
+  const before = requests.length;
+  const result = await client.callTool({ name, arguments: args });
+  const request = requests.slice(before).find((candidate) => candidate.path === "/v2/code");
+  return { result, query: request?.query };
+}
+
 describe("experimental tools", () => {
   // The experimental tool list differs per caller, so a shared cache must not serve it to others.
   async function toolsListCacheScope(
@@ -1074,16 +1104,14 @@ describe("experimental tools", () => {
     expect(httpText).toBe(serverInstructions({ base: SERVER_INSTRUCTIONS }));
     expect(await instructions(stdioTransport(childEnv))).toBe(httpText);
 
-    expect(await instructions(httpTransport(`${httpUrl}?experimental=1`))).toBe(
-      serverInstructions({
-        base: SERVER_INSTRUCTIONS,
-        codeTools: true,
-        feedbackRequest: true,
-        navigation: navigationInstructions(
-          ["calls", "callers", "callees", "trace", "discover", "impact", "map"],
-          ["behavior", "implementations"]
-        ),
-      })
+    const experimental = await instructions(httpTransport(`${httpUrl}?experimental=1`));
+    expect(experimental).toBe(EXPERIMENTAL_INSTRUCTIONS);
+    expect(experimental.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
+    expect(await instructions(stdioTransport({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" }))).toBe(
+      experimental
+    );
+    expect(await instructions(httpTransport(httpUrl, "ctx7sk-exp-code-9"))).toBe(
+      serverInstructions({ codeTools: true })
     );
   });
 
@@ -1436,50 +1464,37 @@ describe("experimental tools", () => {
     }
   });
 
-  test("lists navigation through the dashboard choice or all experimental tools", async () => {
-    for (const key of ["ctx7sk-exp-nav-1", "ctx7sk-exp-all-1"]) {
-      await withClient(
-        httpUrl,
-        async (client) => {
-          const names = (await client.listTools()).tools.map((t) => t.name);
-          expect(names).toEqual(
-            expect.arrayContaining([
-              "find-symbol",
-              "read-code",
-              "find-callers",
-              "find-callees",
-              "trace-call-path",
-              "analyze-impact",
-              "search-code",
-              "get-repo-map",
-            ])
-          );
-          expect(client.getInstructions()).toContain("find-callers");
-          if (key === "ctx7sk-exp-nav-1") expect(names).not.toContain("get-upgrade-guide");
-          const result = await client.callTool({
-            name: "find-callers",
-            arguments: { repo: "example/retry-kit", target: "send" },
-          });
-          expect(result.content).toEqual([{ type: "text", text: STUB_CODE }]);
-        },
-        key
-      );
-    }
+  test("treats a stored code-navigation choice as the code tools", async () => {
+    // The removed code-navigation group included the code tools. An older app or a stored
+    // dashboard choice can still send it.
+    await withClient(
+      httpUrl,
+      async (client) => {
+        const names = (await client.listTools()).tools.map((t) => t.name);
+        expect(names.sort()).toEqual(
+          [
+            "query-docs",
+            "resolve-library-id",
+            "find-symbol",
+            "glob-code",
+            "grep-code",
+            "read-code",
+          ].sort()
+        );
+        expect(client.getInstructions()).toBe(serverInstructions({ codeTools: true }));
+        const result = await client.callTool({
+          name: "find-symbol",
+          arguments: { repo: "example/retry-kit", symbol: "send" },
+        });
+        expect(result.content).toEqual([{ type: "text", text: STUB_CODE }]);
+      },
+      "ctx7sk-exp-nav-1"
+    );
   });
 
-  test("lists every experimental tool with ?experimental=1 or its old name", async () => {
+  test("lists exactly the experimental tools with ?experimental=1 or its old name", async () => {
     for (const url of [`${httpUrl}?experimental=1`, `${httpUrl}?research_preview=1`]) {
-      expect(await toolNames(url)).toEqual(
-        expect.arrayContaining([
-          "grep-code",
-          "glob-code",
-          "read-code",
-          "find-symbol",
-          "find-callers",
-          "get-upgrade-guide",
-          "submit-docs-feedback",
-        ])
-      );
+      expect(await toolNames(url)).toEqual(EXPERIMENTAL_CATALOG);
     }
   });
 
@@ -1566,6 +1581,54 @@ describe("experimental tools", () => {
     expect(codeCall?.headers.authorization).toBe("Bearer ctx7sk-exp-code-4");
   });
 
+  test("validates source selectors before lookup over HTTP and stdio", async () => {
+    async function check(client: Client) {
+      const repo = "koajs/koa";
+      const commit = "77cbf2e47ea7";
+      const path = "lib/context.js";
+      for (const [tool, args] of [
+        ["grep-code", { pattern: "format", offset: 20 }],
+        ["glob-code", { glob: "*.js" }],
+        ["read-code", { offset: 201 }],
+        ["find-symbol", { symbol: "onerror" }],
+      ] as const) {
+        const input = { repo, commit, file: path, ...args };
+        const { query } = await sent(client, tool, {
+          ...input,
+          libraryId: `/${repo.toUpperCase()}/${commit}`,
+          repoUrl: `https://github.com/${repo}/blob/${commit}/${path}#L40`,
+          version: "",
+          path: `./${path}`,
+          file_path: "",
+        });
+        expect(query?.get("libraryId"), tool).toBe(`/${repo}`);
+        expect(query?.get("version"), tool).toBe(commit);
+        expect(query?.get("path"), tool).toBe(tool === "read-code" ? `${path}#L201` : path);
+
+        for (const conflict of [
+          { libraryId: "/other/repo" },
+          { repo: `/${repo}/v1.0.0` },
+          { repo: `https://context7.com/${repo}/v1.0.0` },
+          { repoUrl: `https://context7.com/${repo}@v1.0.0?tab=code` },
+          { file: "#L40" },
+          { file: "./:40-50" },
+          { version: "v2" },
+          { tag: "v2" },
+          { repoUrl: `https://github.com/${repo}/tree/v2` },
+          { filename: "other.js" },
+          { paths: ["other.js"] },
+          ...(tool === "find-symbol" ? [{ name: "other" }, { pattern: "other" }] : []),
+        ]) {
+          const invalid = await sent(client, tool, { ...input, ...conflict });
+          expect(invalid.result.isError, `${tool} ${JSON.stringify(conflict)}`).toBe(true);
+          expect(invalid.query).toBeUndefined();
+        }
+      }
+    }
+    await withClient(httpUrl, check, "ctx7sk-exp-code-4");
+    await withTransport(stdioTransport({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" }), check);
+  });
+
   test("exports code modes and separates empty searches from index waits and errors", async () => {
     await withClient(
       httpUrl,
@@ -1585,9 +1648,18 @@ describe("experimental tools", () => {
       },
       "ctx7sk-exp-all-1"
     );
-    const counts = (await (await fetch(metricsUrl)).text())
-      .split("\n")
-      .filter((line) => line.startsWith("context7_mcp_code_request_duration_count{"));
+    const metrics = (await (await fetch(metricsUrl)).text()).split("\n");
+    expect(
+      metrics.some(
+        (line) =>
+          line.startsWith("context7_mcp_code_request_duration_bucket{") &&
+          line.includes('context7_code_operation="grep"') &&
+          line.includes('le="0.125"')
+      )
+    ).toBe(true);
+    const counts = metrics.filter((line) =>
+      line.startsWith("context7_mcp_code_request_duration_count{")
+    );
     for (const [tool, operation, result] of [
       ["grep-code", "grep", "empty"],
       ["grep-code", "grep", "indexing"],
@@ -1609,7 +1681,7 @@ describe("experimental tools", () => {
   });
 
   test("exports the wait for a completed code task only once across a stored replay", async () => {
-    const taskId = `find-callers.${CODE_TASK_ID}`;
+    const taskId = `grep-code.${CODE_TASK_ID}`;
     codeTaskCreatedAt = Date.now() - 60_000;
     for (const phase of ["poll", "stored"]) {
       const response = await fetch(httpUrl, {
@@ -1642,8 +1714,8 @@ describe("experimental tools", () => {
         .split("\n")
         .filter(
           (line) =>
-            line.includes('gen_ai_tool_name="find-callers"') &&
-            line.includes('context7_code_operation="callers"') &&
+            line.includes('gen_ai_tool_name="grep-code"') &&
+            line.includes('context7_code_operation="legacy"') &&
             line.includes('context7_code_result="success"')
         );
       expect(
@@ -1674,7 +1746,7 @@ describe("experimental tools", () => {
       const discover = client.getDiscoverResult() as { cacheScope?: string; instructions?: string };
       expect(discover.cacheScope).toBe("private");
       expect(discover.instructions).toContain("submit-docs-feedback");
-      expect(discover.instructions).toContain("read the repository's source with 'grep-code'");
+      expect(discover.instructions).toContain(EXPERIMENTAL_INSTRUCTIONS);
     } finally {
       await client.close();
     }
@@ -1705,7 +1777,7 @@ describe("experimental tools", () => {
       try {
         const names = (await client.listTools()).tools.map((tool) => tool.name);
         expect(names).toContain("grep-code");
-        expect(names.includes("find-callers")).toBe(group === "nav");
+        expect(names).not.toContain("find-callers");
         expect(names).not.toContain("get-upgrade-guide");
       } finally {
         await client.close();
@@ -1713,21 +1785,22 @@ describe("experimental tools", () => {
     }
   );
 
-  test("lists every experimental tool over stdio with the old CONTEXT7_RESEARCH_PREVIEW=1", async () => {
+  test.each([
+    ["CONTEXT7_EXPERIMENTAL=1", { CONTEXT7_EXPERIMENTAL: "1" }, []],
+    ["--experimental", {}, ["--experimental"]],
+    ["the old CONTEXT7_RESEARCH_PREVIEW=1", { CONTEXT7_RESEARCH_PREVIEW: "1" }, []],
+  ])("lists exactly the experimental tools over stdio with %s", async (_, env, args) => {
     const client = new Client({ name: "experimental-test", version: "1.0.0" });
-    await client.connect(stdioTransport({ ...childEnv, CONTEXT7_RESEARCH_PREVIEW: "1" }));
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [DIST, ...args],
+        env: { ...childEnv, ...env },
+      })
+    );
     try {
-      const names = (await client.listTools()).tools.map((tool) => tool.name);
-      expect(names).toEqual(
-        expect.arrayContaining([
-          "grep-code",
-          "glob-code",
-          "read-code",
-          "find-symbol",
-          "find-callers",
-          "get-upgrade-guide",
-          "submit-docs-feedback",
-        ])
+      expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(
+        EXPERIMENTAL_CATALOG
       );
     } finally {
       await client.close();
@@ -1756,6 +1829,7 @@ describe("experimental tools", () => {
     feedbackBodies.length = 0;
     requests.length = 0;
     const feedback = {
+      tool: "grep-code",
       libraryId: "/vercel/next.js",
       query: "app router caching",
       score: 2,
@@ -1773,6 +1847,19 @@ describe("experimental tools", () => {
     expect(apiCall?.headers["x-context7-source"]).toBe("mcp-server");
     expect(apiCall?.headers["x-context7-experimental"]).toBe("1");
   });
+
+  test.each([undefined, "unknown-tool", "submit-docs-feedback"])(
+    "keeps the feedback without attribution for tool %s",
+    async (tool) => {
+      feedbackBodies.length = 0;
+      const feedback = { libraryId: "/vercel/next.js", score: 5, comment: "Clear example." };
+      const result = await withClient(`${httpUrl}?experimental=1`, (client) =>
+        client.callTool({ name: "submit-docs-feedback", arguments: { ...feedback, tool } })
+      );
+      expect(result.isError).toBeFalsy();
+      expect(feedbackBodies).toEqual([feedback]);
+    }
+  );
 
   describe("get-upgrade-guide", () => {
     const callGuide = (args: Record<string, string | number>) =>
@@ -2725,6 +2812,395 @@ function authChecks(): RecordedRequest[] {
   return requests.filter((request) => request.path === "/v2/auth/check");
 }
 
+describe("hosted monthly quota sign-in", () => {
+  let server: Awaited<ReturnType<typeof startHttpChild>>;
+  beforeAll(async () => {
+    server = await startHttpChild({
+      port: 0,
+      environment: { ...childEnv, MCP_AUTH_ENFORCEMENT: "observe" },
+    });
+  });
+  afterAll(() => {
+    server?.child.kill();
+  });
+
+  test.each([
+    ["claude-code", "codex-mcp-client/1", "/mcp", "Authenticate"],
+    ["codex-mcp-client", "claude-code/1", "codex mcp login context7", "retry"],
+    ["claude-code", "Claude-User", "Plugins → Add → Add custom connector", "retry"],
+    ["opencode", "node/1", "https://context7.com/dashboard", "retry"],
+    ["", "opencode/1.19.6", "https://context7.com/dashboard", "retry"],
+    ["Claude Code", "node/1", "/mcp", "Authenticate"],
+    ["codex", "node/1", "codex mcp login context7", "retry"],
+    ["codex-cli", "node/1", "codex mcp login context7", "retry"],
+    ["", "codex-cli/1", "codex mcp login context7", "retry"],
+    ["Gemini CLI", "node/1", "/mcp auth context7", "retry"],
+    ["gemini-cli-mcp-client-docs", "node/1", "/mcp auth docs", "retry"],
+    ["", "gemini-cli-mcp-client-Docs-API/1", "/mcp auth Docs-API", "retry"],
+    ["gemini-cli-mcp-client-context7", "node/1", "/mcp auth context7", "retry"],
+    ["", "gemini-cli-mcp-client-context7/1", "/mcp auth context7", "retry"],
+    ["gemini-cli-mcp-client", "node/1", "/mcp auth context7", "retry"],
+    ["gemini-cli", "node/1", "/mcp auth context7", "retry"],
+    ["", "Claude-Code/2.1", "/mcp", "Authenticate"],
+    ["", "claude-code/2.1.185", "/mcp", "Authenticate"],
+    ["", "claude-code/2.1.186", "claude mcp login context7", "Authenticate"],
+    ["", "claude-code/2.1.348", "claude mcp login context7", "Authenticate"],
+    ["", "codex-mcp-client/1", "codex mcp login context7", "retry"],
+  ])(
+    "%s (%s) receives actionable guidance only on the monthly block",
+    async (name, ua, command, action) => {
+      const client = new Client(
+        { name: name || "legacy", version: "1" },
+        { versionNegotiation: { mode: name ? { pin: "2026-07-28" } : "legacy" } }
+      );
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(server.url), {
+          requestInit: { headers: { "user-agent": ua } },
+        })
+      );
+      try {
+        for (const tool of [QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL]) {
+          const result = await client.callTool({
+            name: tool,
+            arguments: {
+              query: "monthly-block",
+              ...(tool === QUERY_DOCS_TOOL
+                ? { libraryId: "/vercel/next.js" }
+                : { libraryName: "next" }),
+            },
+          });
+          expect(result).toMatchObject({
+            isError: true,
+            content: [{ text: expect.stringContaining(command) }],
+          });
+          const text = (result.content as { text: string }[])[0].text;
+          expect(text).toContain(action);
+          if (action === "Authenticate") {
+            if (command === "/mcp") {
+              expect(text).not.toContain("claude mcp login");
+              expect(text).toContain("open Claude Code in the project terminal first, not in chat");
+            } else {
+              expect(text).toContain("Claude Code CLI only: type `/mcp`");
+              expect(text).toContain(
+                "T3 Code: run `claude mcp login context7` in the project terminal."
+              );
+            }
+            expect(text).toContain("Approve in your browser, then reply “retry”.");
+          }
+          if (ua === "Claude-User") {
+            expect(text).toContain("Sign in for 1,000 free calls/month.");
+          } else {
+            expect(text).toContain("Sign in free for 1,000 API calls/month.");
+            expect(text).toContain("No paid subscription required.");
+          }
+          const challenge = result._meta?.["mcp/www_authenticate"];
+          if (command === "codex mcp login context7") {
+            expect(challenge).toEqual([expect.stringContaining('error="insufficient_scope"')]);
+            expect(text).toContain("Choose Reconnect if shown.");
+            expect(text).toContain(
+              "`codex mcp login context7` in a terminal on the machine running Codex"
+            );
+            expect(text).toContain("`--no-browser`");
+            expect(text).toContain("Restart agent session");
+            expect(text).toContain("same thread");
+            expect(text).not.toContain("new thread");
+            expect(text).toContain(
+              "Codex CLI only: type `/mcp login context7` in the current chat."
+            );
+            expect(text).toContain("T3 Code or other clients without that command:");
+          } else {
+            expect(challenge).toBeUndefined();
+          }
+          const aliasHint = "Use your configured server name";
+          if (action === "Authenticate" || command === "codex mcp login context7") {
+            expect(result.content).toMatchObject([{ text: expect.stringContaining(aliasHint) }]);
+          } else if (ua === "Claude-User") {
+            expect(text).toContain("Paste `https://mcp.context7.com/mcp/oauth`");
+            expect(text).toContain("Click **Continue** and sign in");
+            expect(text).not.toContain("claude mcp login");
+          } else if (command === "https://context7.com/dashboard") {
+            expect(text).toContain("Sign in through your MCP client or configure an API key");
+            expect(text).not.toContain("--opencode");
+          } else if (command === "/mcp auth docs") {
+            expect(result.content).toMatchObject([
+              { text: expect.not.stringContaining(aliasHint) },
+            ]);
+          }
+        }
+        expect(
+          await client.callTool({
+            name: QUERY_DOCS_TOOL,
+            arguments: { libraryId: "/vercel/next.js", query: "short-limit" },
+          })
+        ).toMatchObject({ isError: true, content: [{ text: "short-limit" }] });
+      } finally {
+        await client.close();
+      }
+    }
+  );
+
+  test.each([
+    ["other-editor", "monthly-block"],
+    ["gemini-cli-mcp-client-docs` extra", "monthly-block"],
+    ["vscode", "control"],
+    ["codex", "control"],
+  ])("%s keeps the original tool error for %s", async (name, query) => {
+    const client = new Client(
+      { name, version: "1" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } } }
+    );
+    await client.connect(new StreamableHTTPClientTransport(new URL(server.url)));
+    try {
+      expect((await client.listTools()).tools.some((tool) => tool._meta?.securitySchemes)).toBe(
+        false
+      );
+      const result = await client.callTool({
+        name: QUERY_DOCS_TOOL,
+        arguments: { libraryId: "/vercel/next.js", query },
+      });
+      expect(result).toMatchObject({ isError: true, content: [{ text: query }] });
+      expect(result._meta?.["mcp/www_authenticate"]).toBeUndefined();
+    } finally {
+      await client.close();
+    }
+  });
+
+  async function checkDiscovery(
+    url: string,
+    name: string,
+    ip: string,
+    scope: "public" | "private",
+    offered: boolean
+  ) {
+    const client = new Client(
+      { name, version: "1" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } } }
+    );
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: { headers: { "x-forwarded-for": ip } },
+      })
+    );
+    try {
+      const hint = { cacheScope: scope, ttlMs: scope === "public" ? 3_600_000 : 60_000 };
+      expect(client.getDiscoverResult()).toMatchObject(hint);
+      const listing = await client.listTools();
+      expect(listing).toMatchObject(hint);
+      expect(listing.tools.some((tool) => !!tool._meta?.securitySchemes)).toBe(offered);
+    } finally {
+      await client.close();
+    }
+  }
+
+  test("only ChatGPT needs private discovery during rollout", async () => {
+    await checkDiscovery(server.url, "ChatGPT", "2001:db8:0:1::1", "private", true);
+    await checkDiscovery(server.url, "ChatGPT", "192.0.2.1", "private", false);
+    await checkDiscovery(server.url, "codex", "192.0.2.1", "public", false);
+  });
+
+  test("anonymous clients keep public discovery for one hour at zero rollout", async () => {
+    hostedShare = 0;
+    try {
+      const off = await startHttpChild({
+        port: 0,
+        environment: { ...childEnv, MCP_AUTH_ENFORCEMENT: "observe" },
+      });
+      try {
+        for (const name of ["ChatGPT", "codex"])
+          await checkDiscovery(off.url, name, "2001:db8:0:1::1", "public", false);
+      } finally {
+        off.child.kill();
+      }
+    } finally {
+      hostedShare = 50;
+    }
+  });
+
+  test.each(["legacy", "modern"])(
+    "%s ChatGPT can link its account on the blocked tool result",
+    async (era) => {
+      const client = new Client(
+        { name: "ChatGPT", version: "1" },
+        { versionNegotiation: { mode: era === "modern" ? { pin: "2026-07-28" } : "legacy" } }
+      );
+      let token: string | undefined;
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(server.url), {
+          requestInit: {
+            headers: { "user-agent": era === "legacy" ? "ChatGPT-User/1.0" : "node/1" },
+          },
+          authProvider: { token: async () => token },
+        })
+      );
+      try {
+        const { tools } = await client.listTools();
+        for (const name of [QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL]) {
+          expect(tools.find((t) => t.name === name)?._meta?.securitySchemes).toEqual([
+            { type: "noauth" },
+            { type: "oauth2", scopes: ["profile", "email"] },
+          ]);
+        }
+        const lookup = (query: string) =>
+          client.callTool({
+            name: QUERY_DOCS_TOOL,
+            arguments: { libraryId: "/vercel/next.js", query },
+            ...(era === "legacy" ? { _meta: { "openai/session": "example" } } : {}),
+          });
+        expect((await lookup("ordinary"))._meta?.["mcp/www_authenticate"]).toBeUndefined();
+        const block = await lookup("monthly-block");
+        expect(block.isError).toBe(true);
+        expect(block._meta?.["mcp/www_authenticate"]).toEqual([
+          expect.stringContaining(
+            'resource_metadata="https://mcp.context7.com/.well-known/oauth-protected-resource/mcp"'
+          ),
+        ]);
+        expect(block._meta?.["mcp/www_authenticate"]).toEqual([
+          expect.stringContaining('error="insufficient_scope"'),
+        ]);
+        expect(block._meta?.["mcp/www_authenticate"]).toEqual([
+          expect.stringContaining(
+            "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required."
+          ),
+        ]);
+        token = "oat_valid-quota";
+        expect(await lookup("monthly-block")).toMatchObject({ content: [{ text: STUB_DOCS }] });
+        expect((await lookup("paid-limit"))._meta?.["mcp/www_authenticate"]).toBeUndefined();
+      } finally {
+        await client.close();
+      }
+    }
+  );
+
+  test("concurrent lookups keep each client's sign-in response separate", async () => {
+    const lookup = (ua: string, query: string, meta: Record<string, string> = {}) =>
+      fetch(server.url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "user-agent": ua,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: ua,
+          method: "tools/call",
+          params: {
+            name: QUERY_DOCS_TOOL,
+            arguments: { libraryId: "/vercel/next.js", query },
+            _meta: meta,
+          },
+        }),
+      });
+    const [claude, vscode, codex, ordinary] = await Promise.all([
+      lookup("node/1", "monthly-block", { "com.anthropic/session": "example" }),
+      lookup("Visual Studio Code - Insiders/1.150.0", "monthly-block"),
+      lookup("codex-mcp-client/1", "monthly-block"),
+      lookup("VSCode/1", "ordinary"),
+    ]);
+    expect(claude.status).toBe(401);
+    expect(vscode.status).toBe(401);
+    expect(await vscode.json()).toMatchObject({ id: "Visual Studio Code - Insiders/1.150.0" });
+    expect(codex.status).toBe(200);
+    expect(await codex.text()).toContain("codex mcp login context7");
+    expect(ordinary.status).toBe(200);
+    expect(await ordinary.text()).toContain(STUB_DOCS);
+  });
+
+  test("a batch keeps both results instead of inviting a replay of the whole batch", async () => {
+    const response = await fetch(server.url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify(
+        ["ordinary", "monthly-block"].map((query, id) => ({
+          jsonrpc: "2.0",
+          id,
+          method: "tools/call",
+          params: { name: QUERY_DOCS_TOOL, arguments: { libraryId: "/vercel/next.js", query } },
+        }))
+      ),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.has("www-authenticate")).toBe(false);
+    const text = await response.text();
+    expect(text).toContain(STUB_DOCS);
+    expect(text).toContain("monthly-block");
+  });
+
+  const nativeClients: [string, string, string, Record<string, string>?][] = [
+    ["legacy", "vscode", "Visual Studio Code/1.150.0"],
+    ["legacy", "Claude-User", "Claude-User"],
+    ["modern", "claude-code", "Claude-User", { "com.anthropic/session": "example" }],
+    ["modern", "claude-ai", "codex-mcp-client/1"],
+    ["modern", "claude-desktop", "node/1"],
+    ["modern", "Visual Studio Code - Insiders", "codex-mcp-client/1"],
+  ];
+  test.each(nativeClients)(
+    "%s %s can sign in and retry the blocked lookup with OAuth",
+    async (era, name, ua, meta) => {
+      const client = new Client(
+        { name, version: "1" },
+        { versionNegotiation: { mode: era === "modern" ? { pin: "2026-07-28" } : "legacy" } }
+      );
+      let token: string | undefined;
+      const challenges: string[] = [];
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(server.url), {
+          requestInit: {
+            headers: {
+              "user-agent": ua,
+            },
+          },
+          authProvider: {
+            token: async () => token,
+            async onUnauthorized({ response }) {
+              challenges.push(response.headers.get("www-authenticate") ?? "");
+              token = "oat_valid-quota";
+            },
+          },
+        })
+      );
+      try {
+        await client.listTools();
+        const docs = (query: string) =>
+          client.callTool({
+            name: QUERY_DOCS_TOOL,
+            arguments: { libraryId: "/vercel/next.js", query },
+            _meta: meta,
+          });
+        expect(await docs("ordinary")).toMatchObject({ content: [{ text: STUB_DOCS }] });
+        expect(await docs("short-limit")).toMatchObject({
+          isError: true,
+          content: [{ text: "short-limit" }],
+        });
+        expect(challenges).toEqual([]);
+        const result =
+          era === "modern"
+            ? await docs("monthly-block")
+            : await client.callTool({
+                name: RESOLVE_LIBRARY_ID_TOOL,
+                arguments: { libraryName: "next", query: "monthly-block" },
+              });
+        expect(challenges).toEqual([
+          'Bearer resource_metadata="https://mcp.context7.com/.well-known/oauth-protected-resource/mcp"',
+        ]);
+        expect(result.content).toMatchObject([
+          { text: expect.stringContaining(era === "modern" ? STUB_DOCS : "/vercel/next.js") },
+        ]);
+        expect(await docs("paid-limit")).toMatchObject({
+          isError: true,
+          content: [{ text: "paid-limit" }],
+        });
+        expect(challenges).toHaveLength(1);
+      } finally {
+        await client.close();
+      }
+    }
+  );
+});
+
 describe("hosted HTTP authentication", () => {
   beforeEach(() => {
     requests.length = 0;
@@ -3036,6 +3512,265 @@ describe("expired OAuth access tokens", () => {
   });
 });
 
+describe("local monthly quota sign-in", () => {
+  const lookup = { name: QUERY_DOCS_TOOL, arguments: { libraryId: "/a/b", query: "docs" } };
+  const search = { name: RESOLVE_LIBRARY_ID_TOOL, arguments: { libraryName: "b", query: "docs" } };
+
+  async function connectLocal(
+    dir: string,
+    name: string,
+    env: Record<string, string> = {},
+    legacy = false,
+    elicit = true
+  ) {
+    const client = new Client(
+      { name, version: "1.0" },
+      {
+        versionNegotiation: { mode: legacy ? "legacy" : { pin: "2026-07-28" } },
+        capabilities: elicit ? { elicitation: { url: {}, form: {} } } : {},
+      }
+    );
+    const prompts: unknown[] = [];
+    if (elicit)
+      client.setRequestHandler("elicitation/create", async ({ params }) => {
+        prompts.push(params);
+        return params.mode === "url" ? { action: "accept" } : { action: "decline" };
+      });
+    const fixture = path.join(PKG_ROOT, "test/fixtures/device-api.mjs");
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: ["--import", pathToFileURL(fixture).href, DIST],
+        env: { ...getDefaultEnvironment(), XDG_CONFIG_HOME: dir, ...env },
+      })
+    );
+    return { client, prompts };
+  }
+
+  test.for([
+    ["zed", "docs", false],
+    ["claude-desktop", "docs", false],
+    ["codex-mcp-client", "docs", false],
+    ["sdk", "forced", true],
+    ["claude-code", "control", true],
+    ["opencode", "control", false],
+  ] as const)(
+    "keeps the original error with %j",
+    async ([name, query, elicit], { onTestFinished }) => {
+      const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+      onTestFinished(() => rm(dir, { recursive: true, force: true }));
+      const { client, prompts } = await connectLocal(dir, name, {}, false, elicit);
+      onTestFinished(() => client.close());
+      expect(
+        await client.callTool({ ...lookup, arguments: { ...lookup.arguments, query } })
+      ).toMatchObject({
+        isError: true,
+        content: [{ text: "Monthly quota exceeded." }],
+      });
+      expect(prompts).toEqual([]);
+    }
+  );
+
+  test.for([true, false])(
+    "a failed prompt offers manual setup (legacy: %s)",
+    async (legacy, { onTestFinished }) => {
+      const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+      onTestFinished(() => rm(dir, { recursive: true, force: true }));
+      const { client } = await connectLocal(dir, "codex-mcp-client", {}, legacy);
+      onTestFinished(() => client.close());
+      let attempted = false;
+      client.setRequestHandler("elicitation/create", async () => {
+        attempted = true;
+        throw new Error("Prompt unavailable");
+      });
+      // Clients surface the failed prompt either as a tool error or a rejection.
+      const first = await client.callTool(lookup).catch((err) => ({ thrown: err.message }));
+      if (legacy) {
+        expect(first).toMatchObject({
+          isError: true,
+          content: [{ text: expect.stringContaining("https://context7.com/dashboard") }],
+        });
+      } else {
+        // The modern client fails locally before it can return an input response.
+        expect(first).toEqual({ thrown: "Prompt unavailable" });
+      }
+      expect(attempted).toBe(true);
+      expect(await client.callTool(search)).toMatchObject({
+        isError: true,
+        content: [{ text: expect.stringContaining("https://context7.com/dashboard") }],
+      });
+    }
+  );
+
+  test("a late anonymous block retries with the concurrently approved key", async ({
+    onTestFinished,
+  }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const { client, prompts } = await connectLocal(dir, "claude-code");
+    onTestFinished(() => client.close());
+    const results = await Promise.all([
+      client.callTool({ ...lookup, arguments: { ...lookup.arguments, query: "late-block" } }),
+      client.callTool(lookup),
+    ]);
+    for (const result of results)
+      expect(result).toMatchObject({ content: [{ text: "Authorized docs" }] });
+    expect(prompts).toHaveLength(1);
+  });
+
+  test("legacy clients can sign in using capabilities from initialize", async ({
+    onTestFinished,
+  }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const { client, prompts } = await connectLocal(dir, "claude-code", {}, true);
+    onTestFinished(() => client.close());
+    const completed: string[] = [];
+    client.setNotificationHandler("notifications/elicitation/complete", ({ params }) => {
+      completed.push(params.elicitationId);
+    });
+    expect(await client.callTool(lookup)).toMatchObject({
+      content: [{ text: "Authorized docs" }],
+    });
+    expect(completed).toHaveLength(1);
+    expect(prompts).toMatchObject([{ elicitationId: completed[0] }]);
+    expect(prompts).toMatchObject([
+      {
+        mode: "url",
+        message: expect.stringContaining(
+          "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required."
+        ),
+      },
+    ]);
+  });
+
+  test("retries approved docs, persists across restarts and isolates API overrides", async ({
+    onTestFinished,
+  }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const { client, prompts } = await connectLocal(dir, "claude-code");
+    try {
+      expect(
+        await client.callTool({ ...lookup, arguments: { ...lookup.arguments, query: "burst" } })
+      ).toMatchObject({ isError: true });
+      expect(prompts).toEqual([]);
+      expect(await client.callTool(lookup)).toMatchObject({
+        content: [{ text: "Authorized docs" }],
+      });
+      expect(prompts).toMatchObject([
+        { mode: "url", url: "https://context7.com/oauth/device?user_code=BCDF-GHJK&source=mcp" },
+      ]);
+      expect(JSON.stringify(prompts)).not.toContain("private");
+      if (process.platform !== "win32") {
+        expect((await stat(path.join(dir, "context7/mcp-key"))).mode & 0o777).toBe(0o600);
+      }
+    } finally {
+      await client.close();
+    }
+    for (const [env, expected] of [
+      [{}, "Authorized docs"],
+      [{ CONTEXT7_API_KEY: "ctx7sk-explicit" }, "Explicit docs"],
+      [{ CONTEXT7_API_KEY: "ctx7sk-revoked" }, "Invalid key"],
+      [{ CONTEXT7_API_URL: "https://other.invalid/api" }, "Monthly quota exceeded."],
+    ] as const) {
+      const next = await connectLocal(dir, "claude-code", env);
+      try {
+        expect(await next.client.callTool(lookup)).toMatchObject({ content: [{ text: expected }] });
+        expect(next.prompts).toEqual([]);
+      } finally {
+        await next.client.close();
+      }
+    }
+  }, 30000);
+
+  test.for([
+    ["ctx7sk-fixture", "Authorized docs", true],
+    ["ctx7sk-revoked", "Monthly quota exceeded.", false],
+  ] as const)(
+    "Cursor uses the saved key for discovery and lookups without prompting (%s)",
+    async ([key, expected, signedIn], { onTestFinished }) => {
+      const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+      onTestFinished(() => rm(dir, { recursive: true, force: true }));
+      await mkdir(path.join(dir, "context7"));
+      await writeFile(path.join(dir, "context7/mcp-key"), key, { mode: 0o600 });
+      const { client, prompts } = await connectLocal(dir, "cursor");
+      onTestFinished(() => client.close());
+      expect((await client.listTools()).tools.some((tool) => tool.name === "grep-code")).toBe(
+        signedIn
+      );
+      expect(await client.callTool(lookup)).toMatchObject({ content: [{ text: expected }] });
+      expect(prompts).toEqual([]);
+    }
+  );
+
+  test("recovers from a revoked device key and can sign in again", async ({ onTestFinished }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    await mkdir(path.join(dir, "context7"));
+    await writeFile(path.join(dir, "context7/mcp-key"), "ctx7sk-revoked", { mode: 0o600 });
+    const { client, prompts } = await connectLocal(dir, "claude-code");
+    try {
+      expect(await client.callTool(lookup)).toMatchObject({
+        content: [{ text: "Authorized docs" }],
+      });
+      expect(prompts).toHaveLength(1);
+    } finally {
+      await client.close();
+    }
+  }, 15000);
+
+  test.for(["antigravity-client", "Antigravity Client", "opencode"])(
+    "%s can sign in without a prompt or a new connection",
+    async (name, { onTestFinished }) => {
+      const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+      onTestFinished(() => rm(dir, { recursive: true, force: true }));
+      const { client, prompts } = await connectLocal(dir, name, {}, false, name !== "opencode");
+      onTestFinished(() => client.close());
+      const blocked = await client.callTool(search);
+      expect(blocked).toMatchObject({
+        isError: true,
+        content: [
+          {
+            text: expect.stringContaining(
+              "[Sign in to Context7](https://context7.com/oauth/device?user_code=BCDF-GHJK&source=mcp)"
+            ),
+          },
+        ],
+      });
+      expect(JSON.stringify(blocked)).not.toContain("private");
+      expect((await client.callTool(lookup)).content).toEqual(blocked.content);
+      await expect
+        .poll(async () => (await client.callTool(lookup)).content, { interval: 500, timeout: 9000 })
+        .toMatchObject([{ text: "Authorized docs" }]);
+      expect(prompts).toEqual([]);
+    },
+    15000
+  );
+
+  test("Codex gets a form and declining suppresses further prompts across tools", async ({
+    onTestFinished,
+  }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "context7-login-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const { client, prompts } = await connectLocal(dir, "codex-mcp-client");
+    try {
+      expect(await client.callTool(search)).toMatchObject({ isError: true });
+      expect(await client.callTool(lookup)).toMatchObject({ isError: true });
+      expect(prompts).toMatchObject([
+        {
+          requestedSchema: { type: "object" },
+          message: expect.stringContaining(
+            "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required."
+          ),
+        },
+      ]);
+    } finally {
+      await client.close();
+    }
+  }, 15000);
+});
+
 describe("code tools", () => {
   async function stdioClient(environment: Record<string, string>) {
     const client = new Client({ name: "code-tools-test", version: "1.0.0" });
@@ -3047,165 +3782,22 @@ describe("code tools", () => {
 
   const CODE_TOOLS = ["find-symbol", "glob-code", "grep-code", "read-code"];
 
-  /** Calls a tool and returns the /v2/code request it sent, if any. */
-  async function sent(client: Client, name: string, args: Record<string, unknown>) {
-    const before = requests.length;
-    const result = await client.callTool({ name, arguments: args });
-    const request = requests.slice(before).find((candidate) => candidate.path === "/v2/code");
-    return { result, query: request?.query };
-  }
-
-  test("maps navigation operations and repairs common arguments over stdio", async () => {
+  test("repairs common find-symbol arguments over stdio", async () => {
     const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
-    const args = { libraryId: "/example/retry-kit", tag: "v1" };
     try {
-      const tools = (await client.listTools()).tools;
-      for (const name of [
-        "trace-call-path",
-        "find-callers",
-        "find-callees",
-        "analyze-impact",
-        "search-code",
-        "get-repo-map",
-      ]) {
-        expect(tools.filter((t) => t.name === name)).toHaveLength(1);
-        expect(client.getInstructions()).toContain(name);
-      }
-      expect(
-        tools.find((t) => t.name === "get-repo-map")?.inputSchema.properties?.path
-      ).toMatchObject({ type: "string" });
-      const both = await sent(client, "find-calls", {
-        ...args,
-        target: "send",
-        path: "src/io.ts",
-        head_limit: 4,
-      });
-      expect(Object.fromEntries(both.query!)).toMatchObject({
-        operation: "calls",
-        pattern: "send",
-        path: "src/io.ts",
-        head_limit: "4",
-      });
-      expect(
-        (await sent(client, "find-calls", { ...args, target: "send", offset: 1 })).query
-      ).toBeUndefined();
       const legacy = await sent(client, "find-symbol", {
-        ...args,
+        libraryId: "/example/retry-kit",
+        tag: "v1",
         name: "send",
         head_limit: "10",
       });
       expect(Object.fromEntries(legacy.query!)).toMatchObject({
+        libraryId: "/example/retry-kit",
+        version: "v1",
         pattern: "send",
         head_limit: "10",
         operation: "definition",
       });
-      for (const operation of ["callers", "callees"]) {
-        const direct = await sent(client, "find-" + operation, {
-          ...args,
-          [operation === "callers" ? "symbol" : "name"]: "send",
-          headLimit: "100",
-        });
-        expect(Object.fromEntries(direct.query!)).toMatchObject({
-          libraryId: args.libraryId,
-          version: args.tag,
-          operation,
-          pattern: "send",
-          head_limit: "50",
-        });
-      }
-      const trace = await sent(client, "trace-call-path", {
-        ...args,
-        from: "request",
-        from_path: "src/client.ts",
-        to: "send",
-        to_path: "src/transport.ts",
-        max_depth: "2",
-        max_paths: 9,
-      });
-      expect(Object.fromEntries(trace.query!)).toMatchObject({
-        operation: "trace",
-        pattern: "request",
-        to: "send",
-        max_depth: "2",
-        max_paths: "3",
-        path: "src/client.ts",
-        to_path: "src/transport.ts",
-      });
-      const impact = await sent(client, "analyze-impact", {
-        ...args,
-        pattern: "send",
-        view: "sites",
-        include_tests: false,
-        max_depth: "4",
-      });
-      expect(Object.fromEntries(impact.query!)).toMatchObject({
-        operation: "impact",
-        pattern: "send",
-        view: "sites",
-        include_tests: "false",
-        max_depth: "3",
-      });
-      const discovery = await sent(client, "search-code", {
-        ...args,
-        include_targets: true,
-        pattern: "forward a request",
-        offset: "2",
-        generation: "xyz",
-        path: "src/",
-      });
-      expect(Object.fromEntries(discovery.query!)).toMatchObject({
-        operation: "discover",
-        include_targets: "true",
-        pattern: "forward a request",
-        generation: "xyz",
-        offset: "2",
-        path: "src",
-      });
-      const map = await sent(client, "get-repo-map", { ...args, path: "src/" });
-      expect(Object.fromEntries(map.query!)).toMatchObject({ operation: "map", path: "src" });
-      for (const path of ["../src/", "src//", "/src/", "src/a.ts#L12"]) {
-        const rejected = await sent(client, "get-repo-map", { ...args, path });
-        expect(rejected.query).toBeUndefined();
-        expect(rejected.result.isError).toBe(true);
-      }
-    } finally {
-      await client.close();
-    }
-  });
-
-  test("validates callers before sending one versioned query over stdio", async () => {
-    const client = await stdioClient({
-      ...childEnv,
-      CONTEXT7_EXPERIMENTAL: "1",
-    });
-    try {
-      const args = {
-        repo: "https://github.com/example/retry-kit/tree/v1",
-        target: "send",
-        path: "src/transport.ts#L1",
-      };
-      const { query } = await sent(client, "find-callers", args);
-      expect(Object.fromEntries(query!)).toMatchObject({
-        libraryId: "/example/retry-kit",
-        version: "v1",
-        operation: "callers",
-        pattern: "send",
-        path: args.path,
-      });
-      for (const invalid of [
-        { path: "../outside" },
-        { path: "/root" },
-        { path: "a#L0" },
-        { target: " " },
-        { target: "c7:old" },
-        { offset: 1 },
-        { head_limit: "many" },
-        { max_depth: 1 },
-      ]) {
-        const rejected = await sent(client, "find-callers", { ...args, ...invalid });
-        expect(rejected.query).toBeUndefined();
-        expect(rejected.result.isError).toBe(true);
-      }
     } finally {
       await client.close();
     }
@@ -3231,10 +3823,11 @@ describe("code tools", () => {
       const fields = (name: string) =>
         Object.keys(tools.find((tool) => tool.name === name)?.inputSchema.properties ?? {}).sort();
       const grep = tools.find((tool) => tool.name === "grep-code")!;
-      for (const guidance of [client.getInstructions(), grep.description]) {
-        expect(guidance).toContain("search-code for ranked implementation candidates");
-        expect(guidance).toContain("grep-code with behavior: true for short source excerpts");
-      }
+      expect(grep.inputSchema.properties?.["-C"]).toMatchObject({
+        type: "integer",
+        minimum: 0,
+        maximum: 10,
+      });
       expect(fields("grep-code")).toEqual([
         "-A",
         "-B",
@@ -3243,9 +3836,9 @@ describe("code tools", () => {
         "-i",
         "-n",
         "-w",
-        "behavior",
         "glob",
         "head_limit",
+        "include_owner",
         "multiline",
         "offset",
         "output_mode",
@@ -3263,7 +3856,13 @@ describe("code tools", () => {
         "repo",
         "version",
       ]);
+      expect(tools.find((tool) => tool.name === "read-code")?.inputSchema.required?.sort()).toEqual(
+        ["file_path", "repo"]
+      );
       expect(fields("read-code")).toEqual(["file_path", "limit", "offset", "repo", "version"]);
+      expect(
+        tools.find((tool) => tool.name === "read-code")?.inputSchema.properties?.limit
+      ).toMatchObject({ type: "integer", minimum: 1, maximum: 200 });
       expect(fields("find-symbol")).toEqual([
         "at",
         "glob",
@@ -3280,6 +3879,32 @@ describe("code tools", () => {
       ]);
       for (const name of CODE_TOOLS) {
         expect(tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint).toBe(true);
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("requests enclosing declarations only for opted-in content searches", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    const args = { repo: "vercel/next.js", pattern: "useRouter" };
+    try {
+      for (const options of [{}, { include_owner: false }]) {
+        const { query } = await sent(client, "grep-code", { ...args, ...options });
+        expect(query?.has("include_owner")).toBe(false);
+      }
+      const withOwner = { ...args, include_owner: true };
+      const { query } = await sent(client, "grep-code", withOwner);
+      expect(query?.get("include_owner")).toBe("true");
+
+      for (const options of [
+        { output_mode: "files_with_matches" },
+        { output_mode: "count" },
+        { behavior: true },
+      ]) {
+        const call = await sent(client, "grep-code", { ...withOwner, ...options });
+        expect(call.result.isError).toBe(true);
+        expect(call.query).toBeUndefined();
       }
     } finally {
       await client.close();
@@ -3305,8 +3930,8 @@ describe("code tools", () => {
       expect(grep.result.isError).toBeFalsy();
       expect(grep.result.content).toMatchObject([{ type: "text", text: STUB_CODE }]);
       expect(grep.query?.get("operation")).toBe("grep");
-      // The API answers "being indexed" after a short wait, so the agent is not held.
-      expect(grep.query?.get("wait")).toBe("5");
+      // The API answers "being indexed" before its own 40 s wait, so the agent is not held long.
+      expect(grep.query?.get("wait")).toBe("25");
       expect(grep.query?.get("pattern")).toBe("use(Router|Params)");
       expect(grep.query?.get("path")).toBe("packages/next");
       expect(grep.query?.getAll("glob")).toEqual([
@@ -3341,33 +3966,7 @@ describe("code tools", () => {
         limit: 500,
       });
       expect(read.query?.get("operation")).toBe("read");
-      expect(read.query?.get("path")).toBe("packages/next/src/client/router.ts#L40-L239");
-
-      const question = await sent(client, "grep-code", {
-        repo: "vercel/next.js",
-        behavior: true,
-        pattern: "When are redirects skipped?",
-        "-A": 0,
-        "-B": 0,
-        context: 0,
-        head_limit: 50,
-        path: "packages/next",
-        offset: 3,
-      });
-      expect(question.query?.get("operation")).toBe("behavior");
-      expect(question.query?.get("pattern")).toBe("When are redirects skipped?");
-      expect(question.query?.get("path")).toBe("packages/next");
-      expect(question.query?.get("offset")).toBe("3");
-      expect(question.query?.get("head_limit")).toBe("5");
-      expect(question.query?.has("context")).toBe(false);
-      const conflict = await sent(client, "grep-code", {
-        repo: "vercel/next.js",
-        behavior: true,
-        pattern: "redirect",
-        "-F": true,
-      });
-      expect(conflict.result.isError).toBe(true);
-      expect(conflict.query).toBeUndefined();
+      expect(read.query?.get("path")).toBe("packages/next/src/client/router.ts#L40-L539");
 
       const symbol = await sent(client, "find-symbol", {
         libraryId: "/vercel/next.js",
@@ -3378,20 +3977,6 @@ describe("code tools", () => {
       expect(symbol.query?.get("operation")).toBe("definition");
       expect(symbol.query?.get("pattern")).toBe("useRouter");
       expect(symbol.query?.get("path")).toBe("packages/next");
-
-      const implementations = await sent(client, "find-symbol", {
-        repo: "/colinhacks/zod",
-        operation: "implementations",
-        symbol: "ZodType._parse",
-        path: "src/types.ts#L42",
-        head_limit: 100,
-        offset: 20,
-      });
-      expect(implementations.query?.get("operation")).toBe("implementations");
-      expect(implementations.query?.get("pattern")).toBe("ZodType._parse");
-      expect(implementations.query?.get("path")).toBe("src/types.ts#L42");
-      expect(implementations.query?.get("offset")).toBe("20");
-      expect(implementations.query?.get("head_limit")).toBe("50");
 
       const outline = await sent(client, "find-symbol", {
         libraryId: "/vercel/next.js",
@@ -3437,7 +4022,6 @@ describe("code tools", () => {
 
       for (const args of [
         { operation: "outline", at: "src/a.ts#L3" },
-        { operation: "implementations", at: "src/a.ts#L3" },
         { operation: "references", target, path: "src/a.ts" },
         { operation: "references", path: "src/a.ts", at: "src/b.ts#L3" },
         { operation: "references", target, at: "src/a.ts#L3" },
@@ -3455,6 +4039,295 @@ describe("code tools", () => {
           repo: "vercel/next.js",
           symbol: "useRouter",
           ...args,
+        });
+        expect(invalid.result.isError).toBe(true);
+        expect(invalid.query).toBeUndefined();
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("ignores empty optional strings without masking the requested file or commit", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    const repo = "koajs/koa";
+    const commit = "77cbf2e47ea7";
+    try {
+      const defaults = await sent(client, "grep-code", {
+        repo,
+        pattern: "format",
+        version: "",
+        path: "",
+      });
+      expect(defaults.query?.has("version")).toBe(false);
+      expect(defaults.query?.has("path")).toBe(false);
+      const revision = { repo, version: "", tag: "", commit };
+      for (const [tool, args] of [
+        ["grep-code", { pattern: "format", path: "", file_path: "lib/context.js" }],
+        ["read-code", { file_path: "", path: "lib/context.js" }],
+        ["glob-code", { pattern: "*.js" }],
+        ["find-symbol", { symbol: "onerror" }],
+      ] as const) {
+        const { query } = await sent(client, tool, { ...revision, ...args });
+        expect(query?.get("version"), tool).toBe(commit);
+        if (tool === "grep-code" || tool === "read-code")
+          expect(query?.get("path")).toBe("lib/context.js");
+      }
+      const missing = await sent(client, "read-code", { repo, file_path: "" });
+      expect(missing.result.isError).toBe(true);
+      expect(missing.query).toBeUndefined();
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("passes complete ranges to the API so it can report the next page", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    const repo = "colinhacks/zod";
+    const file = "src/types.ts";
+    try {
+      for (const [file_path, args, expected] of [
+        [file, { offset: 0 }, "#L1"],
+        [file, { offset: "0", limit: 2 }, "#L1-L2"],
+        [file, { offset: "", limit: "" }, ""],
+        [file, { offset: "", limit: 2 }, "#L1-L2"],
+        [file, { offset: "3245", limit: "" }, "#L3245"],
+        [file, { limit: 199 }, "#L1-L199"],
+        [file, { limit: 10_000 }, "#L1-L10000"],
+        [file, { offset: 3245, limit: 200 }, "#L3245-L3444"],
+        [file, { offset: "3245", limit: "201" }, "#L3245-L3445"],
+        [`${file}:3245`, { limit: 600 }, "#L3245-L3844"],
+        [`${file}#L3245`, { offset: 3245, limit: 2 }, "#L3245-L3246"],
+        [`${file}:3245-3246`, { limit: "2" }, "#L3245-L3246"],
+        [`${file}#L3245C2-L3246C3`, { limit: 2 }, "#L3245-L3246"],
+      ] as const) {
+        const { query } = await sent(client, "read-code", { repo, file_path, ...args });
+        expect(query?.get("path")).toBe(file + expected);
+      }
+      for (const extra of [
+        { offset: -1 },
+        { offset: 1.5 },
+        { offset: "1e2" },
+        { offset: 10_000_001 },
+        { limit: 0 },
+        { limit: -1 },
+        { limit: "2.5" },
+        { limit: "0x10" },
+        { limit: 10_001 },
+        { file_path: "src/a.ts#L10-" },
+        { file_path: "src/a.ts#L0" },
+        { file_path: "src/a.ts:10-" },
+        { file_path: "src/a.ts#L10C9-L10C1" },
+        { file_path: "src/a.ts#L9007199254740991", limit: 2 },
+      ]) {
+        const invalid = await sent(client, "read-code", { repo, file_path: file, ...extra });
+        expect(invalid.result.isError, JSON.stringify(extra)).toBe(true);
+        if ("offset" in extra && extra.offset === -1)
+          expect(JSON.stringify(invalid.result.content)).toContain("1-based");
+        expect(invalid.query).toBeUndefined();
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("keeps the line selection and reports column positions", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    const repo = "koajs/koa";
+    try {
+      const url = `https://github.com/${repo}/blob/main/lib/context.js`;
+      // Check what the client forwards. The server resolves filenames and fragments.
+      for (const file_path of ["src/a#b.ts", "src/a#b.ts#L10-L20", "README.md#installation"]) {
+        const { query } = await sent(client, "read-code", { repo, file_path });
+        expect(query?.get("path")).toBe(file_path);
+      }
+      for (const anchor of ["#L10-L20", "#section"]) {
+        const { query } = await sent(client, "read-code", { repo, file_path: url + anchor });
+        expect(query?.get("path")).toBe(url + anchor);
+      }
+      for (const [file_path, expected, notice] of [
+        ["lib/context.js#L10C3-L20C5", "lib/context.js#L10-L20", "C3-L20C5"],
+        ["lib/context.js:10:5", "lib/context.js#L10", ":10:5"],
+      ]) {
+        const { query, result } = await sent(client, "read-code", { repo, file_path });
+        expect(query?.get("path")).toBe(expected);
+        expect(JSON.stringify(result.content)).toContain(notice);
+      }
+      for (const anchor of ["#L10", ":10:5"]) {
+        const exact = await sent(client, "grep-code", {
+          repo,
+          path: "lib/context.js" + anchor,
+          pattern: "koa",
+          "-C": 10,
+        });
+        expect(exact.query?.get("path")).toBe("lib/context.js");
+        const text = JSON.stringify(exact.result.content);
+        expect(text).toContain(anchor);
+        expect(text).toContain("whole file or folder");
+        expect(text).toContain("read-code");
+        expect(text).toContain("limit 1");
+        expect(text).not.toContain("Maximum context");
+      }
+      for (const range of ["#L10-L20", ":10-20", "#L10C2-L10C5"]) {
+        const { query, result } = await sent(client, "grep-code", {
+          repo,
+          file_path: "lib/context.js" + range,
+          pattern: "koa",
+        });
+        expect(query).toBeUndefined();
+        expect(result.isError).toBe(true);
+        expect(JSON.stringify(result.content)).toContain("read-code");
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("distinguishes copied repository revisions from branch names before lookup", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    const read = { repo: "vercel/next.js", file_path: "README.md" };
+    try {
+      for (const extra of [
+        { repo: "https://github.com/vercel/next.js/tree/release/v1" },
+        { repoUrl: "github.com/vercel/next.js/tree/release/v1?tab=readme" },
+        { repo: "https://github.com/vercel/next.js/blob/77cbf2/README.md" },
+        { repo: "https://github.com/vercel/next.js/tree/1234567/src" },
+        { repo: "https://github.com/vercel/next.js/blob/release/v1/README.md" },
+        { repo: "gitlab.com/acme/widgets" },
+        { repo: "packages/mcp/src/lib" },
+        { repo: "https://gitlab.com/acme/widgets" },
+        { version: "https://github.com/other/repo/blob/main/README.md" },
+        { version: "https://github.com/vercel/next.js/tree/release/v1" },
+        { version: "https://github.com/vercel/next.js/blob/release/v1/README.md" },
+        { version: "other/repo@v1" },
+      ]) {
+        const invalid = await sent(client, "read-code", { ...read, ...extra });
+        expect(invalid.result.isError).toBe(true);
+        expect(invalid.query).toBeUndefined();
+      }
+      for (const version of [
+        "Vercel/Next.js/v15.5.0",
+        "vercel/next.js@v15.5.0",
+        "/vercel/next.js/v15.5.0/",
+        "https://github.com/vercel/next.js/tree/v15.5.0",
+      ]) {
+        const { query } = await sent(client, "read-code", { ...read, version });
+        expect(query?.get("version")).toBe("v15.5.0");
+      }
+      for (const [repo, version] of [
+        ["github.com/vercel/next.js/tree/release%2Fv1?tab=readme#top", "release/v1"],
+        ["https://github.com/vercel/next.js/blob/77cbf2e/doc/api.md#L1", "77cbf2e"],
+        ["github.com/vercel/next.js/tree/77cbf2e47ea/doc", "77cbf2e47ea"],
+        ["https://github.com/vercel/next.js/blob/77cbf2e47ea7/doc/api.md#L1", "77cbf2e47ea7"],
+      ]) {
+        const { query } = await sent(client, "read-code", { ...read, repo });
+        expect(query?.get("version")).toBe(version);
+      }
+      const encoded = await sent(client, "read-code", {
+        ...read,
+        version: "https://github.com/vercel/next.js/tree/release%2Fv1",
+      });
+      expect(encoded.query?.get("version")).toBe("release/v1");
+      for (const version of ["release/v1", "feature/fix/123", "@scope/package@1.0.0"]) {
+        const { query } = await sent(client, "read-code", {
+          ...read,
+          repo: "vercel/next.js/",
+          version,
+        });
+        expect(query?.get("version")).toBe(version);
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("preserves code scope and stops conflicting requests before lookup", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    const target = { repo: "koajs/koa", commit: "77cbf2e47ea7", file_path: "lib/context.js" };
+    const grep = { ...target, pattern: "util.format", F: true, whole_word: true };
+    try {
+      const aliases = await sent(client, "grep-code", {
+        ...grep,
+        "-C": 2,
+        context: "2",
+        head_limit: 10,
+        limit: "10",
+      });
+      expect(Object.fromEntries(aliases.query!)).toMatchObject({ context: "2", head_limit: "10" });
+      for (const repo of [
+        "/KoaJS/Koa@Release/v1",
+        "koajs/koa@Release/v1",
+        "https://context7.com/koajs/koa/Release/v1?tab=code",
+      ]) {
+        const { query } = await sent(client, "read-code", { repo, file_path: target.file_path });
+        expect(Object.fromEntries(query!)).toMatchObject({
+          libraryId: "/koajs/koa",
+          version: "Release/v1",
+        });
+      }
+      const scoped = await sent(client, "read-code", {
+        repo: "/biomejs/biome@@biomejs/biome@2.6.10",
+        version: "https://context7.com/BiomeJS/Biome/@biomejs/biome@2.6.10",
+        file_path: "README.md",
+      });
+      expect(scoped.query?.get("version")).toBe("@biomejs/biome@2.6.10");
+      const hit = await sent(client, "grep-code", { ...grep, context: 30, pcre2: false });
+      expect(Object.fromEntries(hit.query!)).toMatchObject({
+        version: target.commit,
+        path: target.file_path,
+        fixed_strings: "true",
+        word_regexp: "true",
+        context: "10",
+      });
+      expect(JSON.stringify(hit.result.content)).toContain("Maximum context for -C is 10 lines");
+      const read = await sent(client, "read-code", {
+        ...target,
+        file_path: "lib/context.js:119",
+        limit: 600,
+      });
+      expect(read.query?.get("version")).toBe(target.commit);
+      expect(read.query?.get("path")).toBe("lib/context.js#L119-L718");
+      expect(JSON.stringify(read.result.content)).toContain("200 lines");
+      const pasted = await sent(client, "read-code", {
+        ...target,
+        file_path: "lib/context.js#L10-L309",
+        limit: 300,
+      });
+      expect(pasted.query?.get("path")).toBe("lib/context.js#L10-L309");
+      expect(JSON.stringify(pasted.result.content)).toContain("200 lines");
+
+      for (const extra of [
+        { tag: "v2" },
+        { "-C": 2, context: "3" },
+        { head_limit: 10, limit: "11" },
+        { path: "other.js" },
+        { file_path: " " },
+        { file_path: "#L10" },
+        { file_path: "src/abc.ts#L12-L" },
+        { pcre2: true },
+        { include: "*.ts" },
+        { file_path: "./#L119" },
+        { file_path: "/:119" },
+        { "-F": false },
+        { type: "ts", glob: "!test/**\n*.js" },
+      ]) {
+        const invalid = await sent(client, "grep-code", { ...grep, ...extra });
+        expect(invalid.result.isError).toBe(true);
+        expect(invalid.query).toBeUndefined();
+      }
+      for (const extra of [
+        { offset: 20 },
+        { limit: 5 },
+        { path: "other.js" },
+        { version: "v1" },
+        { file_path: "lib/context.js:12-9" },
+        { file_path: "lib/context.js#L10-L" },
+        { file_path: "lib/context.js:10-209", limit: 300 },
+      ]) {
+        const invalid = await sent(client, "read-code", {
+          ...target,
+          file_path: "lib/context.js#L10-L20",
+          ...extra,
         });
         expect(invalid.result.isError).toBe(true);
         expect(invalid.query).toBeUndefined();
@@ -3504,6 +4377,7 @@ describe("code tools", () => {
         offset: 1,
       });
       expect(read.query?.get("path")).toBe("packages/next/src/client/router.ts#L10-L20");
+      expect(JSON.stringify(read.result.content)).toContain("instead of offset 1");
 
       const symbol = await sent(client, "find-symbol", {
         libraryId: "/vercel/next.js",
@@ -3514,15 +4388,15 @@ describe("code tools", () => {
 
       const mixed = await sent(client, "find-symbol", {
         repo: "vercel/next.js",
-        libraryId: "/ignored/repo",
+        libraryId: "/vercel/next.js",
         version: "v15.0.0",
-        tag: "ignored",
+        tag: "v15.0.0",
         operation: "outline",
-        op: "references",
+        op: "outline",
         symbol: "useRouter",
-        name: "ignored",
+        name: "useRouter",
         path: "src/router.ts",
-        file_path: "ignored.ts",
+        file_path: "src/router.ts",
       });
       expect(Object.fromEntries(mixed.query!)).toMatchObject({
         libraryId: "/vercel/next.js",
@@ -3568,7 +4442,7 @@ describe("code tools", () => {
       });
       expect(indexing.isError).toBeFalsy();
       expect((indexing.content as { text: string }[])[0].text).toMatch(
-        /being indexed\..*do not wait: answer from query-docs now.*call grep-code again/s
+        /being indexed\..*Do not wait: answer from query-docs now.*call grep-code again/s
       );
 
       const noSource = await client.callTool({
@@ -3691,6 +4565,7 @@ describe("diff-code", () => {
         libraryId: "/colinhacks/zod",
         fromVersion: "v3.22.0",
         toVersion: "v3.23.0",
+        commit: "77cbf2e47ea7", // An explicit diff target takes precedence.
         onlyBreaking: true,
         limit: "9999",
       });
@@ -3700,6 +4575,41 @@ describe("diff-code", () => {
       expect(habit.query?.get("only_breaking")).toBe("true");
       expect(habit.query?.get("head_limit")).toBe("500");
       expect(habit.query?.has("task")).toBe(false);
+
+      const copied = await diff(client, {
+        repo: "colinhacks/zod",
+        base: "colinhacks/zod/v1",
+        version: "github.com/colinhacks/zod/tree/v2",
+      });
+      expect(Object.fromEntries(copied.query!)).toMatchObject({ base: "v1", version: "v2" });
+      for (const field of ["base", "version"]) {
+        const foreign = await diff(client, {
+          repo: "colinhacks/zod",
+          base: "v1",
+          [field]: "https://context7.com/other/repo@v2",
+        });
+        expect(foreign.result.isError).toBe(true);
+        expect(foreign.query).toBeUndefined();
+      }
+
+      const aliases = { repo: "", libraryId: "/colinhacks/zod", base: "", from: "v1", ref: "v2" };
+      const { query } = await diff(client, aliases);
+      expect(Object.fromEntries(query!)).toMatchObject({
+        libraryId: "/colinhacks/zod",
+        base: "v1",
+        version: "v2",
+      });
+      for (const extra of [
+        { repo: "other/project" },
+        { repo: "https://github.com/colinhacks/zod/tree/v3" },
+        { libraryId: "/colinhacks/zod@v3" },
+        { base: "v0" },
+        { to: "v3" },
+      ]) {
+        const invalid = await diff(client, { ...aliases, ...extra });
+        expect(invalid.result.isError).toBe(true);
+        expect(invalid.query).toBeUndefined();
+      }
     } finally {
       await client.close();
     }

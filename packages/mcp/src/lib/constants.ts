@@ -7,11 +7,12 @@ const pkg = JSON.parse(readFileSync(join(__dirname, "../../package.json"), "utf-
 
 export const SERVER_VERSION: string = pkg.version;
 
-const CONTEXT7_BASE_URL = "https://context7.com";
+export const CONTEXT7_BASE_URL = "https://context7.com";
 const MCP_RESOURCE_URL = "https://mcp.context7.com";
 const DEFAULT_OAUTH_AUTH_SERVER_URL = "https://clerk.context7.com";
 
-export const CONTEXT7_API_BASE_URL = process.env.CONTEXT7_API_URL || `${CONTEXT7_BASE_URL}/api`;
+export const HOSTED_API_URL = `${CONTEXT7_BASE_URL}/api`;
+export const CONTEXT7_API_BASE_URL = process.env.CONTEXT7_API_URL || HOSTED_API_URL;
 export const RESOURCE_URL = process.env.RESOURCE_URL || MCP_RESOURCE_URL;
 
 // Clerk owns the interactive OAuth flow and is the issuer returned in the
