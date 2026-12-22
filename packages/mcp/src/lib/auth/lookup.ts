@@ -2,11 +2,11 @@ import type { DeviceLogin } from "./device-login.js";
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import type { ClientContext, ContextResponse, SearchResponse } from "../types.js";
 import { recordToolCallTelemetry } from "../auth-lifecycle-telemetry.js";
-import { formatSearchResults, type FormatOptions } from "../utils.js";
+import { formatSearchResults } from "../utils.js";
 import { quotaToolError } from "./quota-sign-in.js";
 import { maybeElicitAuthSignIn } from "./auth-prompt.js";
 
-export function searchAnswer(response: SearchResponse, options: FormatOptions): ContextResponse {
+export function searchAnswer(response: SearchResponse, sourceCode: boolean): ContextResponse {
   const { signIn, error, results } = response;
   if (!results?.length)
     return {
@@ -16,7 +16,7 @@ export function searchAnswer(response: SearchResponse, options: FormatOptions): 
     };
   return {
     signIn,
-    data: `Available Libraries:\n\n${formatSearchResults(response, options)}`,
+    data: `Available Libraries:\n\n${formatSearchResults(response, { sourceCode })}`,
     outcome: "success",
   };
 }

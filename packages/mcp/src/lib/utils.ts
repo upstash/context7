@@ -29,7 +29,6 @@ export function hasSourceCode(result: Pick<SearchResult, "id" | "branch">): bool
 export interface FormatOptions {
   /** Mark the results whose source code the code tools can search. */
   sourceCode?: boolean;
-  upgradeGuides?: boolean;
 }
 
 /**
@@ -44,14 +43,8 @@ export function formatSearchResult(result: SearchResult, options: FormatOptions 
   const formattedResult = [
     `- Title: ${result.title}`,
     `- Context7-compatible library ID: ${result.id}`,
+    `- Description: ${result.description}`,
   ];
-  if (options.upgradeGuides && result.upgradeGuideThrough !== undefined) {
-    const through = result.upgradeGuideThrough;
-    formattedResult.push(
-      `- Upgrade guides: ${through === null ? "unavailable" : `through ${through}`}`
-    );
-  }
-  formattedResult.push(`- Description: ${result.description}`);
 
   // Only add code snippets count if it's a valid value
   if (result.totalSnippets !== -1 && result.totalSnippets !== undefined) {
