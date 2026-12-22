@@ -425,7 +425,9 @@ describe("getCodeTask", () => {
           ? {
               status: "working",
               pollIntervalMs: delay * 1000,
-              statusMessage: "Too many requests. Continue with query-docs meanwhile.",
+              statusMessage: expect.stringMatching(
+                /^Too many requests\. .*about \d+ (seconds|minutes).* Continue with query-docs meanwhile\.$/
+              ),
             }
           : { status: "completed" }
       );
