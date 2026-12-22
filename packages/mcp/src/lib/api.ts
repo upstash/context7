@@ -1,5 +1,6 @@
 import {
   SearchResponse,
+  SignInSignal,
   ContextRequest,
   ContextResponse,
   ClientContext,
@@ -157,10 +158,31 @@ if (PROXY_URL && !PROXY_URL.startsWith("$") && /^(http|https):\/\//i.test(PROXY_
   }
 }
 
-function readPromptSignal(response: Response, context: ClientContext): void {
-  if (response.headers.get("X-Context7-Auth-Prompt") === "1") {
-    context.shouldPrompt = true;
-  }
+function readNudge(response: Response): "nudge" | undefined {
+  if (response.headers.get("X-Context7-Auth-Prompt") === "1") return "nudge";
+}
+
+function readPromptSignal(
+  response: Response,
+  context: ClientContext,
+  json?: ApiError
+): SignInSignal | undefined {
+  if (
+    response.status === 429 &&
+    context.lazyAuth === "offered" &&
+    response.headers.get("X-Context7-Lazy-Auth") === "1" &&
+    response.headers.get("Context7-Quota-Tier") === "anonymous" &&
+    json?.error === "Quota Exceeded"
+  )
+    return "quota";
+  return readNudge(response);
+}
+
+async function lookupError(response: Response, context: ClientContext) {
+  const body = await readJson<ApiError>(response);
+  const message = errorMessage(response.status, context, body);
+  console.error(message);
+  return { message, signIn: readPromptSignal(response, context, body) };
 }
 
 /**
@@ -187,14 +209,12 @@ export async function searchLibraries(
       "search_libraries",
       () => fetch(url, { headers, signal: abortSignal }),
       async (response) => {
-        readPromptSignal(response, context);
         if (!response.ok) {
-          const errorMessage = await parseErrorResponse(response, context);
-          console.error(errorMessage);
-          return { results: [], error: errorMessage };
+          const { message, signIn } = await lookupError(response, context);
+          return { results: [], error: message, signIn };
         }
         const searchData = await response.json();
-        return searchData as SearchResponse;
+        return { ...(searchData as SearchResponse), signIn: readPromptSignal(response, context) };
       },
       { abortSignal }
     );
@@ -558,7 +578,7 @@ async function codeAnswer(
   tool: McpTool,
   indexFailedHint?: string
 ): Promise<CodeAnswer> {
-  readPromptSignal(response, context);
+  const signIn = readNudge(response);
   if (response.status === 202) {
     const body = (await response.json().catch(() => ({}))) as {
       message?: string;
@@ -569,6 +589,7 @@ async function codeAnswer(
     const retryAfter = typeof body.retryAfter === "number" ? body.retryAfter : undefined;
     return {
       data: indexingAnswer(body.message, tool, retryAfter, retryMinutes(body)),
+      signIn,
       // Keep the existing MCP outcome. The code request metric separates index waits.
       outcome: "not_found",
       indexing: {
@@ -581,13 +602,13 @@ async function codeAnswer(
   if (!response.ok) {
     const answer = await codeErrorAnswer(response, context, indexFailedHint);
     if (answer.outcome === "error") console.error(answer.data);
-    return answer;
+    return { ...answer, signIn };
   }
   const text = await response.text();
-  if (!text) return { data: "No source results for this query.", outcome: "not_found" };
+  if (!text) return { data: "No source results for this query.", outcome: "not_found", signIn };
   const navigation = navigationAnswer(response.headers.get("X-Context7-Code-Outcome"));
-  if (navigation) return { data: text, outcome: navigation.outcome };
-  return { data: text, outcome: isEmptyCodeResult(text) ? "not_found" : "success" };
+  const outcome = navigation?.outcome ?? (isEmptyCodeResult(text) ? "not_found" : "success");
+  return { data: text, outcome, signIn };
 }
 
 /** What the API answered for a task (GET or DELETE /v2/code/tasks/{id}). */
@@ -632,8 +653,8 @@ export async function fetchCodeTask(
           if (method === "GET") {
             const code = (await readJson<ApiError>(response.clone()))?.error;
             if (typeof code === "string" && code !== "task_not_found") {
-              readPromptSignal(response, context);
-              return { ...(await codeErrorAnswer(response, context)), createdAt, stored };
+              const answer = await codeErrorAnswer(response, context);
+              return { ...answer, signIn: readNudge(response), createdAt, stored };
             }
           }
           return { data: "", outcome: "not_found", ended: "unknown" };
@@ -789,21 +810,21 @@ export async function fetchLibraryContext(
       "fetch_context",
       () => fetch(url, { headers, signal: abortSignal }),
       async (response) => {
-        readPromptSignal(response, context);
         if (!response.ok) {
-          const errorMessage = await parseErrorResponse(response, context);
-          console.error(errorMessage);
-          return { data: errorMessage, outcome: "error" };
+          const { message, signIn } = await lookupError(response, context);
+          return { data: message, outcome: "error", signIn };
         }
 
+        const signIn = readPromptSignal(response, context);
         const text = await response.text();
         if (!text) {
           return {
+            signIn,
             data: "Documentation not found or not finalized for this library. This might have happened because you used an invalid Context7-compatible library ID. To get a valid Context7-compatible library ID, use the 'resolve-library-id' with the package name you wish to retrieve documentation for.",
             outcome: "not_found",
           };
         }
-        return { data: text, outcome: "success" };
+        return { data: text, outcome: "success", signIn };
       },
       { abortSignal }
     );

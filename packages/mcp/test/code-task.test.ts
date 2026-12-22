@@ -76,6 +76,44 @@ afterEach(() => {
 const poll = async (seconds: number, taskId = TASK, context = CALLER) =>
   getCodeTask(parseCodeTaskId(taskId), context, codeToolResult, T0 + seconds * 1000);
 
+test("code nudges belong to the response and do not carry over to a task poll", async () => {
+  const { fetchCodeTask, fetchLibraryCode } = await import("../src/lib/api.js");
+  const ctx: ClientContext = Object.freeze({ transport: "stdio" });
+  const headers = created({ "X-Context7-Auth-Prompt": "1" });
+  fetchMock
+    .mockResolvedValueOnce(indexing202(60, API_TASK, headers))
+    .mockResolvedValueOnce(result200())
+    .mockResolvedValueOnce(Response.json({ error: "path_not_indexed" }, { status: 404, headers }));
+  const call = await fetchLibraryCode({ libraryId: "/honojs/hono" }, ctx, "grep-code", {
+    task: true,
+  });
+  expect(call).toMatchObject({ signIn: "nudge", indexing: { taskId: API_TASK } });
+  expect((await fetchCodeTask(API_TASK, ctx, "grep-code")).signIn).toBeUndefined();
+  const replay = await fetchCodeTask(API_TASK, ctx, "grep-code");
+  expect(replay).toMatchObject({ signIn: "nudge", createdAt: T0 });
+  expect(replay.ended).toBeUndefined();
+});
+
+test("a code tool never requests quota sign-in", async () => {
+  const { fetchLibraryCode } = await import("../src/lib/api.js");
+  fetchMock.mockResolvedValueOnce(
+    Response.json(
+      { error: "Quota Exceeded" },
+      {
+        status: 429,
+        headers: { "X-Context7-Lazy-Auth": "1", "Context7-Quota-Tier": "anonymous" },
+      }
+    )
+  );
+  const answer = await fetchLibraryCode(
+    { libraryId: "/honojs/hono" },
+    { lazyAuth: true },
+    "grep-code"
+  );
+  expect(answer.outcome).toBe("error");
+  expect(answer.signIn).toBeUndefined();
+});
+
 test.each([
   ["grep-code", "legacy"],
   ["find-symbol", "legacy"],

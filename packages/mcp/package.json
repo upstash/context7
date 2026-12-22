@@ -56,6 +56,7 @@
     "@opentelemetry/sdk-metrics": "^2.11.0",
     "@types/express": "^5.0.4",
     "commander": "^13.1.0",
+    "eventsource-parser": "3.1.1",
     "express": "^5.1.0",
     "jose": "^6.2.12",
     "undici": "^7.30.0",
