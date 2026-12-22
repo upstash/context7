@@ -1,9 +1,8 @@
 import { readFile } from "fs/promises";
 import { applyEdits, modify, parse, printParseErrorCode, type ParseError } from "jsonc-parser";
-import { STDIO_PACKAGE } from "./agents.js";
 import { writeChecked, type CheckedPath } from "../utils/checked-path.js";
 
-export { patchTomlStdioApiKey } from "./toml-editor.js";
+export { writeTomlStdioServer } from "./toml-editor.js";
 
 export async function readJsonConfig(filePath: string): Promise<Record<string, unknown>> {
   let raw: string;
@@ -149,25 +148,6 @@ export async function readTomlServerExists(filePath: string, serverName: string)
 }
 
 /**
- * True when `entry` looks like a stdio invocation of `@upstash/context7-mcp`
- * (either `command: "npx", args: [..., "@upstash/context7-mcp", ...]` or
- * OpenCode-style `command: ["npx", ..., "@upstash/context7-mcp", ...]`).
- */
-export function isStdioContext7Entry(entry: unknown): entry is Record<string, unknown> {
-  if (!entry || typeof entry !== "object") return false;
-  const e = entry as Record<string, unknown>;
-  const refs = (s: unknown) => typeof s === "string" && s.includes(STDIO_PACKAGE);
-
-  if (Array.isArray(e.command)) {
-    return (e.command as unknown[]).some(refs);
-  }
-  if (typeof e.command === "string" && Array.isArray(e.args)) {
-    return (e.args as unknown[]).some(refs);
-  }
-  return false;
-}
-
-/**
  * Extracts an existing per-server entry from an in-memory JSON config
  * (e.g., the object returned by `readJsonConfig`). Returns `undefined`
  * when the section, server, or entry shape is missing.
@@ -181,39 +161,6 @@ export function getJsonServerEntry(
   if (!section || typeof section !== "object") return undefined;
   const entry = (section as Record<string, unknown>)[serverName];
   return entry && typeof entry === "object" ? (entry as Record<string, unknown>) : undefined;
-}
-
-function stripApiKeyPair(args: string[]): string[] {
-  const result: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--api-key") {
-      i++; // skip the value too
-      continue;
-    }
-    if (args[i].startsWith("--api-key=")) continue;
-    result.push(args[i]);
-  }
-  return result;
-}
-
-/**
- * Returns a copy of `entry` with any existing `--api-key <value>` pair
- * removed from args (or array-form command), then a new `--api-key <apiKey>`
- * appended when `apiKey` is provided. All other fields — including the
- * package specifier (e.g., `@upstash/context7-mcp@latest`) — are preserved.
- */
-export function patchStdioApiKey(
-  entry: Record<string, unknown>,
-  apiKey: string | undefined
-): Record<string, unknown> {
-  if (Array.isArray(entry.command)) {
-    const cmd = stripApiKeyPair(entry.command as string[]);
-    if (apiKey) cmd.push("--api-key", apiKey);
-    return { ...entry, command: cmd };
-  }
-  const args = Array.isArray(entry.args) ? stripApiKeyPair(entry.args as string[]) : [];
-  if (apiKey) args.push("--api-key", apiKey);
-  return { ...entry, args };
 }
 
 export function buildTomlServerBlock(serverName: string, entry: Record<string, unknown>): string {
