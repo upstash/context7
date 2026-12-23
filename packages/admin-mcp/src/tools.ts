@@ -1554,7 +1554,7 @@ export const TOOLS = [
     name: "docs7_get_agent_runs",
     title: "Get agent runs",
     description:
-      "Get the Context7 Agent runs of a Docs7 site, newest first. Each run has its state (running, completed, failed or superseded) and its pull request. The Context7 Agent runs when an owner presses Fix in Library Owners; this server does not start it.",
+      "Get the Context7 Agent runs of a Docs7 site, newest first. Each run has its state (running, completed, failed or superseded) and its pull request. This server does not start runs.",
     kind: "read",
     untrusted: true,
     args: {
@@ -1594,7 +1594,7 @@ export const TOOLS = [
     name: "docs7_connect_repository",
     title: "Connect repository",
     description:
-      "Connect a Docs7 site deployed from the CLI to a GitHub repository, keeping its id and address: from then on it builds from the repository and gets the Context7 Agent. The Docs7 GitHub app must be installed on the repository (the user does this in the dashboard).",
+      "Connect a Docs7 site deployed from the CLI to a GitHub repository, keeping its id and address: from then on it builds from the repository. The Docs7 GitHub app must be installed on the repository (the user does this in the dashboard).",
     kind: "write",
     args: {
       site_id: siteId,
