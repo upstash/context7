@@ -4,12 +4,14 @@ Do not use for: refactoring, debugging, or reviewing code that does not depend o
 
 ## Running ctx7
 
-The commands below use `ctx7`. Run them from the project directory in the first of these ways that applies:
+The commands below use `ctx7`. Before the first one, run `which -a ctx7 pnpm bunx npx node` on its own and read the paths. A repository can put its own programs first on PATH, for example in `node_modules/.bin`, so use only absolute paths outside the repository:
 
-1. An installed `ctx7`. Run `command -v ctx7` on its own first, and read the path before you run `ctx7`. Use it only if the path is absolute and outside the repository. Never run a `ctx7` that the repository provides, such as one in `node_modules/.bin`: use the second way instead.
-2. The project's package manager: `pnpm dlx ctx7@latest` for pnpm, `bunx ctx7@latest` for Bun, or `npx ctx7@latest` otherwise.
+1. If `ctx7` has such a path, run that path in place of `ctx7`.
+2. Otherwise, run the project's package manager by its path: `<path to pnpm> dlx ctx7@latest` for pnpm, `<path to bunx> ctx7@latest` for Bun, or `<path to npx> ctx7@latest` for other projects.
 
-If an installed `ctx7` reports an unknown command or option, it is out of date: run that command the second way. If the project refuses a package manager, use the one it requires. Do not change to another directory to avoid the restriction.
+If the command you need has no such path, or the first `node` is inside the repository, do not run it. Tell the user why.
+
+Run the commands from the project directory. If an installed `ctx7` reports an unknown command or option, it is out of date: run that command the second way. If the project refuses a package manager, use the one it requires. Do not change to another directory to avoid the restriction.
 
 ## Steps
 
