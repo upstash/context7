@@ -762,25 +762,28 @@ describe("over MCP", () => {
   });
 
   test.each([
-    [{ "-C": 30 }, "-C"],
-    [{ context_lines: "10" }, ""],
-    [{ after_context: "11", before_context: 10, context: 12 }, "-A, -C"],
-  ] as const)("only reports reduced context in a deferred grep for %j", async (args, capped) => {
-    fetchMock.mockResolvedValueOnce(indexing202(45, API_TASK));
-    const name = "grep-code";
-    const { result } = await rpc(
-      "tools/call",
-      { name, arguments: { repo: "example/retry-kit", pattern: "send", ...args } },
-      { name, tasks: true }
-    );
-    expect(result?.taskId).toBe(TASK);
-    expect(calledUrl().searchParams.get("context")).toBe("10");
-    expect(calledUrl().searchParams.get("wait")).toBe("25");
-    if (capped)
-      expect(result?.statusMessage).toContain(`Maximum context for ${capped} is 10 lines`);
-    else expect(result?.statusMessage).not.toContain("Maximum context");
-    expect(result?.statusMessage).toContain(MESSAGE);
-  });
+    [{ "-C": 300 }, "-C", "100"],
+    [{ context_lines: "30" }, "", "30"],
+    [{ after_context: "101", before_context: 100, context: 120 }, "-A, -C", "100"],
+  ] as const)(
+    "only reports reduced context in a deferred grep for %j",
+    async (args, capped, sent) => {
+      fetchMock.mockResolvedValueOnce(indexing202(45, API_TASK));
+      const name = "grep-code";
+      const { result } = await rpc(
+        "tools/call",
+        { name, arguments: { repo: "example/retry-kit", pattern: "send", ...args } },
+        { name, tasks: true }
+      );
+      expect(result?.taskId).toBe(TASK);
+      expect(calledUrl().searchParams.get("context")).toBe(sent);
+      expect(calledUrl().searchParams.get("wait")).toBe("25");
+      if (capped)
+        expect(result?.statusMessage).toContain(`Maximum context for ${capped} is 100 lines`);
+      else expect(result?.statusMessage).not.toContain("Maximum context");
+      expect(result?.statusMessage).toContain(MESSAGE);
+    }
+  );
 
   test("an API that names no task gives the text, also to a client that declared tasks", async () => {
     fetchMock.mockResolvedValue(indexing202());

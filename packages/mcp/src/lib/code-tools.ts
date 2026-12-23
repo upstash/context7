@@ -279,7 +279,7 @@ function sourceArgs(raw: unknown, ctx: z.core.$RefinementCtx, tool: keyof typeof
 }
 
 // Advertise the API limit, but retain the requested count until grepCall can report reductions.
-const MAX_CONTEXT_LINES = 10;
+const MAX_CONTEXT_LINES = 100;
 const grepContext = z
   .number()
   .optional()
