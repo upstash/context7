@@ -10,7 +10,7 @@ vi.mock("@inquirer/prompts", () => ({ confirm }));
 vi.mock("../commands/upgrade.js", () => ({ runUpgradePlan }));
 
 import { VERSION } from "../constants.js";
-import { installedProgramDirs, offerGlobalCli } from "../setup/global-cli.js";
+import { findRepository, installedProgramDirs, offerGlobalCli } from "../setup/global-cli.js";
 
 let root: string;
 let repo: string;
@@ -65,20 +65,20 @@ afterEach(async () => {
 describe("installedProgramDirs", () => {
   test("leaves out repository, relative and node_modules/.bin directories", () => {
     const path = ["bin", "", join(repo, "bin"), join(root, "_npx/1/node_modules/.bin"), globalBin];
-    expect(installedProgramDirs(path.join(delimiter), join(repo, "packages/a"))).toEqual([
-      globalBin,
-    ]);
+    expect(
+      installedProgramDirs(findRepository(join(repo, "packages/a")), path.join(delimiter))
+    ).toEqual([globalBin]);
   });
 
   test("leaves out a directory that is a symlink into the repository", async () => {
     await mkdir(join(repo, "bin"));
     await symlink(join(repo, "bin"), join(root, "linked"));
-    expect(installedProgramDirs(join(root, "linked"), repo)).toEqual([]);
+    expect(installedProgramDirs(repo, join(root, "linked"))).toEqual([]);
   });
 
   test("keeps directories in a home directory that is itself a repository", async () => {
     await mkdir(join(root, ".git"));
-    expect(installedProgramDirs(globalBin, root)).toEqual([globalBin]);
+    expect(installedProgramDirs(findRepository(root), globalBin)).toEqual([globalBin]);
   });
 });
 
@@ -108,24 +108,36 @@ describe.skipIf(process.platform === "win32")("offerGlobalCli", () => {
     expect(output.join("\n")).toContain(`Installed ctx7 at ${join(globalBin, "ctx7")}`);
   });
 
-  test.each(["symlink", "pnpm script"])(
-    "does not accept a global ctx7 that is a %s into the repository",
-    async (kind) => {
-      await addCli(kind === "symlink" ? globalBin : join(root, "unused"), VERSION, repo);
-      if (kind === "pnpm script") {
-        await symlink(repo, join(globalBin, "linked"));
-        await writeFile(
-          join(globalBin, "ctx7"),
-          '#!/bin/sh\nbasedir=$(dirname "$0")\nexec node "$basedir/linked/dist/index.js" "$@"\n'
-        );
-        await chmod(join(globalBin, "ctx7"), 0o755);
-      }
-
-      await offerGlobalCli({ yes: true });
-
-      expect(output.join("\n")).toContain("Codex lookups need an installed ctx7");
+  test.each([
+    ["symlink", undefined],
+    ["pnpm script", 'exec node "$basedir/linked/dist/index.js" "$@"'],
+    ["pnpm 11 script", `exec node  "$basedir_abs"/'linked/dist/index.js' "$@"`],
+  ])("does not accept a global ctx7 that is a %s into the repository", async (_name, script) => {
+    await addCli(script ? join(root, "unused") : globalBin, VERSION, repo);
+    if (script) {
+      await symlink(repo, join(globalBin, "linked"));
+      await writeFile(join(globalBin, "ctx7"), `#!/bin/sh\n${script}\n`);
+      await chmod(join(globalBin, "ctx7"), 0o755);
     }
-  );
+
+    await offerGlobalCli({ yes: true });
+
+    expect(output.join("\n")).toContain("Codex lookups need an installed ctx7");
+  });
+
+  test.each([
+    ["home/bunny/bin", "lib/node_modules/ctx7", "npm install -g"],
+    ["home/my-pnpm-tools/bin", "lib/node_modules/ctx7", "npm install -g"],
+    ["custom/bin", "custom/install/global/node_modules/ctx7", "bun add -g"],
+    ["home/.bun/bin", "home/.bun/install/global/node_modules/ctx7", "bun add -g"],
+    ["custom/bin", "custom/global/5/.pnpm/ctx7@0.5.7/node_modules/ctx7", "pnpm add -g"],
+    ["custom/bin", "custom/store/v11/links/@/ctx7/0.5.7/a1/node_modules/ctx7", "pnpm add -g"],
+  ])("updates an old ctx7 in %s from %s with %s", async (bin, lib, command) => {
+    await addCli(join(root, bin), "0.5.7", join(root, lib));
+    vi.stubEnv("PATH", join(root, bin));
+    await offerGlobalCli({ yes: true });
+    expect(output.join("\n")).toContain(`${command} ctx7@latest`);
+  });
 
   test("runs neither ctx7 nor node to read the version", async () => {
     await addCli(globalBin, "0.5.7");

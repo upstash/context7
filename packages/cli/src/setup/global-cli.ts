@@ -24,7 +24,7 @@ function realPath(path: string): string {
 }
 
 /** The repository that contains `cwd`. The home directory never counts as one. */
-function findRepository(cwd: string): string | undefined {
+export function findRepository(cwd: string): string | undefined {
   const home = realPath(homedir());
   for (let dir = realPath(cwd); dir !== home; dir = dirname(dir)) {
     if (existsSync(join(dir, ".git"))) return dir;
@@ -43,8 +43,7 @@ function isInside(directory: string, path: string): boolean {
  * repository's own directories and every `node_modules/.bin`, which is also where
  * npx, `pnpm dlx` and bunx put the temporary ctx7 that runs this setup.
  */
-export function installedProgramDirs(path = process.env.PATH ?? "", cwd = process.cwd()): string[] {
-  const repository = findRepository(cwd);
+export function installedProgramDirs(repository?: string, path = process.env.PATH ?? ""): string[] {
   return path.split(delimiter).filter((dir) => {
     if (!isAbsolute(dir)) return false;
     if (resolve(dir).endsWith(join("node_modules", ".bin"))) return false;
@@ -54,18 +53,25 @@ export function installedProgramDirs(path = process.env.PATH ?? "", cwd = proces
 
 /**
  * The real files a program starts. npm and Bun install a symlink. pnpm, and npm on
- * Windows, install a script that names its target relative to itself.
+ * Windows, install a script that names its target relative to itself:
+ * `"$basedir/x"`, `"$basedir_abs"/'x'` since pnpm 11, or `"%~dp0\x"` in a .cmd file.
  */
 function programFiles(file: string): string[] {
-  // These scripts are about 1 KB. Do not scan a binary such as node.
+  // These scripts are a few KB. Do not scan a binary such as node.
   const script = statSync(file).size < 64 * 1024 ? readFileSync(file, "latin1") : "";
-  const targets = script.matchAll(/"(?:\$basedir|%~?dp0%?)[\\/]*([^"]+)"/g);
-  return [file, ...[...targets].map(([, target]) => resolve(dirname(file), target))].map(realPath);
+  const targets = [
+    ...script.matchAll(/"(?:\$basedir|%~?dp0%?)[\\/]*([^"]+)"/g),
+    ...script.matchAll(/"\$basedir\w*"\/'([^']+)'/g),
+  ];
+  return [file, ...targets.map(([, target]) => resolve(dirname(file), target))].map(realPath);
 }
 
 /** Finds a program in a directory. It is not `outside` when it links into the repository. */
-function findProgram(name: string, dir: string): { file: string; outside: boolean } | undefined {
-  const repository = findRepository(process.cwd());
+function findProgram(
+  name: string,
+  dir: string,
+  repository?: string
+): { file: string; outside: boolean } | undefined {
   const names = isWindows ? [`${name}.exe`, `${name}.cmd`] : [name];
   for (const file of names.map((entry) => join(dir, entry))) {
     try {
@@ -80,9 +86,9 @@ function findProgram(name: string, dir: string): { file: string; outside: boolea
   return undefined;
 }
 
-function findInstalledCli(): string | undefined {
-  return installedProgramDirs()
-    .map((dir) => findProgram("ctx7", dir))
+function findInstalledCli(repository?: string): string | undefined {
+  return installedProgramDirs(repository)
+    .map((dir) => findProgram("ctx7", dir, repository))
     .find((program) => program?.outside)?.file;
 }
 
@@ -91,12 +97,12 @@ function findInstalledCli(): string | undefined {
  * node leads into the repository. npx and pnpm export the repository's .npmrc as
  * lowercase `npm_*` variables, which would apply to the install too.
  */
-function installEnv(command: string): NodeJS.ProcessEnv {
+function installEnv(command: string, repository?: string): NodeJS.ProcessEnv {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith("npm_") && !/^path$/i.test(key))
   );
-  const dirs = installedProgramDirs().filter((dir) =>
-    [command, "node"].every((name) => findProgram(name, dir)?.outside !== false)
+  const dirs = installedProgramDirs(repository).filter((dir) =>
+    [command, "node"].every((name) => findProgram(name, dir, repository)?.outside !== false)
   );
   return { ...env, PATH: dirs.join(delimiter) };
 }
@@ -119,11 +125,21 @@ function isOutdated(file: string): boolean {
   return false;
 }
 
-/** An old ctx7 is updated by the package manager that owns it. */
+/**
+ * An old ctx7 is updated by the package manager that owns it. Only that manager's own
+ * directories count, because a user or folder name can also contain "bun" or "pnpm".
+ */
 function getInstallPlan(installed?: string): UpgradePlan {
-  const source = installed ? dirname(installed) : detectInstallMethod();
-  if (/pnpm/i.test(source)) return getUpgradePlan("pnpm-global");
-  if (/bun/i.test(source)) return getUpgradePlan("bun-global");
+  if (!installed) {
+    const launcher = detectInstallMethod();
+    if (launcher.startsWith("pnpm")) return getUpgradePlan("pnpm-global");
+    if (launcher.startsWith("bun")) return getUpgradePlan("bun-global");
+    return getUpgradePlan("npm-global");
+  }
+  const files = [installed, ...programFiles(installed)].join("\n");
+  if (/[\\/](\.?pnpm|store[\\/]v\d+[\\/]links)[\\/]/.test(files))
+    return getUpgradePlan("pnpm-global");
+  if (/[\\/](\.bun|install[\\/]global)[\\/]/.test(files)) return getUpgradePlan("bun-global");
   return getUpgradePlan("npm-global");
 }
 
@@ -132,7 +148,8 @@ function getInstallPlan(installed?: string): UpgradePlan {
  * ctx7 that is installed on the machine.
  */
 export async function offerGlobalCli(options: { yes?: boolean }): Promise<void> {
-  const installed = findInstalledCli();
+  const repository = findRepository(process.cwd());
+  const installed = findInstalledCli(repository);
   if (installed && !isOutdated(installed)) return;
 
   const plan = getInstallPlan(installed);
@@ -158,9 +175,9 @@ export async function offerGlobalCli(options: { yes?: boolean }): Promise<void> 
 
   const exitCode = await runUpgradePlan(plan, {
     cwd: homedir(),
-    env: installEnv(plan.command),
+    env: installEnv(plan.command, repository),
   }).catch(() => null);
-  const result = findInstalledCli();
+  const result = findInstalledCli(repository);
 
   log.blank();
   if (exitCode !== 0) {
