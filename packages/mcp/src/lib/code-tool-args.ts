@@ -120,7 +120,7 @@ export function codeArgs(
 
   // Some clients send empty placeholders. Never let one mask a supplied alias.
   for (const key of Object.keys(args)) {
-    if (args[key] === "") delete args[key];
+    if (args[key] === "" || args[key] === null) delete args[key];
   }
   for (const [key, convert] of Object.entries(flags)) {
     if (!Object.hasOwn(args, key)) continue;

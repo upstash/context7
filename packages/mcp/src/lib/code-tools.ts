@@ -108,9 +108,9 @@ const TYPE_ALIASES: Record<string, string> = {
 export const QUERY_NOT_A_PATTERN = `${GREP_CODE_TOOL} has no "query" argument. Pass "pattern": a regex matched within one line of the source, not a question or a list of keywords. Search one identifier or one exact phrase, e.g. "isValidScope", and join alternatives with |, e.g. "createClient|createServer". For an exact phrase with spaces, also set -F. For a how-to question, use query-docs.`;
 
 /**
- * Agents send a docs-style "query" by habit. One token or a phrase with -F works as a pattern.
- * Several words would be grepped as one regex and match nothing, so the tool answers with a
- * correction instead.
+ * Agents send a docs-style "query" by habit. One token works as a pattern, and so does a phrase
+ * with -F, true or false: that is a grep, not a question. Several words without it would be
+ * grepped as one regex and match nothing, so the tool answers with a correction instead.
  */
 function queryAsPattern(args: unknown, ctx: z.core.$RefinementCtx): unknown {
   if (!args || typeof args !== "object") return args;
@@ -130,7 +130,7 @@ function queryAsPattern(args: unknown, ctx: z.core.$RefinementCtx): unknown {
   const query = out.query;
   delete out.query;
   if ("pattern" in out) return out;
-  if (typeof query === "string" && (!/\s/.test(query.trim()) || out["-F"] === true)) {
+  if (typeof query === "string" && (!/\s/.test(query.trim()) || typeof out["-F"] === "boolean")) {
     out.pattern = query.trim();
     return out;
   }
@@ -244,8 +244,30 @@ const outputMode = (mode: (typeof CODE_OUTPUT_MODES)[number]) => (value: unknown
   const flag = typeof value === "string" ? booleanArg(value) : value;
   return flag === true ? mode : flag === false ? undefined : value;
 };
-/** Flags of other grep tools whose value differs from the argument they stand for. */
+/**
+ * A glob argument as the API's list, one glob per line. Other grep tools split a text on commas
+ * outside braces, and some take an array. Spaces separate only wildcards: a file name can hold one.
+ */
+const globList = (value: unknown) => {
+  const list: unknown[] = Array.isArray(value) ? value : [value];
+  if (!list.every((text) => typeof text === "string")) return value;
+  return list
+    .flatMap((text) => text.match(/(?:\{(?:[^{}]|\{[^{}]*\})*\}|\[[^\]]*\]|[^,\n])+/g) ?? [])
+    .flatMap((glob) => {
+      const parts = glob.trim().split(/\s+/);
+      return parts.every((part) => /[*?{]/.test(part)) ? parts : [glob.trim()];
+    })
+    .filter(Boolean)
+    .join("\n");
+};
+const GLOB_ALIASES = ["include", "include_pattern", "includePattern", "file_pattern"];
+/** Arguments of other grep tools whose value differs from the argument they stand for. */
 const GREP_FLAGS = {
+  ...Object.fromEntries(["glob", ...GLOB_ALIASES].map((key) => [key, globList])),
+  // The index holds the repository's files only, so there is no ignored file to include.
+  includeIgnoredFiles: () => undefined,
+  no_ignore: () => undefined,
+  files_with_matches: outputMode("files_with_matches"),
   case_sensitive: negated,
   caseSensitive: negated,
   isRegexp: negated,
@@ -273,10 +295,17 @@ const SOURCE_ALIASES = {
   [GREP_CODE_TOOL]: {
     aliases: {
       path: [...PATH_ALIASES, "dir_path"],
-      glob: ["include", "include_pattern", "includePattern"],
+      glob: GLOB_ALIASES,
       // A plain-language query needs separate handling in queryAsPattern.
       pattern: ["regex", "symbol"],
-      "-i": ["ignore_case", "ignoreCase", "case_insensitive", "case_sensitive", "caseSensitive"],
+      "-i": [
+        "ignore_case",
+        "ignoreCase",
+        "case_insensitive",
+        "caseInsensitive",
+        "case_sensitive",
+        "caseSensitive",
+      ],
       "-F": ["fixed_strings", "fixedStrings", "literal", "F", "isRegexp"],
       "-C": ["context", "context_lines"],
       "-A": ["after_context", "after"],
@@ -286,7 +315,7 @@ const SOURCE_ALIASES = {
       "-n": [],
       include_owner: [],
       multiline: [],
-      output_mode: ["outputMode", "names_only", "-l", "-c"],
+      output_mode: ["outputMode", "names_only", "files_with_matches", "-l", "-c"],
       head_limit: HEAD_LIMIT_ALIASES,
     },
     flags: GREP_FLAGS,

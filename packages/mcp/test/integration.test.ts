@@ -4225,16 +4225,30 @@ describe("code tools", () => {
         [{ names_only: true }, { output_mode: "files_with_matches" }],
         [{ "-l": true }, { output_mode: "files_with_matches" }],
         [{ "-c": true, "-l": false }, { output_mode: "count" }],
+        [{ files_with_matches: true, no_ignore: true }, { output_mode: "files_with_matches" }],
+        [
+          { includeIgnoredFiles: false, caseInsensitive: true, "-C": null },
+          { ignore_case: "true" },
+        ],
+        // A list of globs: with its comma in one glob, an exclusion would exclude nothing.
+        [{ glob: "!*.ts, !*.md" }, { glob: "!*.ts\n!*.md" }],
+        [{ include: "*.ts *.md" }, { glob: "*.ts\n*.md" }],
+        [{ file_pattern: ["*.{ts,{js,jsx}}", "[a,b].md"] }, { glob: "*.{ts,{js,jsx}}\n[a,b].md" }],
+        [{ glob: "docs/My File.md" }, { glob: "docs/My File.md" }],
       ] as const) {
         const { result, query } = await sent(client, "grep-code", { ...grep, ...args });
         expect(result.isError, JSON.stringify(args)).toBeFalsy();
         expect(Object.fromEntries(query!), JSON.stringify(args)).toMatchObject(want);
       }
+      const asQuery = { repo: "koajs/koa", query: "import .* from", isRegexp: true };
+      const { query: request } = await sent(client, "grep-code", asQuery);
+      expect(request?.get("pattern")).toBe("import .* from");
       for (const args of [
         { caseSensitive: true, "-i": true },
         { "-l": true, output_mode: "content" },
         { include: "*.js", glob: "*.ts" },
         { "-i": "yes" },
+        { glob: ["*.ts", 1] },
       ]) {
         const { result, query } = await sent(client, "grep-code", { ...grep, ...args });
         expect(result.isError, JSON.stringify(args)).toBe(true);
