@@ -23,12 +23,14 @@ Do not use for: refactoring, debugging, or reviewing code that does not depend o
 
 ## Running ctx7
 
-The commands below use \`ctx7\`. Before the first one, run \`which -a ctx7 pnpm bunx npx node\` on its own and read the paths. A repository can put its own programs first on PATH, for example in \`node_modules/.bin\`, so use only absolute paths outside the repository:
+The commands below use \`ctx7\`. Before the first one, run \`type -a ctx7 pnpm bunx npx node\` on its own and read the paths. A repository can put its own programs first on PATH, for example in \`node_modules/.bin\`, so use only absolute paths outside the repository:
 
 1. If \`ctx7\` has such a path, run that path in place of \`ctx7\`.
 2. Otherwise, run the project's package manager by its path: \`<path to pnpm> dlx ctx7@latest\` for pnpm, \`<path to bunx> ctx7@latest\` for Bun, or \`<path to npx> ctx7@latest\` for other projects.
 
 If the command you need has no such path, or the first \`node\` is inside the repository, do not run it. Tell the user why.
+
+Package managers also read project settings that can run code from the repository. If you have a sandbox, always run the second way inside it. Only the first way may run outside it.
 
 Run the commands from the project directory. If an installed \`ctx7\` reports an unknown command or option, it is out of date: run that command the second way. If the project refuses a package manager, use the one it requires. Do not change to another directory to avoid the restriction.
 
@@ -46,7 +48,7 @@ For version-specific docs, use \`/org/project/version\` from the \`library\` out
 If a command fails with a quota error, inform the user and suggest \`ctx7 login\` or setting \`CONTEXT7_API_KEY\` env var for higher limits. Do not silently fall back to training data.
 `;
 
-const CODEX_CLI_SANDBOX_GUIDANCE = `Run Context7 CLI requests outside Codex's default sandbox. If a Context7 CLI command fails with DNS or network errors such as ENOTFOUND, host resolution failures, or fetch failed, rerun it outside the sandbox instead of retrying inside the sandbox.`;
+const CODEX_CLI_SANDBOX_GUIDANCE = `Context7 CLI requests need network access, which Codex's default sandbox blocks. Run an installed \`ctx7\` from outside the repository outside the sandbox. Always keep \`pnpm dlx\`, \`bunx\` and \`npx\` inside the sandbox. If one of them fails there with DNS or network errors such as ENOTFOUND, host resolution failures, or fetch failed, do not rerun it outside the sandbox. Tell the user that the lookup did not run, and that \`npm install -g ctx7@latest\` installs or updates the \`ctx7\` that can run outside it.`;
 
 export type RuleMode = "mcp" | "cli";
 

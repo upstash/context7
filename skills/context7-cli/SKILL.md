@@ -7,12 +7,14 @@ description: Use the ctx7 CLI to fetch library documentation and configure Conte
 
 The Context7 CLI does two things: fetches up-to-date library documentation and sets up Context7 MCP for your editor.
 
-The commands below use `ctx7`. Before the first one, run `which -a ctx7 pnpm bunx npx node` on its own and read the paths. A repository can put its own programs first on PATH, for example in `node_modules/.bin`, so use only absolute paths outside the repository:
+The commands below use `ctx7`. Before the first one, run `type -a ctx7 pnpm bunx npx node` on its own and read the paths. A repository can put its own programs first on PATH, for example in `node_modules/.bin`, so use only absolute paths outside the repository:
 
 1. If `ctx7` has such a path, run that path in place of `ctx7`.
 2. Otherwise, run the project's package manager by its path: `<path to pnpm> dlx ctx7@latest` for pnpm, `<path to bunx> ctx7@latest` for Bun, or `<path to npx> ctx7@latest` for other projects.
 
 If the command you need has no such path, or the first `node` is inside the repository, do not run it. Tell the user why.
+
+Package managers also read project settings that can run code from the repository. If you have a sandbox, always run the second way inside it. Only the first way may run outside it.
 
 Run the commands from the project directory. If an installed `ctx7` reports an unknown command or option, it is out of date: run that command the second way. If the project refuses a package manager, use the one it requires. Do not change to another directory to avoid the restriction.
 
