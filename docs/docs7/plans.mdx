@@ -3,12 +3,12 @@ title: Plans & Pricing
 description: What Docs7 includes
 ---
 
-Docs7 is free. A teamspace can have up to three Docs7 sites. A repository connected only for the Context7 Agent counts as a site too. Private repositories and more sites are available on request at [context7@upstash.com](mailto:context7@upstash.com).
+Docs7 Free includes up to 10 sites per teamspace, regardless of how you publish them. A repository connected only for the Context7 Agent also counts. To request a higher limit, email [context7@upstash.com](mailto:context7@upstash.com).
 
-| Feature | Included |
+| Feature | Docs7 Free |
 | --- | --- |
 | Price | $0 |
-| Sites | 3 per teamspace |
+| Sites | 10 per teamspace |
 | **For agents** | |
 | [Markdown pages, `llms.txt`, and an Agent Skill](/docs7/agent-readiness) | ✓ |
 | Automatic [Context7](/overview) library updates | ✓ |
@@ -23,10 +23,16 @@ Docs7 is free. A teamspace can have up to three Docs7 sites. A repository connec
 | [Mintlify compatible](/docs7/migrate-from-mintlify) | ✓ |
 | [Preview deployments](/docs7/builds) for each pull request | ✓ |
 
-Docs7 builds sites from public GitHub repositories.
+## Connecting a GitHub repository
+
+You and the Context7 GitHub App need access to the repository. If no teamspace has claimed the library, you need GitHub write access. If another teamspace owns the library, switch to that teamspace or contact its owner.
+
+For a private repository, you need GitHub write access and must confirm that **the site and pull request previews will be public**. This permission covers hosting only. Private indexing follows your [Context7 plan](/plans-pricing).
+
+## Usage and branding
 
 "Limited usage" is a monthly allowance for each site. It resets at the start of each month. When a site uses its allowance, the agent or assistant stops for that site until the reset.
 
 Sites show a **Built with Docs7** link in the footer. All sites run on the same [SOC 2 Type II infrastructure](/security/infrastructure).
 
-Docs7 is separate from [Context7 plans](/plans-pricing).
+Existing Docs7 Pro subscriptions are separate from [Context7 plans](/plans-pricing). Context7 Pro does not include Docs7 Pro.
