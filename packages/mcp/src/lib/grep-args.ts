@@ -5,8 +5,8 @@ import { CODE_OUTPUT_MODES } from "./types.js";
 // values that its own arguments stand for.
 
 /**
- * The file lists of ripgrep's --type names, as globs: the API has no type filter. One brace glob
- * per type, because the code store narrows a search by at most four globs.
+ * The file lists of ripgrep 15.1's --type names, as globs: the API has no type filter. One brace
+ * glob per type, because the code store narrows a search by at most four globs.
  */
 export const TYPE_GLOBS: Record<string, string[]> = {
   js: ["*.{js,jsx,mjs,cjs,vue}"],
