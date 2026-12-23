@@ -1554,7 +1554,7 @@ export const TOOLS = [
     name: "docs7_get_agent_runs",
     title: "Get agent runs",
     description:
-      "Get the Context7 Agent runs of a Docs7 site, newest first. Each run has its state (running, completed, failed or superseded) and its pull request. This server does not start runs.",
+      "Get the Context7 Agent runs of a Docs7 site, newest first. Each run has its state (running, completed, failed or superseded) and its pull request. The Context7 Agent runs when an owner presses Fix on a benchmark issue in Library Owners; this server does not start it.",
     kind: "read",
     untrusted: true,
     args: {

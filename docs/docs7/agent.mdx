@@ -3,7 +3,7 @@ title: Improve
 description: See what is wrong in your docs and fix it with your own agent
 ---
 
-Improve lists the problems that Context7 found in your docs, grouped by docs page. Fix them yourself, or connect your coding agent and let it work through the list.
+Improve lists the problems that Context7 found in your docs, grouped by docs page. Fix them yourself, connect your coding agent and let it work through the list, or let the Context7 Agent fix a benchmark issue.
 
 Open the library in [Library Owners](https://context7.com/owners) and select the **Improve** tab. For a Docs7 site linked to this library, the same list is on the site's **Improve** tab.
 
@@ -36,3 +36,13 @@ Context7 records your decision and does not check the docs. If agents report the
 Select **Connect your agent** for the setup steps of Claude Code, Codex, Cursor, VS Code, or another MCP client. Your agent then reads the issues, fixes the docs in your repository, and marks each issue as resolved. See [Context7 Admin MCP](/howto/admin-mcp#improve-documentation).
 
 To use the issues without an MCP client, select **Copy as Markdown** and paste them into your agent, or call the API. The **API** option of **Connect your agent** shows the requests.
+
+## Fix a benchmark issue with the Context7 Agent
+
+In Library Owners, open a **Benchmark** issue and select **Fix**. The Context7 Agent edits the docs and opens a pull request for that one issue. The issue shows **Running** while the agent works. When the run finishes, the issue leaves the list, and its pull request is on the **Docs7** tab.
+
+Fix needs a library from a GitHub repository, and only owners and admins of the teamspace can run it. The agent never starts on its own from an issue. It works with a monthly allowance for each site. See [Plans & Pricing](/docs7/plans).
+
+If the library has no Docs7 site yet, the first Fix connects the repository to Docs7 for the agent only. Docs7 does not build or host a site for it. The connection counts toward the site limit of Docs7 Free.
+
+The agent has read access to the connected repository, and Docs7 publishes its changes through GitHub. Changes are limited to the configured docs path. When the docs path is the repository root, Docs7 still blocks common application paths, package manifests, lockfiles, `.github`, and `.git`.
