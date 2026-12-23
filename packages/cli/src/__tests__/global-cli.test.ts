@@ -193,6 +193,19 @@ describe.skipIf(process.platform === "win32")("offerGlobalCli", () => {
     expect(output.join("\n")).toContain("npm install -g ctx7@latest");
   });
 
+  test.each([
+    [
+      "/Users/bunny/.nvm/versions/node/v22.20.0/lib/node_modules/npm/bin/npm-cli.js",
+      "npm install -g",
+    ],
+    ["/Users/bunny/Library/pnpm/pnpm.cjs", "pnpm add -g"],
+    ["/Users/pnpm/.bun/bin/bun", "bun add -g"],
+  ])("a fresh install started by %s uses %s", async (launcher, command) => {
+    vi.stubEnv("npm_execpath", launcher);
+    await offerGlobalCli({ yes: true });
+    expect(output.join("\n")).toContain(`${command} ctx7@latest`);
+  });
+
   test("does not install when the user declines", async () => {
     confirm.mockResolvedValue(false);
     await offerGlobalCli({});
