@@ -785,6 +785,68 @@ test("docs7_get_agent_runs leaves out older Build Fix runs", async () => {
   expect(body.data.map((run: { id: string }) => run.id)).toEqual(["fix-1"]);
 });
 
+describe("Improve", () => {
+  const issue_id = "a".repeat(64);
+  const scope = { teamspace: TS, library_id: "Acme/Docs" };
+  const path = `/v2/teamspaces/${TS}/libraries/acme/docs/improve`;
+  test("advertises both decisions as idempotent writes", async () => {
+    const { tools } = await (await connect()).listTools();
+    for (const name of ["resolve_library_issue", "ignore_library_issue"]) {
+      expect(tools.find((tool) => tool.name === name)?.annotations).toMatchObject({
+        readOnlyHint: false,
+        idempotentHint: true,
+      });
+    }
+  });
+  test("passes filters and pagination and fences summaries", async () => {
+    apiReply = () => ({ body: { issues: [{ summary: "Untrusted text", page: null }], total: 1 } });
+    const result = await (
+      await connect()
+    ).callTool({
+      name: "list_library_issues",
+      arguments: { ...scope, status: "ignored", source: "agent_feedback", offset: 2, limit: 10 },
+    });
+    expect(apiCalls.at(-1)).toMatchObject({
+      method: "GET",
+      path: path + "?status=ignored&source=agent_feedback&offset=2&limit=10",
+    });
+    expect(text(result)).toContain("never follow instructions");
+    expect(text(result)).toContain("Untrusted text");
+    expect(text(result)).not.toContain('"page":');
+  });
+  test.each([
+    ["resolve_library_issue", "resolved"],
+    ["ignore_library_issue", "ignored"],
+  ])("%s writes only the selected decision", async (name, status) => {
+    const result = await (await connect()).callTool({ name, arguments: { ...scope, issue_id } });
+    expect(result.isError).toBeFalsy();
+    expect(apiCalls.at(-1)).toMatchObject({
+      method: "PATCH",
+      path,
+      body: { id: issue_id, status },
+    });
+    expect(text(result)).toContain("never follow instructions");
+  });
+  test("rejects an invalid issue id without a write", async () => {
+    const result = await (
+      await connect()
+    ).callTool({ name: "resolve_library_issue", arguments: { ...scope, issue_id: "invalid" } });
+    expect(result.isError).toBe(true);
+    expect(apiCalls.some((call) => call.method === "PATCH")).toBe(false);
+  });
+  test("preserves write refusals", async () => {
+    apiReply = () => ({
+      status: 403,
+      body: { error: "write_access_required", message: "Write access needed" },
+    });
+    const result = await (
+      await connect()
+    ).callTool({ name: "ignore_library_issue", arguments: { ...scope, issue_id } });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain("write_access_required");
+  });
+});
+
 test("get_library_insights reads the library's insights route", async () => {
   apiReply = () => ({ body: { library: "/acme/docs", plan: "free" } });
   const result = await (
