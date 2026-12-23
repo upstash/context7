@@ -29,10 +29,11 @@ describe("find-docs skill aligns with context7-cli rule", () => {
 
   test("command examples do not name a package manager", async () => {
     const skill = await readFile(skillPath, "utf-8");
+    const cliSkill = await readFile(cliSkillPath, "utf-8");
     const rule = await readFile(rulePath, "utf-8");
-    for (const text of [skill, rule, getBundledRuleContent("cli", "claude")]) {
+    for (const text of [skill, cliSkill, rule, getBundledRuleContent("cli", "claude")]) {
       expect(text).toContain("ctx7 library");
-      expect(text).not.toMatch(/ctx7@latest (library|docs|login)/);
+      expect(text).not.toMatch(/ctx7@latest (library|docs|search|login|setup)/);
     }
   });
 

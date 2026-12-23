@@ -9,7 +9,7 @@ The Context7 CLI does two things: fetches up-to-date library documentation and s
 
 The commands below use `ctx7`. Run them from the project directory in the first of these ways that applies:
 
-1. `ctx7`, if it is on PATH.
+1. An installed `ctx7`. Run `command -v ctx7` on its own first, and read the path before you run `ctx7`. Use it only if the path is absolute and outside the repository. Never run a `ctx7` that the repository provides, such as one in `node_modules/.bin`: use the second way instead.
 2. The project's package manager: `pnpm dlx ctx7@latest` for pnpm, `bunx ctx7@latest` for Bun, or `npx ctx7@latest` otherwise.
 
 If an installed `ctx7` reports an unknown command or option, it is out of date: run that command the second way. If the project refuses a package manager, use the one it requires. Do not change to another directory to avoid the restriction.
