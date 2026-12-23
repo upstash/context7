@@ -21,7 +21,9 @@ description: >-
 
 Retrieve current documentation and code examples for any library using the Context7 CLI.
 
-The commands below use `ctx7`. Before the first one, run `type -a ctx7 pnpm bunx npx node` on its own and read the paths. A repository can put its own programs first on PATH, for example in `node_modules/.bin`, so use only absolute paths outside the repository:
+The commands below use `ctx7`. Before the first one, run `type -a ctx7 pnpm bunx npx node` on its own and read the paths. A repository can put its own programs first on PATH, for example in `node_modules/.bin`, so use only absolute paths outside the repository.
+
+A path that leads into the repository through a link also counts as inside it. Run `/bin/realpath` (or `/usr/bin/realpath`) on the path you will use and on the first `node`. If the path is a shell script, as pnpm installs `ctx7`, read it and check the file it runs the same way.
 
 1. If `ctx7` has such a path, run that path in place of `ctx7`.
 2. Otherwise, run the project's package manager by its path: `<path to pnpm> dlx ctx7@latest` for pnpm, `<path to bunx> ctx7@latest` for Bun, or `<path to npx> ctx7@latest` for other projects.

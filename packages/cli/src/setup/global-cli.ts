@@ -1,11 +1,10 @@
 import { confirm } from "@inquirer/prompts";
-import { execFile } from "child_process";
 import { accessSync, constants, existsSync, readFileSync, realpathSync, statSync } from "fs";
 import { homedir } from "os";
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "path";
 import pc from "picocolors";
 import { runUpgradePlan } from "../commands/upgrade.js";
-import { VERSION } from "../constants.js";
+import { NAME, VERSION } from "../constants.js";
 import { log } from "../utils/logger.js";
 import {
   compareVersions,
@@ -54,58 +53,70 @@ export function installedProgramDirs(path = process.env.PATH ?? "", cwd = proces
 }
 
 /**
- * Whether a program leads back into the repository, as after a local package link.
- * npm and Bun link with a symlink. pnpm, and npm on Windows, write a script that
- * names its target relative to itself.
+ * The real files a program starts. npm and Bun install a symlink. pnpm, and npm on
+ * Windows, install a script that names its target relative to itself.
  */
-function runsRepositoryCode(file: string, repository: string): boolean {
-  if (isInside(repository, file)) return true;
-  const script = readFileSync(file, "latin1");
+function programFiles(file: string): string[] {
+  // These scripts are about 1 KB. Do not scan a binary such as node.
+  const script = statSync(file).size < 64 * 1024 ? readFileSync(file, "latin1") : "";
   const targets = script.matchAll(/"(?:\$basedir|%~?dp0%?)[\\/]*([^"]+)"/g);
-  return [...targets].some(([, target]) => isInside(repository, resolve(dirname(file), target)));
+  return [file, ...[...targets].map(([, target]) => resolve(dirname(file), target))].map(realPath);
 }
 
-function findInstalledCli(): string | undefined {
+/** Finds a program in a directory. It is not `outside` when it links into the repository. */
+function findProgram(name: string, dir: string): { file: string; outside: boolean } | undefined {
   const repository = findRepository(process.cwd());
-  const names = isWindows ? ["ctx7.exe", "ctx7.cmd"] : ["ctx7"];
-  for (const dir of installedProgramDirs()) {
-    for (const name of names) {
-      const file = join(dir, name);
-      try {
-        accessSync(file, constants.X_OK);
-        if (!statSync(file).isFile()) continue;
-        if (!repository || !runsRepositoryCode(file, repository)) return file;
-      } catch {
-        // Not in this directory.
-      }
+  const names = isWindows ? [`${name}.exe`, `${name}.cmd`] : [name];
+  for (const file of names.map((entry) => join(dir, entry))) {
+    try {
+      accessSync(file, constants.X_OK);
+      if (!statSync(file).isFile()) continue;
+      const outside = !repository || !programFiles(file).some((path) => isInside(repository, path));
+      return { file, outside };
+    } catch {
+      // Not in this directory.
     }
   }
   return undefined;
 }
 
+function findInstalledCli(): string | undefined {
+  return installedProgramDirs()
+    .map((dir) => findProgram("ctx7", dir))
+    .find((program) => program?.outside)?.file;
+}
+
 /**
- * The environment for programs outside the repository. npx and pnpm export the
- * repository's .npmrc as lowercase `npm_*` variables, which would apply to them too.
+ * The environment for the install. It leaves out directories whose package manager or
+ * node leads into the repository. npx and pnpm export the repository's .npmrc as
+ * lowercase `npm_*` variables, which would apply to the install too.
  */
-function installedProgramEnv(): NodeJS.ProcessEnv {
+function installEnv(command: string): NodeJS.ProcessEnv {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith("npm_") && !/^path$/i.test(key))
   );
-  return { ...env, PATH: installedProgramDirs().join(delimiter) };
+  const dirs = installedProgramDirs().filter((dir) =>
+    [command, "node"].every((name) => findProgram(name, dir)?.outside !== false)
+  );
+  return { ...env, PATH: dirs.join(delimiter) };
 }
 
-function isCurrent(file: string): Promise<boolean> {
-  return new Promise((done) => {
-    execFile(
-      isWindows ? `"${file}"` : file,
-      ["--version"],
-      { cwd: homedir(), env: installedProgramEnv(), shell: isWindows, timeout: 10_000 },
-      (error, stdout) => {
-        const version = stdout.trim();
-        done(!error && /^\d+\.\d+\.\d+/.test(version) && compareVersions(version, VERSION) >= 0);
+/**
+ * Reads the version from the installed package. Running `ctx7 --version` would also
+ * run whichever `node` comes first on PATH. An unknown layout is not called outdated.
+ */
+function isOutdated(file: string): boolean {
+  for (const path of programFiles(file)) {
+    for (let dir = dirname(path); dir !== dirname(dir); dir = dirname(dir)) {
+      try {
+        const { name, version } = JSON.parse(readFileSync(join(dir, "package.json"), "utf-8"));
+        if (name === NAME) return compareVersions(version, VERSION) < 0;
+      } catch {
+        // No readable package.json here.
       }
-    );
-  });
+    }
+  }
+  return false;
 }
 
 /** An old ctx7 is updated by the package manager that owns it. */
@@ -122,7 +133,7 @@ function getInstallPlan(installed?: string): UpgradePlan {
  */
 export async function offerGlobalCli(options: { yes?: boolean }): Promise<void> {
   const installed = findInstalledCli();
-  if (installed && (await isCurrent(installed))) return;
+  if (installed && !isOutdated(installed)) return;
 
   const plan = getInstallPlan(installed);
   const command = pc.cyan(plan.displayCommand);
@@ -147,7 +158,7 @@ export async function offerGlobalCli(options: { yes?: boolean }): Promise<void> 
 
   const exitCode = await runUpgradePlan(plan, {
     cwd: homedir(),
-    env: installedProgramEnv(),
+    env: installEnv(plan.command),
   }).catch(() => null);
   const result = findInstalledCli();
 
@@ -158,7 +169,7 @@ export async function offerGlobalCli(options: { yes?: boolean }): Promise<void> 
     );
   } else if (!result) {
     log.warn("ctx7 is installed, but its directory is not on your PATH. Add it for Codex lookups.");
-  } else if (!(await isCurrent(result))) {
+  } else if (isOutdated(result)) {
     log.warn(`An old ctx7 at ${result} still comes first on your PATH. Update or remove it.`);
   } else {
     log.success(`Installed ctx7 at ${result}`);

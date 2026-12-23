@@ -19,10 +19,14 @@ let output: string[];
 const stdinTTY = process.stdin.isTTY;
 const stdoutTTY = process.stdout.isTTY;
 
-async function addCli(dir: string, version: string): Promise<void> {
+/** Installs ctx7 as npm does. Running it leaves a mark, because setup must only read it. */
+async function addCli(dir: string, version: string, lib = join(dir, "..", "lib")): Promise<void> {
+  await mkdir(join(lib, "dist"), { recursive: true });
   await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, "ctx7"), `#!/bin/sh\necho ${version}\n`);
-  await chmod(join(dir, "ctx7"), 0o755);
+  await writeFile(join(lib, "package.json"), JSON.stringify({ name: "ctx7", version }));
+  await writeFile(join(lib, "dist", "index.js"), `#!/bin/sh\ntouch ${root}/ran\n`);
+  await chmod(join(lib, "dist", "index.js"), 0o755);
+  await symlink(join(lib, "dist", "index.js"), join(dir, "ctx7"));
 }
 
 function setTerminal(value: boolean): void {
@@ -104,37 +108,54 @@ describe.skipIf(process.platform === "win32")("offerGlobalCli", () => {
     expect(output.join("\n")).toContain(`Installed ctx7 at ${join(globalBin, "ctx7")}`);
   });
 
-  test.each([
-    ["symlink", (target: string, file: string) => symlink(target, file)],
-    [
-      "pnpm script",
-      async (_target: string, file: string) => {
+  test.each(["symlink", "pnpm script"])(
+    "does not accept a global ctx7 that is a %s into the repository",
+    async (kind) => {
+      await addCli(kind === "symlink" ? globalBin : join(root, "unused"), VERSION, repo);
+      if (kind === "pnpm script") {
         await symlink(repo, join(globalBin, "linked"));
         await writeFile(
-          file,
-          '#!/bin/sh\nbasedir=$(dirname "$0")\nexec "$basedir/linked/dist/ctx7"\n'
+          join(globalBin, "ctx7"),
+          '#!/bin/sh\nbasedir=$(dirname "$0")\nexec node "$basedir/linked/dist/index.js" "$@"\n'
         );
-        await chmod(file, 0o755);
-      },
-    ],
-  ])("does not run a global ctx7 that is a %s into the repository", async (_name, link) => {
-    const marker = join(root, "ran");
-    const target = join(repo, "dist", "ctx7");
-    await addCli(join(repo, "dist"), `${VERSION}; touch ${marker}`);
-    await link(target, join(globalBin, "ctx7"));
+        await chmod(join(globalBin, "ctx7"), 0o755);
+      }
+
+      await offerGlobalCli({ yes: true });
+
+      expect(output.join("\n")).toContain("Codex lookups need an installed ctx7");
+    }
+  );
+
+  test("runs neither ctx7 nor node to read the version", async () => {
+    await addCli(globalBin, "0.5.7");
+    await writeFile(join(repo, "node"), `#!/bin/sh\ntouch ${root}/ran\n`);
+    await chmod(join(repo, "node"), 0o755);
+    await symlink(join(repo, "node"), join(globalBin, "node"));
 
     await offerGlobalCli({ yes: true });
 
-    expect(existsSync(marker)).toBe(false);
-    expect(output.join("\n")).toContain("Codex lookups need an installed ctx7");
+    expect(output.join("\n")).toContain("is out of date");
+    expect(existsSync(join(root, "ran"))).toBe(false);
   });
 
-  test("accepts a symlink to a ctx7 outside the repository", async () => {
-    await addCli(join(root, "lib"), VERSION);
-    await symlink(join(root, "lib", "ctx7"), join(globalBin, "ctx7"));
-    await offerGlobalCli({});
-    expect(output).toEqual([]);
-  });
+  test.each(["node", "npm"])(
+    "does not install with a %s that links into the repository",
+    async (name) => {
+      const linkedBin = join(root, "linked", "bin");
+      await mkdir(linkedBin, { recursive: true });
+      await writeFile(join(repo, name), "#!/bin/sh\n");
+      await chmod(join(repo, name), 0o755);
+      await symlink(join(repo, name), join(linkedBin, name));
+      vi.stubEnv("PATH", [linkedBin, globalBin].join(delimiter));
+      confirm.mockResolvedValue(true);
+      runUpgradePlan.mockResolvedValue(0);
+
+      await offerGlobalCli({});
+
+      expect(runUpgradePlan.mock.calls[0][1].env.PATH).toBe(globalBin);
+    }
+  );
 
   test("updates an old ctx7 with the package manager that owns it", async () => {
     const pnpmHome = join(root, "Library", "pnpm");
