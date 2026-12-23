@@ -1,5 +1,5 @@
 import { confirm } from "@inquirer/prompts";
-import { spawn } from "child_process";
+import { spawn, type SpawnOptions } from "child_process";
 import { Command } from "commander";
 import pc from "picocolors";
 import { VERSION } from "../constants.js";
@@ -30,9 +30,14 @@ export function registerUpgradeCommand(program: Command): void {
     });
 }
 
-function runCommand(command: string, args: string[]): Promise<number | null> {
+function runCommand(
+  command: string,
+  args: string[],
+  options: Pick<SpawnOptions, "cwd" | "env"> = {}
+): Promise<number | null> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
+      ...options,
       stdio: "inherit",
       shell: process.platform === "win32",
     });
@@ -42,8 +47,11 @@ function runCommand(command: string, args: string[]): Promise<number | null> {
   });
 }
 
-export async function runUpgradePlan(plan: UpgradePlan): Promise<number | null> {
-  return runCommand(plan.command, plan.args);
+export async function runUpgradePlan(
+  plan: UpgradePlan,
+  options?: Pick<SpawnOptions, "cwd" | "env">
+): Promise<number | null> {
+  return runCommand(plan.command, plan.args, options);
 }
 
 function showUpgradeFailureHelp(plan: UpgradePlan): void {
