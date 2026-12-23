@@ -3898,13 +3898,7 @@ describe("code tools", () => {
       expect(grep.query?.get("wait")).toBe("25");
       expect(grep.query?.get("pattern")).toBe("use(Router|Params)");
       expect(grep.query?.get("path")).toBe("packages/next");
-      expect(grep.query?.getAll("glob")).toEqual([
-        "!**/test/**",
-        "*.ts",
-        "*.tsx",
-        "*.mts",
-        "*.cts",
-      ]);
+      expect(grep.query?.getAll("glob")).toEqual(["!**/test/**", "*.{ts,tsx,mts,cts}"]);
       expect(grep.query?.get("output_mode")).toBe("count");
       expect(grep.query?.get("ignore_case")).toBe("true");
       expect(grep.query?.get("before_context")).toBe("1");
@@ -4205,6 +4199,52 @@ describe("code tools", () => {
     }
   });
 
+  test("reads the arguments of other agents' grep tools", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    const grep = { repo: "koajs/koa", pattern: "x" };
+    try {
+      for (const [args, want] of [
+        [
+          { "-i": "true", "-w": "True", multiline: "true" },
+          { ignore_case: "true", word_regexp: "true", multiline: "true" },
+        ],
+        [
+          { include: "*.js", dir_path: "lib" },
+          { glob: "*.js", path: "lib" },
+        ],
+        [
+          { include_pattern: "*.js", before: 1, after: "2" },
+          { glob: "*.js", before_context: "1", after_context: "2" },
+        ],
+        [
+          { includePattern: "*.js", isRegexp: false },
+          { glob: "*.js", fixed_strings: "true" },
+        ],
+        [{ case_sensitive: false }, { ignore_case: "true" }],
+        [{ caseSensitive: "false" }, { ignore_case: "true" }],
+        [{ names_only: true }, { output_mode: "files_with_matches" }],
+        [{ "-l": true }, { output_mode: "files_with_matches" }],
+        [{ "-c": true, "-l": false }, { output_mode: "count" }],
+      ] as const) {
+        const { result, query } = await sent(client, "grep-code", { ...grep, ...args });
+        expect(result.isError, JSON.stringify(args)).toBeFalsy();
+        expect(Object.fromEntries(query!), JSON.stringify(args)).toMatchObject(want);
+      }
+      for (const args of [
+        { caseSensitive: true, "-i": true },
+        { "-l": true, output_mode: "content" },
+        { include: "*.js", glob: "*.ts" },
+        { "-i": "yes" },
+      ]) {
+        const { result, query } = await sent(client, "grep-code", { ...grep, ...args });
+        expect(result.isError, JSON.stringify(args)).toBe(true);
+        expect(query, JSON.stringify(args)).toBeUndefined();
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
   test("preserves code scope and stops conflicting requests before lookup", async () => {
     const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
     const target = { repo: "koajs/koa", commit: "77cbf2e47ea7", file_path: "lib/context.js" };
@@ -4269,7 +4309,7 @@ describe("code tools", () => {
         { file_path: "#L10" },
         { file_path: "src/abc.ts#L12-L" },
         { pcre2: true },
-        { include: "*.ts" },
+        { exclude: "*.ts" },
         { file_path: "./#L119" },
         { file_path: "/:119" },
         { "-F": false },

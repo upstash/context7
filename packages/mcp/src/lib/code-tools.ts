@@ -15,6 +15,7 @@ import {
   repoTarget,
   clampNumbers,
   HEAD_LIMIT,
+  booleanArg,
   numericArg,
   PAGE_NORMALIZERS,
   bounded,
@@ -58,24 +59,36 @@ const OWN_FILES = "For files in the user's project, use your own tools.";
 /** The most lines one read returns (the API's limit). */
 export const MAX_READ_LINES = 200;
 
-/** ripgrep --type names, as globs: the API has no type filter. */
+/**
+ * The file lists of ripgrep's --type names, as globs: the API has no type filter. One brace glob
+ * per type, because the code store narrows a search by at most four globs.
+ */
 export const TYPE_GLOBS: Record<string, string[]> = {
-  js: ["*.js", "*.jsx", "*.mjs", "*.cjs"],
-  ts: ["*.ts", "*.tsx", "*.mts", "*.cts"],
-  py: ["*.py", "*.pyi"],
+  js: ["*.{js,jsx,mjs,cjs,vue}"],
+  ts: ["*.{ts,tsx,mts,cts}"],
+  py: ["*.{py,pyi}"],
   go: ["*.go"],
   rust: ["*.rs"],
-  java: ["*.java"],
-  kotlin: ["*.kt", "*.kts"],
-  c: ["*.c", "*.h"],
-  cpp: ["*.c", "*.cc", "*.cpp", "*.cxx", "*.h", "*.hh", "*.hpp"],
+  java: ["*.{java,jsp,jspx,properties}"],
+  kotlin: ["*.{kt,kts}"],
+  c: ["*.{[chH],[chH].in,cats}"],
+  cpp: ["*.{[ChH],[ChH].in,[ch]pp,[ch]pp.in,[ch]xx,[ch]xx.in,cc,cc.in,hh,hh.in,inl}"],
   csharp: ["*.cs"],
-  ruby: ["*.rb"],
-  php: ["*.php"],
+  ruby: ["{*.rb,*.rbw,*.rake,*.gemspec,.irbrc,Gemfile,Rakefile,config.ru}"],
+  php: ["*.{php,php[34578],pht,phtml}"],
   swift: ["*.swift"],
-  md: ["*.md", "*.mdx"],
-  json: ["*.json"],
-  yaml: ["*.yml", "*.yaml"],
+  md: ["*.{md,mdx,markdown,mdown,mdwn,mkd,mkdn}"],
+  json: ["{*.json,*.sarif,composer.lock}"],
+  yaml: ["*.{yml,yaml}"],
+  toml: ["{*.toml,Cargo.lock}"],
+  html: ["*.{html,htm,ejs}"],
+  css: ["*.{css,scss}"],
+  vue: ["*.vue"],
+  sh: [
+    "*.{sh,bash,zsh,ksh,csh,tcsh,bashrc,cshrc,kshrc,env}",
+    "{bash_login,bash_logout,bash_profile,bashrc,profile,zlogin,zlogout,zprofile,zshenv,zshrc}",
+    ".{bash_login,bash_logout,bash_profile,bashrc,profile,zlogin,zlogout,zprofile,zshenv,zshrc,cshrc,env,kshrc,login,logout,tcshrc}",
+  ],
 };
 const TYPE_ALIASES: Record<string, string> = {
   rs: "rust",
@@ -87,6 +100,9 @@ const TYPE_ALIASES: Record<string, string> = {
   typescript: "ts",
   javascript: "js",
   golang: "go",
+  markdown: "md",
+  shell: "sh",
+  bash: "sh",
 };
 
 export const QUERY_NOT_A_PATTERN = `${GREP_CODE_TOOL} has no "query" argument. Pass "pattern": a regex matched within one line of the source, not a question or a list of keywords. Search one identifier or one exact phrase, e.g. "isValidScope", and join alternatives with |, e.g. "createClient|createServer". For an exact phrase with spaces, also set -F. For a how-to question, use query-docs.`;
@@ -200,6 +216,7 @@ const PATH_ALIASES = ["file_path", ...FILE_ALIASES];
 interface SourceOptions {
   aliases: AliasMap;
   pathKey?: string;
+  flags?: Record<string, (value: unknown) => unknown>;
   unsupportedFlags?: Record<string, string>;
 }
 
@@ -211,6 +228,30 @@ const SOURCE_NORMALIZERS = {
   "-A": numericArg,
   "-B": numericArg,
   "-C": numericArg,
+  "-i": booleanArg,
+  "-n": booleanArg,
+  "-F": booleanArg,
+  "-w": booleanArg,
+  include_owner: booleanArg,
+  multiline: booleanArg,
+};
+
+const negated = (value: unknown) => {
+  const flag = typeof value === "string" ? booleanArg(value) : value;
+  return typeof flag === "boolean" ? !flag : value;
+};
+const outputMode = (mode: (typeof CODE_OUTPUT_MODES)[number]) => (value: unknown) => {
+  const flag = typeof value === "string" ? booleanArg(value) : value;
+  return flag === true ? mode : flag === false ? undefined : value;
+};
+/** Flags of other grep tools whose value differs from the argument they stand for. */
+const GREP_FLAGS = {
+  case_sensitive: negated,
+  caseSensitive: negated,
+  isRegexp: negated,
+  names_only: outputMode("files_with_matches"),
+  "-l": outputMode("files_with_matches"),
+  "-c": outputMode("count"),
 };
 
 const SOURCE_ALIASES = {
@@ -231,18 +272,23 @@ const SOURCE_ALIASES = {
   },
   [GREP_CODE_TOOL]: {
     aliases: {
-      path: PATH_ALIASES,
+      path: [...PATH_ALIASES, "dir_path"],
+      glob: ["include", "include_pattern", "includePattern"],
       // A plain-language query needs separate handling in queryAsPattern.
       pattern: ["regex", "symbol"],
-      "-i": ["ignore_case", "ignoreCase", "case_insensitive"],
-      "-F": ["fixed_strings", "fixedStrings", "literal", "F"],
+      "-i": ["ignore_case", "ignoreCase", "case_insensitive", "case_sensitive", "caseSensitive"],
+      "-F": ["fixed_strings", "fixedStrings", "literal", "F", "isRegexp"],
       "-C": ["context", "context_lines"],
-      "-A": ["after_context"],
-      "-B": ["before_context"],
+      "-A": ["after_context", "after"],
+      "-B": ["before_context", "before"],
       "-w": ["word_regexp", "whole_word"],
-      output_mode: ["outputMode"],
+      "-n": [],
+      include_owner: [],
+      multiline: [],
+      output_mode: ["outputMode", "names_only", "-l", "-c"],
       head_limit: HEAD_LIMIT_ALIASES,
     },
+    flags: GREP_FLAGS,
     unsupportedFlags: {
       pcre2: "PCRE2 is unavailable. Use an RE2 pattern without lookaround or backreferences.",
     },
@@ -250,10 +296,16 @@ const SOURCE_ALIASES = {
 };
 
 function sourceArgs(raw: unknown, ctx: z.core.$RefinementCtx, tool: keyof typeof SOURCE_ALIASES) {
-  const { aliases, pathKey = "path", unsupportedFlags }: SourceOptions = SOURCE_ALIASES[tool];
+  const {
+    aliases,
+    pathKey = "path",
+    flags,
+    unsupportedFlags,
+  }: SourceOptions = SOURCE_ALIASES[tool];
   const args = codeArgs(raw, ctx, aliases, {
     allowBlank: ["pattern"],
     normalize: SOURCE_NORMALIZERS,
+    flags,
   });
   if (!args) return args;
   const issue = (key: string, message: string) =>
