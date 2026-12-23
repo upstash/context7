@@ -242,7 +242,8 @@ const negated = (value: unknown) => {
 };
 const outputMode = (mode: (typeof CODE_OUTPUT_MODES)[number]) => (value: unknown) => {
   const flag = typeof value === "string" ? booleanArg(value) : value;
-  return flag === true ? mode : flag === false ? undefined : value;
+  if (typeof flag !== "boolean") return new Error("Pass true or false, or set output_mode.");
+  return flag ? mode : undefined;
 };
 /**
  * A glob argument as the API's list, one glob per line. Other grep tools split a text on commas

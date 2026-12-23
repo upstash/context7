@@ -96,7 +96,7 @@ export const PAGE_NORMALIZERS = { head_limit: numericArg };
 interface CodeArgOptions {
   allowBlank?: readonly string[];
   normalize?: Record<string, (value: string) => string | number | boolean>;
-  /** Converts the value of one spelling before it is read as its field. Undefined drops it. */
+  /** Converts the value of one spelling before it is read as its field. Undefined drops it, an Error refuses it. */
   flags?: Record<string, (value: unknown) => unknown>;
   commitFallback?: boolean;
 }
@@ -125,7 +125,8 @@ export function codeArgs(
   for (const [key, convert] of Object.entries(flags)) {
     if (!Object.hasOwn(args, key)) continue;
     const value = convert(args[key]);
-    if (value === undefined) delete args[key];
+    if (value instanceof Error) issue(key, value.message);
+    if (value === undefined || value instanceof Error) delete args[key];
     else args[key] = value;
   }
   const fields: AliasMap = {

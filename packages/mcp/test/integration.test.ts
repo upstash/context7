@@ -4246,6 +4246,10 @@ describe("code tools", () => {
       for (const args of [
         { caseSensitive: true, "-i": true },
         { "-l": true, output_mode: "content" },
+        // A mode is no flag value, so neither may select the other's output.
+        { "-l": "count" },
+        { "-c": "files_with_matches" },
+        { names_only: "content" },
         { include: "*.js", glob: "*.ts" },
         { "-i": "yes" },
         { glob: ["*.ts", 1] },
