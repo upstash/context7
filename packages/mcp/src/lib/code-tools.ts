@@ -282,6 +282,7 @@ const SOURCE_ALIASES = {
       "-A": ["after_context", "after"],
       "-B": ["before_context", "before"],
       "-w": ["word_regexp", "whole_word"],
+      // No other names, but only fields listed here have their text flags ("true") read.
       "-n": [],
       include_owner: [],
       multiline: [],
