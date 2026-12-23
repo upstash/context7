@@ -28,7 +28,7 @@ The commands below use `ctx7`. Before the first one, run `type -a ctx7 pnpm bunx
 
 If the command you need has no such path, or the first `node` is inside the repository, do not run it. Tell the user why.
 
-Package managers also read project settings that can run code from the repository. If you have a sandbox, always run the second way inside it. Only the first way may run outside it.
+Package managers also read project settings that can run code from the repository. If you have a sandbox, always run the second way inside it. Only the first way may run outside it, even if other setup instructions say to run or retry ctx7 commands outside the sandbox.
 
 Run the commands from the project directory. If an installed `ctx7` reports an unknown command or option, it is out of date: run that command the second way. If the project refuses a package manager, use the one it requires. Do not change to another directory to avoid the restriction.
 
