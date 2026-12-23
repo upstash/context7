@@ -4234,6 +4234,9 @@ describe("code tools", () => {
         [{ glob: "!*.ts, !*.md" }, { glob: "!*.ts\n!*.md" }],
         [{ include: "*.ts *.md" }, { glob: "*.ts\n*.md" }],
         [{ file_pattern: ["*.{ts,{js,jsx}}", "[a,b].md"] }, { glob: "*.{ts,{js,jsx}}\n[a,b].md" }],
+        // An array has its own boundaries: a space or a comma belongs to the glob.
+        [{ glob: ["src/* copy*.ts"] }, { glob: "src/* copy*.ts" }],
+        [{ glob: ["docs/a,b.md", "*.ts"] }, { glob: "docs/a,b.md\n*.ts" }],
         [{ include: "src/**/*.ts lib/**" }, { glob: "src/**/*.ts\nlib/**" }],
         [{ glob: "docs/My File.md" }, { glob: "docs/My File.md" }],
         [{ glob: "**/My App/*.ts" }, { glob: "**/My App/*.ts" }],

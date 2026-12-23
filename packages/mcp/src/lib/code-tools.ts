@@ -20,6 +20,7 @@ import {
   PAGE_NORMALIZERS,
   bounded,
 } from "./code-tool-args.js";
+import { GLOB_ALIASES, GREP_FLAGS, TYPE_ALIASES, TYPE_GLOBS } from "./grep-args.js";
 import {
   DIFF_CODE_TOOL,
   FIND_SYMBOL_TOOL,
@@ -58,52 +59,6 @@ const OWN_FILES = "For files in the user's project, use your own tools.";
 
 /** The most lines one read returns (the API's limit). */
 export const MAX_READ_LINES = 200;
-
-/**
- * The file lists of ripgrep's --type names, as globs: the API has no type filter. One brace glob
- * per type, because the code store narrows a search by at most four globs.
- */
-export const TYPE_GLOBS: Record<string, string[]> = {
-  js: ["*.{js,jsx,mjs,cjs,vue}"],
-  ts: ["*.{ts,tsx,mts,cts}"],
-  py: ["*.{py,pyi}"],
-  go: ["*.go"],
-  rust: ["*.rs"],
-  java: ["*.{java,jsp,jspx,properties}"],
-  kotlin: ["*.{kt,kts}"],
-  c: ["*.{[chH],[chH].in,cats}"],
-  cpp: ["*.{[ChH],[ChH].in,[ch]pp,[ch]pp.in,[ch]xx,[ch]xx.in,cc,cc.in,hh,hh.in,inl}"],
-  csharp: ["*.cs"],
-  ruby: ["{*.rb,*.rbw,*.rake,*.gemspec,.irbrc,Gemfile,Rakefile,config.ru}"],
-  php: ["*.{php,php[34578],pht,phtml}"],
-  swift: ["*.swift"],
-  md: ["*.{md,mdx,markdown,mdown,mdwn,mkd,mkdn}"],
-  json: ["{*.json,*.sarif,composer.lock}"],
-  yaml: ["*.{yml,yaml}"],
-  toml: ["{*.toml,Cargo.lock}"],
-  html: ["*.{html,htm,ejs}"],
-  css: ["*.{css,scss}"],
-  vue: ["*.vue"],
-  sh: [
-    "*.{sh,bash,zsh,ksh,csh,tcsh,bashrc,cshrc,kshrc,env}",
-    "{bash_login,bash_logout,bash_profile,bashrc,profile,zlogin,zlogout,zprofile,zshenv,zshrc}",
-    ".{bash_login,bash_logout,bash_profile,bashrc,profile,zlogin,zlogout,zprofile,zshenv,zshrc,cshrc,env,kshrc,login,logout,tcshrc}",
-  ],
-};
-const TYPE_ALIASES: Record<string, string> = {
-  rs: "rust",
-  cs: "csharp",
-  rb: "ruby",
-  kt: "kotlin",
-  "c++": "cpp",
-  python: "py",
-  typescript: "ts",
-  javascript: "js",
-  golang: "go",
-  markdown: "md",
-  shell: "sh",
-  bash: "sh",
-};
 
 export const QUERY_NOT_A_PATTERN = `${GREP_CODE_TOOL} has no "query" argument. Pass "pattern": a regex matched within one line of the source, not a question or a list of keywords. Search one identifier or one exact phrase, e.g. "isValidScope", and join alternatives with |, e.g. "createClient|createServer". For an exact phrase with spaces, also set -F. For a how-to question, use query-docs.`;
 
@@ -234,48 +189,6 @@ const SOURCE_NORMALIZERS = {
   "-w": booleanArg,
   include_owner: booleanArg,
   multiline: booleanArg,
-};
-
-const negated = (value: unknown) => {
-  const flag = typeof value === "string" ? booleanArg(value) : value;
-  return typeof flag === "boolean" ? !flag : value;
-};
-const outputMode = (mode: (typeof CODE_OUTPUT_MODES)[number]) => (value: unknown) => {
-  const flag = typeof value === "string" ? booleanArg(value) : value;
-  if (typeof flag !== "boolean") return new Error("Pass true or false, or set output_mode.");
-  return flag ? mode : undefined;
-};
-/**
- * A glob argument as the API's list, one glob per line. Other grep tools split a text on commas
- * outside braces, and some take an array. Spaces separate only globs whose file name has a wildcard:
- * `My App*` is no list, and neither is a folder name with a space before a wildcard.
- */
-const globList = (value: unknown) => {
-  const list: unknown[] = Array.isArray(value) ? value : [value];
-  if (!list.every((text) => typeof text === "string")) return value;
-  return list
-    .flatMap((text) => text.match(/(?:\{(?:[^{}]|\{[^{}]*\})*\}|\[[^\]]*\]|[^,\n])+/g) ?? [])
-    .flatMap((glob) => {
-      const parts = glob.trim().split(/\s+/);
-      return parts.every((part) => /[*?{][^/]*$/.test(part)) ? parts : [glob.trim()];
-    })
-    .filter(Boolean)
-    .join("\n");
-};
-const GLOB_ALIASES = ["include", "include_pattern", "includePattern", "file_pattern"];
-/** Arguments of other grep tools whose value differs from the argument they stand for. */
-const GREP_FLAGS = {
-  ...Object.fromEntries(["glob", ...GLOB_ALIASES].map((key) => [key, globList])),
-  // The index holds the repository's files only, so there is no ignored file to include.
-  includeIgnoredFiles: () => undefined,
-  no_ignore: () => undefined,
-  files_with_matches: outputMode("files_with_matches"),
-  case_sensitive: negated,
-  caseSensitive: negated,
-  isRegexp: negated,
-  names_only: outputMode("files_with_matches"),
-  "-l": outputMode("files_with_matches"),
-  "-c": outputMode("count"),
 };
 
 const SOURCE_ALIASES = {
