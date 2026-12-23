@@ -247,7 +247,8 @@ const outputMode = (mode: (typeof CODE_OUTPUT_MODES)[number]) => (value: unknown
 };
 /**
  * A glob argument as the API's list, one glob per line. Other grep tools split a text on commas
- * outside braces, and some take an array. Spaces separate only wildcards: a file name can hold one.
+ * outside braces, and some take an array. Spaces separate only globs whose file name has a wildcard:
+ * `My App*` is no list, and neither is a folder name with a space before a wildcard.
  */
 const globList = (value: unknown) => {
   const list: unknown[] = Array.isArray(value) ? value : [value];
@@ -256,7 +257,7 @@ const globList = (value: unknown) => {
     .flatMap((text) => text.match(/(?:\{(?:[^{}]|\{[^{}]*\})*\}|\[[^\]]*\]|[^,\n])+/g) ?? [])
     .flatMap((glob) => {
       const parts = glob.trim().split(/\s+/);
-      return parts.every((part) => /[*?{]/.test(part)) ? parts : [glob.trim()];
+      return parts.every((part) => /[*?{][^/]*$/.test(part)) ? parts : [glob.trim()];
     })
     .filter(Boolean)
     .join("\n");
