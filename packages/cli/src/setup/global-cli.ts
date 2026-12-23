@@ -1,6 +1,6 @@
 import { confirm } from "@inquirer/prompts";
 import { execFile } from "child_process";
-import { accessSync, constants, existsSync, statSync } from "fs";
+import { accessSync, constants, existsSync, readFileSync, realpathSync, statSync } from "fs";
 import { homedir } from "os";
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "path";
 import pc from "picocolors";
@@ -16,14 +16,27 @@ import {
 
 const isWindows = process.platform === "win32";
 
+function realPath(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
 /** The repository that contains `cwd`. The home directory never counts as one. */
 function findRepository(cwd: string): string | undefined {
-  const home = resolve(homedir());
-  for (let dir = resolve(cwd); dir !== home; dir = dirname(dir)) {
+  const home = realPath(homedir());
+  for (let dir = realPath(cwd); dir !== home; dir = dirname(dir)) {
     if (existsSync(join(dir, ".git"))) return dir;
     if (dirname(dir) === dir) return undefined;
   }
   return undefined;
+}
+
+function isInside(directory: string, path: string): boolean {
+  const from = relative(directory, realPath(path));
+  return from !== ".." && !from.startsWith(`..${sep}`) && !isAbsolute(from);
 }
 
 /**
@@ -36,22 +49,32 @@ export function installedProgramDirs(path = process.env.PATH ?? "", cwd = proces
   return path.split(delimiter).filter((dir) => {
     if (!isAbsolute(dir)) return false;
     if (resolve(dir).endsWith(join("node_modules", ".bin"))) return false;
-    if (!repository) return true;
-    const fromRepository = relative(repository, resolve(dir));
-    return (
-      fromRepository === ".." || fromRepository.startsWith(`..${sep}`) || isAbsolute(fromRepository)
-    );
+    return !repository || !isInside(repository, dir);
   });
 }
 
+/**
+ * Whether a program leads back into the repository, as after a local package link.
+ * npm and Bun link with a symlink. pnpm, and npm on Windows, write a script that
+ * names its target relative to itself.
+ */
+function runsRepositoryCode(file: string, repository: string): boolean {
+  if (isInside(repository, file)) return true;
+  const script = readFileSync(file, "latin1");
+  const targets = script.matchAll(/"(?:\$basedir|%~?dp0%?)[\\/]*([^"]+)"/g);
+  return [...targets].some(([, target]) => isInside(repository, resolve(dirname(file), target)));
+}
+
 function findInstalledCli(): string | undefined {
+  const repository = findRepository(process.cwd());
   const names = isWindows ? ["ctx7.exe", "ctx7.cmd"] : ["ctx7"];
   for (const dir of installedProgramDirs()) {
     for (const name of names) {
       const file = join(dir, name);
       try {
         accessSync(file, constants.X_OK);
-        if (statSync(file).isFile()) return file;
+        if (!statSync(file).isFile()) continue;
+        if (!repository || !runsRepositoryCode(file, repository)) return file;
       } catch {
         // Not in this directory.
       }
