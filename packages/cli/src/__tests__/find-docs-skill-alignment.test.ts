@@ -6,10 +6,11 @@ import { getBundledFindDocsSkillFiles, getBundledRuleContent } from "../setup/te
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const skillPath = join(repoRoot, "skills/find-docs/SKILL.md");
+const cliSkillPath = join(repoRoot, "skills/context7-cli/SKILL.md");
 const rulePath = join(repoRoot, "rules/context7-cli.md");
 
 describe("find-docs skill aligns with context7-cli rule", () => {
-  test("the skill, the rule and the bundled copies give the same way to run ctx7", async () => {
+  test("the skills, the rule and the bundled copies give the same way to run ctx7", async () => {
     const skill = await readFile(skillPath, "utf-8");
     const rule = await readFile(rulePath, "utf-8");
     const start = rule.indexOf("The commands below use `ctx7`");
@@ -18,6 +19,7 @@ describe("find-docs skill aligns with context7-cli rule", () => {
     expect(start).toBeGreaterThanOrEqual(0);
     for (const text of [
       skill,
+      await readFile(cliSkillPath, "utf-8"),
       getBundledRuleContent("cli", "claude"),
       getBundledFindDocsSkillFiles()[0].content,
     ]) {
