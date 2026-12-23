@@ -39,9 +39,13 @@ To use the issues without an MCP client, select **Copy as Markdown** and paste t
 
 ## Fix a benchmark issue with the Context7 Agent
 
-In Library Owners, open a **Benchmark** issue and select **Fix**. The Context7 Agent edits the docs and opens a pull request for that one issue. The issue shows **Running** while the agent works. When the run finishes, the issue leaves the list, and its pull request is on the **Docs7** tab.
+In Library Owners, open a **Benchmark** issue and select **Fix**. This starts one run of the Context7 Agent for that issue, which shows **Running** while the agent works.
 
-Fix needs a library from a GitHub repository, and only owners and admins of the teamspace can run it. The agent never starts on its own from an issue. It works with a monthly allowance for each site. See [Plans & Pricing](/docs7/plans).
+The result is under **Activity**, below the issues. The agent opens a pull request only when it changes the docs. It can also find that the docs already cover the issue or that it needs no change, and the issue then leaves the list. An issue that the agent could not settle stays open.
+
+Fix needs a library from a GitHub repository, and only owners and admins of the teamspace can run it. It works with a monthly allowance for each site. See [Plans & Pricing](/docs7/plans).
+
+**Fix** does not turn on a schedule. A site that already runs the agent daily or weekly keeps its schedule, and those runs can pick up benchmark issues on their own.
 
 If the library has no Docs7 site yet, the first Fix connects the repository to Docs7 for the agent only. Docs7 does not build or host a site for it. The connection counts toward the site limit of Docs7 Free.
 
