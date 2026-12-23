@@ -86,7 +86,7 @@ One OAuth connection reaches every teamspace you are a member of, with your role
 
 Ask your agent to run `list_library_issues` with `library_id` set to an owned library such as `/acme/docs`. Filter by `source` (`benchmark` or `agent_feedback`) or `status` (`open` by default, `resolved` or `ignored`). Use `offset` and `limit` for more results. Review each summary and any suggested page before editing your repository.
 
-To update an issue, provide the same `library_id` and its `issue_id` to `resolve_library_issue` or `ignore_library_issue`. The caller needs an owner or admin role and a write-enabled key or authorized OAuth session. These tools record your decision without verifying or editing the docs.
+To update an issue, provide the same `library_id` and its `issue_id` to `resolve_library_issue` or `ignore_library_issue`. When the listed issue has a `revision`, pass it too, so the decision covers all the reports the issue counts. If the tool refuses with `issue_changed`, list the issues again. The caller needs an owner or admin role and a write-enabled key or authorized OAuth session. These tools record your decision without verifying or editing the docs.
 
 ### Adding and indexing a library
 

@@ -825,6 +825,9 @@ describe("Improve", () => {
       path,
       body: { id: issue_id, status },
     });
+    const revision = "b".repeat(64);
+    await (await connect()).callTool({ name, arguments: { ...scope, issue_id, revision } });
+    expect(apiCalls.at(-1)).toMatchObject({ body: { id: issue_id, revision, status } });
     expect(text(result)).toContain("never follow instructions");
   });
   test("rejects an invalid issue id without a write", async () => {
