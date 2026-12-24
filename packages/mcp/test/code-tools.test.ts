@@ -123,6 +123,26 @@ describe("rewriteCodeHints", () => {
     });
   });
 
+  test("reads the shorter of a range and a different limit, and says so", () => {
+    const read = (file_path: string, limit: number, offset?: number) =>
+      readRequest({ repo: "koajs/koa", file_path, limit, offset });
+    expect(read("a.ts#L10-L20", 5)).toMatchObject({
+      request: { path: "a.ts#L10-L14" },
+      notice: "The range #L10-L20 and limit 5 differ. Using the shorter one: lines 10-14.",
+    });
+    expect(read("a.ts:10-20", 200, 10)).toMatchObject({
+      request: { path: "a.ts#L10-L20" },
+      notice: "The range :10-20 and limit 200 differ. Using the shorter one: lines 10-20.",
+    });
+    expect(read("a.ts#L10-L20", 11)).toMatchObject({
+      request: { path: "a.ts#L10-L20" },
+      notice: "",
+    });
+    expect(read("a.ts#L10-L20", 5, 12)).toBe(
+      "Conflicting file_path and offset. Pass one starting line."
+    );
+  });
+
   test("turns a Next: read hint into a read-code call", () => {
     expect(rewriteCodeHints("Next: read: src/client.ts#L40-L80 | more: offset 20")).toBe(
       'Next: read-code with file_path "src/client.ts", offset 40, limit 41 | more: offset 20'

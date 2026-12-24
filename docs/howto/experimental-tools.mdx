@@ -154,18 +154,18 @@ Each tool also accepts the following fields.
 | --- | --- | --- |
 | `grep-code` | Searches file contents, like ripgrep | `pattern` (a regex), `path`, `glob`, `type` (such as `ts` or `py`), `output_mode` (`content`, `files_with_matches` or `count`), `include_owner` (`true` shows the enclosing declaration when available. Use only in `content` mode.), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `-o` (only the matching text), `-v` (the lines that do not match), `multiline`, `head_limit`, `offset` |
 | `glob-code` | Finds files by name. With `path` and no `pattern`, lists the files and folders of that folder | `pattern` (a glob such as `**/*client*.ts`), `path`, `head_limit`, `offset` |
-| `read-code` | Reads numbered lines of a file | `file_path`, `offset` (the first line, starting at 1), `limit` (the number of lines, up to 200 per page) |
+| `read-code` | Reads numbered lines of a file | `file_path`, `offset` (the first line, starting at 1), `limit` (the number of lines, up to 200 per page). A read without a line range also stops at 8,000 characters |
 | `find-symbol` | Finds where a symbol is defined (`definition`), where it is used (`references`), or the symbols of a file or the library's exported API (`outline`) | `operation`, `symbol`, `path`, `at`, `scope`, `target`, `glob`, `output_mode`, `head_limit`, `offset` |
 
 For `grep-code`, a single line anchor in `path` still searches the entire file or folder. The tool rejects line ranges. Use `read-code` to inspect specific lines.
 
 `grep-code` also accepts a list of up to 4 files or folders in `path`, such as `["src", "docs"]`. With several paths, `glob` must be a file name pattern such as `*.ts`, without a folder. `-o` and `-v` cannot be used together.
 
-For `read-code`, set `file_path` to `src/client.ts#L10-L400` to read lines 10 through 400, inclusive.
+For `read-code`, set `file_path` to `src/client.ts#L10-L400` to read lines 10 through 400, inclusive. When you also pass a `limit` that differs from the range, the tool reads the shorter of the two and says which lines it used. For example, `src/client.ts#L10-L20` with `limit: 5` reads lines 10 through 14.
 
 You can also paste a location such as `src/client.ts:10-20` or `src/client.ts#L10C2-L20C5` into `file_path`. Both select whole lines 10 through 20. A single anchor such as `src/client.ts#L10` starts a page at line 10. Use `limit: 1` to read only that line.
 
-Use positive whole numbers for `offset` and `limit` in `read-code`. Decimal strings such as `"10"` also work. For compatibility, `offset: 0` starts at line 1 and empty strings count as omitted fields. The tool rejects negative numbers, fractions, `limit: 0` and conflicting ranges. For longer reads, follow the next page hint to keep the original end line.
+Use positive whole numbers for `offset` and `limit` in `read-code`. Decimal strings such as `"10"` also work. For compatibility, `offset: 0` starts at line 1 and empty strings count as omitted fields. The tool rejects negative numbers, fractions, `limit: 0` and an `offset` that conflicts with the line in `file_path`. For longer reads, follow the next page hint to keep the original end line.
 
 A library's source follows its docs, so when the docs stop updating, the indexed commit stops too. When the answer is the default branch's code (the library has no release, or you name the branch) and both that commit and the docs are over 30 days old, the answer says so, with a note after the header such as `Note: this code is 425 days old (docs last updated 2025-09-12). Newer commits on main are not indexed, so recent changes are missing. Check the repository or query-docs for anything newer.` A release, a pinned commit, or a version whose docs are unknown or recent gets no note. With `ctx7 code --json`, the same case adds a `stale` object with `commitAgeDays`, `docsUpdatedAt` and, when known, `branch`.
 

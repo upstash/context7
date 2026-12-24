@@ -198,6 +198,18 @@ let stdioSessionId: string | undefined;
 let stdioExperimentalTools: ExperimentalToolSet;
 
 /**
+ * Logs a refused code tool call on the hosted server, so wrong arguments that agents often send
+ * show up. Over stdio, stderr belongs to the user's client.
+ */
+function logRejectedCodeCall(tool: string, problems: string[]): void {
+  const ctx = requestContext.getStore();
+  if (!ctx) return;
+  console.error(
+    `Rejected ${tool} call: ${problems.join(",")} userAgent=${userAgentLabel(ctx.clientInfo)}`
+  );
+}
+
+/**
  * Get the effective client context
  */
 function getClientContext(toolCtx: ServerContext): ClientContext {
@@ -435,7 +447,13 @@ function createMcpServer(
     withQuotaSignIn(server, getClientContext, fetchLibraryContext, stdio.login)
   );
 
-  registerExperimentalTools(server, getClientContext, enabled, session.toolMeta);
+  registerExperimentalTools(
+    server,
+    getClientContext,
+    enabled,
+    session.toolMeta,
+    logRejectedCodeCall
+  );
 
   return server;
 }
