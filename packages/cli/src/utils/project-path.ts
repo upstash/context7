@@ -11,7 +11,8 @@ export type ProjectPathUse = "write" | "delete";
 /** A chain of dangling links longer than this is treated as a loop. */
 const MAX_LINK_HOPS = 40;
 
-function isInside(root: string, path: string): boolean {
+/** Compares the paths as given. Resolve symbolic links in both first. */
+export function isInside(root: string, path: string): boolean {
   const rel = relative(root, path);
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
