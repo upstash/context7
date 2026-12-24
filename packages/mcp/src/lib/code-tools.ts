@@ -60,6 +60,9 @@ const OWN_FILES = "For files in the user's project, use your own tools.";
 /** The most lines one read returns (the API's limit). */
 export const MAX_READ_LINES = 200;
 
+/** The most characters a read without a line range returns (the API's limit). */
+const MAX_READ_CHARS = 8_000;
+
 export const QUERY_NOT_A_PATTERN = `${GREP_CODE_TOOL} has no "query" argument. Pass "pattern": a regex matched within one line of the source, not a question or a list of keywords. Search one identifier or one exact phrase, e.g. "isValidScope", and join alternatives with |, e.g. "createClient|createServer". For an exact phrase with spaces, also set -F. For a how-to question, use query-docs.`;
 
 /**
@@ -667,17 +670,22 @@ function sourcePath(
   }
   if (location && offset !== undefined && offset !== 1 && offset !== start)
     return "Conflicting file_path and offset. Pass one starting line.";
-  if (end !== undefined && limit !== undefined && limit !== end - start + 1)
-    return "Conflicting file_path and limit. Pass a range or a line count.";
 
   // Only the API knows where the file ends. Preserve open and oversized ranges for its Next hint.
-  const last = end ?? (limit !== undefined ? start + (limit - 1) : undefined);
+  const limitEnd = limit !== undefined ? start + (limit - 1) : undefined;
+  // Agents add a limit to a range as an upper bound, so the shorter of the two applies.
+  const last =
+    end !== undefined && limitEnd !== undefined ? Math.min(end, limitEnd) : (end ?? limitEnd);
   if (last !== undefined && !Number.isSafeInteger(last)) return "The last line is too large.";
   const notices = [];
   if (fromColumn || toColumn)
     notices.push(`Using whole lines for column selection ${path.slice(file.length)}.`);
   if (location && offset === 1 && start !== 1)
     notices.push(`Using the pasted start line ${start} instead of offset 1.`);
+  if (end !== undefined && limitEnd !== undefined && limitEnd !== end)
+    notices.push(
+      `The range ${path.slice(file.length)} and limit ${limit} differ. Using the shorter one: lines ${start}-${last}.`
+    );
   if (last !== undefined && last - start + 1 > MAX_READ_LINES)
     notices.push(`Read limit: ${MAX_READ_LINES} lines per request.`);
   return {
@@ -855,7 +863,7 @@ export function registerCodeTools(
       description: `Reads a file from a repository's source at one version (by default the one its Context7 docs describe, or the default branch head). ${OWN_FILES}
 
 - file_path is relative to the repository root, e.g. "src/client.ts", as ${GREP_CODE_TOOL} and ${GLOB_CODE_TOOL} print it
-- Lines are numbered. By default it reads from the start of the file, up to ${MAX_READ_LINES} lines
+- Lines are numbered. By default it reads from the start of the file, up to ${MAX_READ_LINES} lines or ${MAX_READ_CHARS.toLocaleString("en-US")} characters, whichever comes first
 - Pass an inclusive range in file_path, e.g. "src/client.ts#L10-L400", or use offset (first line, 1-based) and limit (line count, up to ${MAX_READ_LINES})
 - ${THIRD_PARTY}`,
       inputSchema: z.preprocess((args, ctx) => sourceArgs(args, ctx, READ_CODE_TOOL), readSchema),
