@@ -57,6 +57,7 @@ const policies: Record<SignInClient["kind"], SignInPolicy> = {
     hosted: ({ version }) => (atLeast(version, "2.4.3") ? http : tool(fallback)),
     local: "auto-or-link",
   },
+  "copilot-cli": { hosted: () => http },
   chatgpt: { hosted: () => tool(fallback, true) },
   "oh-my-pi": { hosted: () => tool(fallback, true) },
   antigravity: { local: "link" },

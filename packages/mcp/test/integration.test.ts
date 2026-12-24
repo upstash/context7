@@ -3103,6 +3103,8 @@ describe("hosted monthly quota sign-in", () => {
     ["modern", "Visual Studio Code - Insiders", "codex-mcp-client/1"],
     ["legacy", "opencode", "opencode/latest/2.4.3/cli"],
     ["legacy", "opencode", "opencode/latest/2.6.7/cli"],
+    ["legacy", "copilot-cli", "copilot-cli/1.0.129"],
+    ["modern", "copilot-cli", "copilot-cli"],
   ];
   test.each(nativeClients)(
     "%s %s can sign in and retry the blocked lookup with OAuth",
