@@ -1,10 +1,15 @@
 import type { InstructionsSessionConfig } from "./instructions-experiment.js";
 import {
   CODE_TOOLS,
+  DIFF_CODE_TOOL,
   EXPERIMENTAL_TOOL_NAMES,
+  FIND_SYMBOL_TOOL,
   GET_UPGRADE_GUIDE_TOOL,
+  GLOB_CODE_TOOL,
   GREP_CODE_TOOL,
   QUERY_DOCS_TOOL,
+  READ_CODE_TOOL,
+  RESOLVE_LIBRARY_ID_TOOL,
   SUBMIT_DOCS_FEEDBACK_TOOL,
   type ExperimentalToolSet,
 } from "./tool-names.js";
@@ -118,6 +123,33 @@ export const TOOL_SUMMARIES: ToolSummaries = {
     "Use this whenever you write code that uses a library, framework, SDK, API, CLI tool, or cloud service, or answer a question about one, even when you are confident: your training data can be out of date. Skip it for general concepts, edits that use only the library APIs already in the user's code, and docs the user pasted. Retrieves up-to-date documentation and code examples from Context7.",
 };
 
+/** Descriptive tool summaries for a stdio connection that opts out of proactive lookups. */
+export const ON_DEMAND_TOOL_SUMMARIES: ToolSummaries = {
+  resolveLibraryId:
+    "Find Context7 library IDs by library or package name for an on-demand documentation lookup.",
+  queryDocs:
+    "Retrieve up-to-date documentation and code examples from Context7 for a resolved library ID.",
+};
+
+const ON_DEMAND_INSTRUCTIONS = `Context7 is available for on-demand documentation lookups. Use it when additional documentation would help, following user and project instructions and the host agent's retrieval policy.
+
+'${RESOLVE_LIBRARY_ID_TOOL}' identifies libraries; '${QUERY_DOCS_TOOL}' retrieves documentation and code examples. Reuse relevant docs already provided or fetched.`;
+
+/** Keep available experimental tools discoverable without reintroducing a proactive call rule. */
+function onDemandInstructions(enabled: ExperimentalToolSet): string {
+  return [
+    ON_DEMAND_INSTRUCTIONS,
+    enabled.has(CODE_TOOLS) &&
+      `For source lookups with Context7, '${GREP_CODE_TOOL}' searches text, '${GLOB_CODE_TOOL}' finds files, '${READ_CODE_TOOL}' reads lines, and '${FIND_SYMBOL_TOOL}' finds symbols. Pass 'owner/repo' as 'repo' and a given tag as 'version'.`,
+    enabled.has(GET_UPGRADE_GUIDE_TOOL) &&
+      `For migration guidance, '${GET_UPGRADE_GUIDE_TOOL}' accepts the two exact versions.`,
+    enabled.has(DIFF_CODE_TOOL) && `'${DIFF_CODE_TOOL}' compares source code between tags.`,
+    enabled.has(SUBMIT_DOCS_FEEDBACK_TOOL) && DOCS_FEEDBACK_INSTRUCTIONS,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
 /**
  * Claude Code 2.1.84 to 2.1.295 cuts server instructions after this many characters. Later versions
  * keep 4096 (CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH), but shorter texts still work better.
@@ -155,8 +187,10 @@ export function sessionInstructions(
   {
     instructions: base,
     allowExperimentalGuide,
-  }: Pick<InstructionsSessionConfig, "instructions" | "allowExperimentalGuide">
+  }: Pick<InstructionsSessionConfig, "instructions" | "allowExperimentalGuide">,
+  onDemand = false
 ): string {
+  if (onDemand) return onDemandInstructions(enabled);
   if (allowExperimentalGuide && EXPERIMENTAL_TOOL_NAMES.every((name) => enabled.has(name))) {
     return EXPERIMENTAL_INSTRUCTIONS;
   }

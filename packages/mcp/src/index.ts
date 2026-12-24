@@ -49,7 +49,7 @@ import {
 } from "./lib/instructions-experiment.js";
 import { aliasArgs, GLOBAL_ALIASES, QUERY_DOCS_ALIASES } from "./lib/tool-args.js";
 import { registerExperimentalTools } from "./lib/experimental-tools.js";
-import { sessionInstructions } from "./lib/server-instructions.js";
+import { ON_DEMAND_TOOL_SUMMARIES, sessionInstructions } from "./lib/server-instructions.js";
 import { queryDocsDescription, resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
 import { endHeldTaskPolls, TASKS_EXTENSION } from "./lib/code-task.js";
 import { installProcessShutdown } from "./lib/process-shutdown.js";
@@ -133,6 +133,7 @@ const program = new Command()
     "--experimental",
     "show every experimental tool, stdio only (or set CONTEXT7_EXPERIMENTAL=1 env var). Without it, a signed-in API key lists the tools turned on at context7.com/dashboard?tab=settings"
   )
+  .option("--no-proactive-docs", "make documentation lookups on demand for this stdio connection")
   .addOption(new Option("--research-preview", "old name of --experimental").hideHelp())
   .allowUnknownOption() // let MCP Inspector / other wrappers pass through extra flags
   .parse(process.argv);
@@ -143,6 +144,7 @@ const cliOptions = program.opts<{
   apiKey?: string;
   experimental?: boolean;
   researchPreview?: boolean;
+  proactiveDocs: boolean;
 }>();
 const experimentalFlag = cliOptions.experimental === true || cliOptions.researchPreview === true;
 
@@ -173,6 +175,11 @@ if (TRANSPORT_TYPE === "http" && experimentalFlag) {
   console.error(
     "The --experimental flag is not allowed when using --transport http. Clients add ?experimental=1 to the MCP URL instead."
   );
+  process.exit(1);
+}
+
+if (TRANSPORT_TYPE === "http" && cliOptions.proactiveDocs === false) {
+  console.error("The --no-proactive-docs flag is not allowed when using --transport http.");
   process.exit(1);
 }
 
@@ -290,6 +297,8 @@ function createMcpServer(
 ) {
   const context = requestContext.getStore();
   const session = instructionsExperiment.sessionConfig(context?.instructionsArm);
+  const onDemand = TRANSPORT_TYPE === "stdio" && cliOptions.proactiveDocs === false;
+  const toolSummaries = onDemand ? ON_DEMAND_TOOL_SUMMARIES : session.toolSummaries;
   const toolMeta = context?.offerAccountLinking
     ? { ...session.toolMeta, ...hostedToolAuth }
     : session.toolMeta;
@@ -337,7 +346,7 @@ function createMcpServer(
       "resources/templates/list": STATIC_CACHE_HINT,
       "server/discover": callerHint,
     },
-    instructions: sessionInstructions(enabled, session),
+    instructions: sessionInstructions(enabled, session, onDemand),
   };
   const server = mcpInstrumentation
     ? mcpInstrumentation.createServer(serverInfo, serverOptions, mcpContext)
@@ -357,7 +366,7 @@ function createMcpServer(
       title: "Resolve Context7 Library ID",
       ...(toolMeta && { _meta: toolMeta }),
       description: resolveLibraryIdDescription(
-        session.toolSummaries.resolveLibraryId,
+        toolSummaries.resolveLibraryId,
         enabled.has(CODE_TOOLS)
       ),
       inputSchema: z.preprocess(
@@ -396,7 +405,7 @@ function createMcpServer(
     {
       title: "Query Documentation",
       ...(toolMeta && { _meta: toolMeta }),
-      description: queryDocsDescription(session.toolSummaries.queryDocs),
+      description: queryDocsDescription(toolSummaries.queryDocs),
       inputSchema: z.preprocess(
         aliasArgs({ ...GLOBAL_ALIASES, ...QUERY_DOCS_ALIASES }),
         z.object({
