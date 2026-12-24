@@ -1,7 +1,13 @@
 import { describe, expect, test } from "vitest";
 import { indexingAnswer, isEmptyCodeResult, retryMinutes } from "../src/lib/api.js";
 import { clampNumbers, codeArgs, HEAD_LIMIT, repoTarget } from "../src/lib/code-tool-args.js";
-import { diffRequest, grepRequest, readRequest, rewriteCodeHints } from "../src/lib/code-tools.js";
+import {
+  diffRequest,
+  grepCall,
+  grepRequest,
+  readRequest,
+  rewriteCodeHints,
+} from "../src/lib/code-tools.js";
 import { TYPE_GLOBS } from "../src/lib/grep-args.js";
 
 const HEADER =
@@ -88,6 +94,9 @@ describe("rewriteCodeHints", () => {
     );
     expect(rewriteCodeHints('3 matching lines in 2 files for "fixed_strings"')).toBe(
       '3 matching lines in 2 files for "fixed_strings"'
+    );
+    expect(rewriteCodeHints("only_matching and invert_match cannot be used together.")).toBe(
+      "-o and -v cannot be used together."
     );
     expect(rewriteCodeHints("No match. Try ignore_case: true, or query-code again.")).toBe(
       "No match. Try -i: true, or grep-code again."
@@ -220,6 +229,34 @@ describe("repoTarget", () => {
     });
     expect(id("https://github.com/a/b/tree/main", "v2.0.0").version).toBe("v2.0.0");
     expect(id("https://github.com/a/b").version).toBeUndefined();
+  });
+});
+
+describe("grepCall with several paths", () => {
+  const globs = (paths: string[], rest: object = {}) => {
+    const call = grepCall({ repo: "/a/b", pattern: "x", path: paths.join("\n"), ...rest });
+    return typeof call === "string" ? call : call.request.glob;
+  };
+
+  test("searches each file or folder, with the globs inside each", () => {
+    expect(globs(["./src/", "README.md"])).toEqual(["{src,src/**}", "{README.md,README.md/**}"]);
+    expect(globs(["src", "lib"], { glob: "*.ts\n!*.test.ts" })).toEqual([
+      "{src,src/**/*.ts}",
+      "{lib,lib/**/*.ts}",
+      "!*.test.ts",
+    ]);
+    expect(globs(["app/[id]", "lib"], { type: "py" })).toEqual([
+      "{app/[[]id[]],app/[[]id[]]/**/*.{py,pyi}}",
+      "{lib,lib/**/*.{py,pyi}}",
+    ]);
+    expect(globs(["src", "."], { glob: "*.ts" })).toEqual(["*.ts"]);
+  });
+
+  test("refuses what it cannot combine", () => {
+    expect(globs(["a", "b", "c", "d", "e"])).toMatch(/at most 4 paths/);
+    expect(globs(["a", "b"], { glob: "src/**/*.ts" })).toMatch(/glob of file names/);
+    expect(globs(["a".repeat(120), "b"])).toMatch(/too long/);
+    expect(globs(["a", "b.ts#L1-L5"])).toMatch(/searches whole files/);
   });
 });
 

@@ -81,6 +81,8 @@ export type CodeRequest = {
   before_context?: number;
   after_context?: number;
   word_regexp?: boolean;
+  only_matching?: boolean;
+  invert_match?: boolean;
   multiline?: boolean;
   multiline_dotall?: boolean;
   include_owner?: boolean;

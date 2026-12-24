@@ -3799,6 +3799,8 @@ describe("code tools", () => {
         "-F",
         "-i",
         "-n",
+        "-o",
+        "-v",
         "-w",
         "glob",
         "head_limit",
@@ -3906,6 +3908,19 @@ describe("code tools", () => {
       expect(grep.query?.get("word_regexp")).toBe("true");
       expect(grep.query?.get("multiline")).toBe("true");
       expect(grep.query?.get("multiline_dotall")).toBe("true");
+      for (const flag of ["only_matching", "invert_match"])
+        expect(grep.query?.get(flag)).toBeNull();
+
+      const target = { repo: "koajs/koa", pattern: "x" };
+      const only = await sent(client, "grep-code", { ...target, "-o": true });
+      expect(only.query?.get("only_matching")).toBe("true");
+      const inverted = await sent(client, "grep-code", { ...target, invert_match: "true" });
+      expect(inverted.query?.get("invert_match")).toBe("true");
+      for (const key of ["path", "paths"]) {
+        const paths = await sent(client, "grep-code", { ...target, [key]: ["lib", "docs/"] });
+        expect(paths.query?.get("path")).toBeNull();
+        expect(paths.query?.getAll("glob")).toEqual(["{lib,lib/**}", "{docs,docs/**}"]);
+      }
 
       const glob = await sent(client, "glob-code", {
         libraryId: "/vercel/next.js",

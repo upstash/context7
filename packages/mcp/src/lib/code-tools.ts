@@ -20,7 +20,14 @@ import {
   PAGE_NORMALIZERS,
   bounded,
 } from "./code-tool-args.js";
-import { GLOB_ALIASES, GREP_FLAGS, TYPE_ALIASES, TYPE_GLOBS } from "./grep-args.js";
+import {
+  GLOB_ALIASES,
+  globsInPaths,
+  GREP_FLAGS,
+  pathList,
+  TYPE_ALIASES,
+  TYPE_GLOBS,
+} from "./grep-args.js";
 import {
   DIFF_CODE_TOOL,
   FIND_SYMBOL_TOOL,
@@ -149,6 +156,8 @@ function rewriteHintText(text: string): string {
       // part of a path or file name, or a quoted pattern or path.
       .replace(word("fixed_strings"), "-F")
       .replace(word("ignore_case"), "-i")
+      .replace(word("only_matching"), "-o")
+      .replace(word("invert_match"), "-v")
       .replace(word("query-code"), GREP_CODE_TOOL)
   );
 }
@@ -168,6 +177,7 @@ export function rewriteCodeHints(text: string): string {
 
 const FILE_ALIASES = ["filePath", "file", "filename"];
 const PATH_ALIASES = ["file_path", ...FILE_ALIASES];
+const GREP_PATH_ALIASES = [...PATH_ALIASES, "dir_path", "paths"];
 interface SourceOptions {
   aliases: AliasMap;
   pathKey?: string;
@@ -187,6 +197,8 @@ const SOURCE_NORMALIZERS = {
   "-n": booleanArg,
   "-F": booleanArg,
   "-w": booleanArg,
+  "-o": booleanArg,
+  "-v": booleanArg,
   include_owner: booleanArg,
   multiline: booleanArg,
 };
@@ -209,7 +221,7 @@ const SOURCE_ALIASES = {
   },
   [GREP_CODE_TOOL]: {
     aliases: {
-      path: [...PATH_ALIASES, "dir_path"],
+      path: GREP_PATH_ALIASES,
       glob: GLOB_ALIASES,
       // A plain-language query needs separate handling in queryAsPattern.
       pattern: ["regex", "symbol"],
@@ -226,6 +238,8 @@ const SOURCE_ALIASES = {
       "-A": ["after_context", "after"],
       "-B": ["before_context", "before"],
       "-w": ["word_regexp", "whole_word"],
+      "-o": ["only_matching", "onlyMatching"],
+      "-v": ["invert_match", "invertMatch"],
       // No other names, but only fields listed here have their text flags ("true") read.
       "-n": [],
       include_owner: [],
@@ -233,7 +247,10 @@ const SOURCE_ALIASES = {
       output_mode: ["outputMode", "names_only", "files_with_matches", "-l", "-c"],
       head_limit: HEAD_LIMIT_ALIASES,
     },
-    flags: GREP_FLAGS,
+    flags: {
+      ...GREP_FLAGS,
+      ...Object.fromEntries(["path", ...GREP_PATH_ALIASES].map((key) => [key, pathList])),
+    },
     unsupportedFlags: {
       pcre2: "PCRE2 is unavailable. Use an RE2 pattern without lookaround or backreferences.",
     },
@@ -322,6 +339,8 @@ const grepSchema = z.strictObject({
     .optional()
     .describe("Treat the pattern as plain text (rg -F), e.g. for error messages"),
   "-w": z.boolean().optional().describe("Match whole words only (rg -w)"),
+  "-o": z.boolean().optional().describe("Show only the matching text (rg -o)"),
+  "-v": z.boolean().optional().describe("Show the lines that do not match (rg -v)"),
   include_owner: z
     .boolean()
     .optional()
@@ -586,6 +605,8 @@ export function grepRequest(input: z.infer<typeof grepSchema>): CodeRequest | st
     ignore_case: input["-i"],
     fixed_strings: input["-F"],
     word_regexp: input["-w"],
+    only_matching: input["-o"],
+    invert_match: input["-v"],
     ...(input.multiline ? { multiline: true, multiline_dotall: true } : {}),
     head_limit: input.head_limit,
   };
@@ -594,9 +615,13 @@ export function grepRequest(input: z.infer<typeof grepSchema>): CodeRequest | st
 type CodeCall = { request: CodeRequest; notice: string };
 
 export function grepCall(input: z.infer<typeof grepSchema>): CodeCall | string {
-  const scope = input.path ? sourcePath(input.path) : undefined;
-  if (typeof scope === "string") return scope;
-  const args = { ...input, path: scope?.path };
+  const scopes = [];
+  for (const path of input.path?.split("\n") ?? []) {
+    const scope = sourcePath(path);
+    if (typeof scope === "string") return scope;
+    scopes.push(scope);
+  }
+  const args = { ...input, path: scopes[0]?.path };
   const capped: string[] = [];
   for (const key of ["-A", "-B", "-C"] as const) {
     const lines = input[key];
@@ -606,11 +631,22 @@ export function grepCall(input: z.infer<typeof grepSchema>): CodeCall | string {
   }
   const request = grepRequest(args);
   if (typeof request === "string") return request;
+  if (scopes.length > 1) {
+    const glob = globsInPaths(
+      scopes.map((scope) => scope.path),
+      [request.glob ?? []].flat().flatMap((text) => text.split("\n"))
+    );
+    if (typeof glob === "string") return glob;
+    Object.assign(request, { path: undefined, glob });
+  }
   const notice =
     capped.length && (!input.output_mode || input.output_mode === "content")
       ? `Maximum context for ${capped.join(", ")} is ${MAX_CONTEXT_LINES} lines. Use read-code for a larger range.`
       : "";
-  return { request, notice: [scope?.notice, notice].filter(Boolean).join(" ") };
+  return {
+    request,
+    notice: [...scopes.map((scope) => scope.notice), notice].filter(Boolean).join(" "),
+  };
 }
 
 export function globRequest(input: z.infer<typeof globSchema>): CodeRequest {
