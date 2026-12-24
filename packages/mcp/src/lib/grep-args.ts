@@ -64,14 +64,23 @@ const outputMode = (mode: (typeof CODE_OUTPUT_MODES)[number]) => (value: unknown
  *  name with a space before a wildcard. */
 const splitGlobs = (text: string) =>
   (text.match(/(?:\{(?:[^{}]|\{[^{}]*\})*\}|\[[^\]]*\]|[^,\n])+/g) ?? []).flatMap((glob) => {
-    const parts = glob.trim().split(/\s+/);
+    const parts = glob.match(/(?:\{(?:[^{}]|\{[^{}]*\})*\}|\[[^\]]*\]|\S)+/g) ?? [];
     return parts.every((part) => /[*?{][^/]*$/.test(part)) ? parts : [glob.trim()];
   });
+/** `{*.ts, *.js}` means `{*.ts,*.js}`: with the space, the second name would match no file. */
+const trimBraces = (glob: string) =>
+  glob.replace(/\{(?:[^{}]|\{[^{}]*\})*\}/g, (group) =>
+    group
+      .replace(/\s*,\s*/g, ",")
+      .replace(/\{\s+/g, "{")
+      .replace(/\s+\}/g, "}")
+  );
 /** A glob argument as the API's list, one glob per line. An array says itself where each glob ends. */
 const globList = (value: unknown) => {
-  if (typeof value === "string") return splitGlobs(value).filter(Boolean).join("\n");
+  if (typeof value === "string") return splitGlobs(trimBraces(value)).filter(Boolean).join("\n");
   if (!Array.isArray(value) || !value.every((glob) => typeof glob === "string")) return value;
-  return value.filter((glob) => glob.trim()).join("\n");
+  const globs = value.filter((glob) => glob.trim()).map(trimBraces);
+  return globs.length ? globs.join("\n") : undefined;
 };
 export const GLOB_ALIASES = ["include", "include_pattern", "includePattern", "file_pattern"];
 /** Arguments of other grep tools whose value differs from the argument they stand for. */

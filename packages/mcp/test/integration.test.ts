@@ -4240,6 +4240,11 @@ describe("code tools", () => {
         [{ include: "src/**/*.ts lib/**" }, { glob: "src/**/*.ts\nlib/**" }],
         [{ glob: "docs/My File.md" }, { glob: "docs/My File.md" }],
         [{ glob: "**/My App/*.ts" }, { glob: "**/My App/*.ts" }],
+        [{ glob: "{*.ts, *.js}" }, { glob: "{*.ts,*.js}" }],
+        [{ glob: "{ *.ts, *.js } *.md" }, { glob: "{*.ts,*.js}\n*.md" }],
+        [{ glob: ["{*.ts, *.js}"] }, { glob: "{*.ts,*.js}" }],
+        [{ glob: "{My App,src}/*.ts lib/*.js" }, { glob: "{My App,src}/*.ts\nlib/*.js" }],
+        [{ include: [], glob: "*.ts" }, { glob: "*.ts" }],
       ] as const) {
         const { result, query } = await sent(client, "grep-code", { ...grep, ...args });
         expect(result.isError, JSON.stringify(args)).toBeFalsy();
