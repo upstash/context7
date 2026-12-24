@@ -3789,18 +3789,22 @@ describe("code tools", () => {
     try {
       await refused("grep-code", { repo, "my secret key": "private-value", colour: "never" });
       await refused("grep-code", { repo, pattern: "send", output_mode: "private-value" });
+      await refused("grep-code", { repo, outputMode: "private-value" });
       await refused("read-code", { repo, file_path: "private-value.ts#L10-L20", offset: 12 });
+      await refused("find-symbol", { repo, symbol: "private-value", at: "private-value.ts" });
       const before = stderr().length;
       await client.callTool({ name: "grep-code", arguments: { repo, pattern: "send" } });
       expect(stderr().slice(before)).not.toContain("Rejected");
     } finally {
       await client.close();
     }
-    await vi.waitFor(() => expect(stderr().match(/^Rejected .*$/gm)).toHaveLength(3));
+    await vi.waitFor(() => expect(stderr().match(/^Rejected .*$/gm)).toHaveLength(5));
     expect(stderr().match(/^Rejected .*$/gm)).toEqual([
       "Rejected grep-code call: pattern:missing,other:unknown,colour:unknown userAgent=claude-code/2.1.0",
       "Rejected grep-code call: output_mode:invalid userAgent=claude-code/2.1.0",
-      "Rejected read-code call: repo:usage,file_path:usage,offset:usage userAgent=claude-code/2.1.0",
+      "Rejected grep-code call: pattern:missing,output_mode:invalid userAgent=claude-code/2.1.0",
+      "Rejected read-code call: repo+file_path+offset:usage userAgent=claude-code/2.1.0",
+      "Rejected find-symbol call: repo+symbol+at:usage userAgent=claude-code/2.1.0",
     ]);
     expect(stderr()).not.toContain("private-value");
   }, 30_000);

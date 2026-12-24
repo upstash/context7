@@ -2,7 +2,8 @@ import type { StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 
 /**
  * Reports a tool call that was refused before it reached the API. `problems` has argument names
- * only, each with its problem (e.g. "pattern:missing"), never an argument's value.
+ * only, each with its problem (e.g. "pattern:missing" or "path+at:usage" for valid arguments that
+ * do not work together), never an argument's value.
  */
 export type ReportRejectedCall = (tool: string, problems: string[]) => void;
 
@@ -12,16 +13,20 @@ const argumentLabel = (name: unknown) =>
 
 const MAX_PROBLEMS = 10;
 
-function problemsOf(issues: readonly object[], args: unknown): string[] {
-  const sent = args && typeof args === "object" ? args : {};
+function problemsOf(issues: readonly object[]): string[] {
   const problems = issues.flatMap((issue) => {
     // Zod's own issue fields: Standard Schema types only name `message` and `path`.
-    const { code, keys, path } = issue as { code?: string; keys?: unknown[]; path?: unknown[] };
+    const { code, keys, path, message } = issue as {
+      code?: string;
+      keys?: unknown[];
+      path?: unknown[];
+      message?: string;
+    };
     if (code === "unrecognized_keys" && keys)
       return keys.map((key) => `${argumentLabel(key)}:unknown`);
-    const name = path?.[0];
-    const missing = typeof name === "string" && !Object.hasOwn(sent, name);
-    return [`${argumentLabel(name)}:${missing ? "missing" : "invalid"}`];
+    // Not looked up in the call: an argument sent under an alias has another name there.
+    const missing = code === "invalid_type" && message?.endsWith("received undefined");
+    return [`${argumentLabel(path?.[0])}:${missing ? "missing" : "invalid"}`];
   });
   return [...new Set(problems)].slice(0, MAX_PROBLEMS);
 }
@@ -47,7 +52,7 @@ export function reportRejected<Schema extends StandardSchemaWithJSON>(
       ...standard,
       validate: async (args) => {
         const result = await standard.validate(args);
-        if (result.issues?.length) report?.(tool, problemsOf(result.issues, args));
+        if (result.issues?.length) report?.(tool, problemsOf(result.issues));
         return result;
       },
     },

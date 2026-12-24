@@ -405,7 +405,9 @@ const symbolSchema = z.strictObject({
   ...libraryFields,
   operation: z
     .enum(SYMBOL_OPERATIONS)
-    .default("definition")
+    .optional()
+    // Advertised only, so a refused call is not logged with an operation the agent did not send.
+    .meta({ default: "definition" })
     .describe("The navigation to perform. Default: definition."),
   symbol: z
     .string()
@@ -699,12 +701,15 @@ export function readRequest(input: z.infer<typeof readSchema>): CodeCall | strin
 // With scope, the API treats path as a binding hint only for a file or line range.
 const SYMBOL_FILE_HINT = /(?:[^/]\.[A-Za-z0-9]+(?:#.*)?|#L\d+(?:-L?\d+)?|:\d+(?:-\d+)?)$/;
 
-export function symbolRequest(input: z.infer<typeof symbolSchema>): CodeRequest | string {
-  if (input.at && input.operation !== "definition" && input.operation !== "references")
+export function symbolRequest({
+  operation = "definition",
+  ...input
+}: z.infer<typeof symbolSchema>): CodeRequest | string {
+  if (input.at && operation !== "definition" && operation !== "references")
     return 'Use at only with "definition" or "references". For this operation, use path.';
   if (input.path && input.at) return "Pass at or path. Use scope to filter references.";
   if (
-    input.operation !== "references" &&
+    operation !== "references" &&
     (input.scope || input.glob || input.output_mode || input.target)
   )
     return 'scope, glob, output_mode and target apply only to operation "references".';
@@ -714,11 +719,11 @@ export function symbolRequest(input: z.infer<typeof symbolSchema>): CodeRequest 
     return "Use scope for the search folder and at for a file and line.";
   if (input.at && !/^[^#]+#L[1-9]\d*(?:-L?[1-9]\d*)?$/.test(input.at))
     return "Specify at as a file and line, e.g. src/a.ts#L40.";
-  if (input.operation !== "outline" && !input.symbol?.trim())
-    return `${FIND_SYMBOL_TOOL} with operation "${input.operation}" needs a symbol.`;
+  if (operation !== "outline" && !input.symbol?.trim())
+    return `${FIND_SYMBOL_TOOL} with operation "${operation}" needs a symbol.`;
   return {
     ...repoTarget(input.repo, input.version),
-    operation: input.operation,
+    operation,
     pattern: input.symbol?.trim() || undefined,
     path: input.at ?? input.path,
     scope: input.scope,
@@ -773,12 +778,9 @@ export function registerCodeTools(
   ) => {
     const ctx = getClientContext(toolCtx);
     if (typeof call === "string") {
-      // The arguments are valid one by one but not together, so every one sent is named.
+      // Valid one by one but not together, so the log names the combination, not one argument.
       const sent = Object.entries(input).filter(([, value]) => value !== undefined);
-      onRejected?.(
-        tool,
-        sent.map(([name]) => `${name}:usage`)
-      );
+      onRejected?.(tool, [`${sent.map(([name]) => name).join("+")}:usage`]);
       recordToolCallTelemetry(ctx, "invalid");
       return { content: [{ type: "text" as const, text: call }], isError: true };
     }
