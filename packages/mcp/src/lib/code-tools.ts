@@ -304,7 +304,7 @@ const grepSchema = z.strictObject({
   pattern: z.string().max(1000).describe("The regular expression to search for in file contents"),
   path: z
     .string()
-    .max(500, "Use at most 4 paths, with at most 500 characters in total.")
+    .max(500, "Use at most 500 characters, for all paths together.")
     .optional()
     .describe(
       "A folder or file relative to the library repository root (not a path in the user's project), or up to 4 of them, one per line. A line anchor does not restrict matches. Use read-code for ranges. Default: the whole repository."
