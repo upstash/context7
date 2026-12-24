@@ -130,6 +130,7 @@ export function globsInPaths(paths: string[], globs: string[]): string[] | strin
   const scoped = roots.map((root) => {
     const literal = root.replace(/[[\]*?{},]/g, (char) => `[${char}]`);
     // Like ripgrep, a file named as a path is searched whatever its name. Nothing says which it is.
+    // The slash in the glob anchors both alternatives at the root, so `src` is not a deeper `src` too.
     return `{${literal},${literal}/**${names ? `/${names}` : ""}}`;
   });
   if (scoped.some((glob) => glob.length > MAX_GLOB_CHARS))
