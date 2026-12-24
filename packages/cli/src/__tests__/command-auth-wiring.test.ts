@@ -255,7 +255,7 @@ describe("ctx7 code", () => {
       "/a/b",
       "x",
       "-C",
-      "25",
+      "250",
       "--head-limit",
       "900",
       "--offset",
@@ -265,7 +265,18 @@ describe("ctx7 code", () => {
     expect(mockGetLibraryCode).toHaveBeenCalledWith(
       "/a/b",
       "x",
-      expect.objectContaining({ context: 10, headLimit: 500, offset: 10000 }),
+      expect.objectContaining({ context: 100, headLimit: 500, offset: 10000 }),
+      REFRESHED
+    );
+  });
+
+  test("keeps 10 lines of context for references", async () => {
+    mockGetLibraryCode.mockResolvedValue({ kind: "result", body: "ok" });
+    await run(registerDocsCommands, "code", "/a/b", "x", "--op", "references", "-C", "25");
+    expect(mockGetLibraryCode).toHaveBeenCalledWith(
+      "/a/b",
+      "x",
+      expect.objectContaining({ context: 10 }),
       REFRESHED
     );
   });

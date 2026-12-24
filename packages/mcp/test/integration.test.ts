@@ -3790,7 +3790,7 @@ describe("code tools", () => {
       expect(grep.inputSchema.properties?.["-C"]).toMatchObject({
         type: "integer",
         minimum: 0,
-        maximum: 10,
+        maximum: 100,
       });
       expect(fields("grep-code")).toEqual([
         "-A",
@@ -4303,15 +4303,15 @@ describe("code tools", () => {
         file_path: "README.md",
       });
       expect(scoped.query?.get("version")).toBe("@biomejs/biome@2.6.10");
-      const hit = await sent(client, "grep-code", { ...grep, context: 30, pcre2: false });
+      const hit = await sent(client, "grep-code", { ...grep, context: 300, pcre2: false });
       expect(Object.fromEntries(hit.query!)).toMatchObject({
         version: target.commit,
         path: target.file_path,
         fixed_strings: "true",
         word_regexp: "true",
-        context: "10",
+        context: "100",
       });
-      expect(JSON.stringify(hit.result.content)).toContain("Maximum context for -C is 10 lines");
+      expect(JSON.stringify(hit.result.content)).toContain("Maximum context for -C is 100 lines");
       const read = await sent(client, "read-code", {
         ...target,
         file_path: "lib/context.js:119",
@@ -4378,7 +4378,7 @@ describe("code tools", () => {
         fixed_strings: true,
         version: "/vercel/next.js/v15.5.0",
         limit: 900,
-        context: 25,
+        context: 250,
         offset: "20",
       });
       expect(alias.query?.get("libraryId")).toBe("/vercel/next.js");
@@ -4386,7 +4386,7 @@ describe("code tools", () => {
       expect(alias.query?.get("pattern")).toBe("Request failed");
       expect(alias.query?.get("fixed_strings")).toBe("true");
       expect(alias.query?.get("head_limit")).toBe("500");
-      expect(alias.query?.get("context")).toBe("10");
+      expect(alias.query?.get("context")).toBe("100");
       expect(alias.query?.get("offset")).toBe("20");
 
       // A one-word query is a pattern; several words are not grepped but corrected.
