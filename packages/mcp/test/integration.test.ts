@@ -4327,6 +4327,13 @@ describe("code tools", () => {
       });
       expect(pasted.query?.get("path")).toBe("lib/context.js#L10-L309");
       expect(JSON.stringify(pasted.result.content)).toContain("200 lines");
+      const shorter = await sent(client, "read-code", {
+        ...target,
+        file_path: "lib/context.js#L10-L20",
+        limit: 5,
+      });
+      expect(shorter.query?.get("path")).toBe("lib/context.js#L10-L14");
+      expect(JSON.stringify(shorter.result.content)).toContain("lines 10-14");
 
       for (const extra of [
         { tag: "v2" },
@@ -4349,12 +4356,10 @@ describe("code tools", () => {
       }
       for (const extra of [
         { offset: 20 },
-        { limit: 5 },
         { path: "other.js" },
         { version: "v1" },
         { file_path: "lib/context.js:12-9" },
         { file_path: "lib/context.js#L10-L" },
-        { file_path: "lib/context.js:10-209", limit: 300 },
       ]) {
         const invalid = await sent(client, "read-code", {
           ...target,
