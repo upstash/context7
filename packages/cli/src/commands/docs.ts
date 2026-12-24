@@ -365,7 +365,11 @@ async function codeCommand(
     process.exitCode = 1;
     return;
   }
-  const context = wholeNumber(options.context, "--context", CODE_LIMITS.context);
+  const context = wholeNumber(
+    options.context,
+    "--context",
+    !op || op === "grep" ? CODE_LIMITS.grepContext : CODE_LIMITS.context
+  );
   const headLimit = wholeNumber(
     options.headLimit,
     "--head-limit",
@@ -592,7 +596,7 @@ export function registerDocsCommands(program: Command): void {
       "Only files matching a glob; start with ! to exclude. Repeat for more",
       (value: string, previous: string[] = []) => [...previous, value]
     )
-    .option("-C, --context <n>", "Lines of context around each match (0 to 10)")
+    .option("-C, --context <n>", "Lines of context around each match (0 to 100; references 10)")
     .option("-l, --files-with-matches", "Print only the paths of matching files")
     .option("-c, --count", "Print the number of matches per file")
     .option(
