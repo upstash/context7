@@ -34,7 +34,7 @@ Owners and admins of the teamspace can update an issue:
 - **Mark as resolved** when you fixed the docs.
 - **Ignore** when you do not plan to change the docs.
 
-Context7 records your decision and does not check the docs. If agents report the same problem after you resolved it, the issue opens again and shows **Reported again**.
+Context7 records your decision and does not check the docs. If agents report the same problem after you resolved it, the issue opens again and shows **Reported again**. An ignored problem can also come back as a new issue when an agent reports it for a different question.
 
 ## Fix issues with your agent
 
@@ -46,7 +46,7 @@ To use the issues without an MCP client, select **Copy as Markdown** and paste t
 
 In Library Owners, open a **Benchmark** issue and select **Fix**. This starts one run of the Context7 Agent for that issue, which shows **Running** while the agent works.
 
-The result is under **Activity**, below the issues. The agent opens a pull request only when it changes the docs. It can also find that the docs already cover the issue or that it needs no change, and the issue then leaves the list. An issue that the agent could not settle stays open.
+Keep the page open to see how the run ends. The agent opens a pull request on your repository only when it changes the docs. The issue then leaves the list as soon as the run finishes, before anyone merges the pull request, so review and merge it on GitHub. The agent can also find that the docs already cover the issue or that it needs no change, and the issue leaves the list without a pull request. An issue that the agent could not settle stays open.
 
 Fix needs a library from a GitHub repository, and only owners and admins of the teamspace can run it. It works with a monthly allowance for each site. See [Plans & Pricing](/docs7/plans).
 
