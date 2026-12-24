@@ -2796,7 +2796,8 @@ describe("hosted monthly quota sign-in", () => {
     ["", "claude-code/2.1.185", "/mcp", "Authenticate"],
     ["", "claude-code/2.1.186", "claude mcp login context7", "Authenticate"],
     ["", "claude-code/2.1.348", "claude mcp login context7", "Authenticate"],
-    ["claude-code", "claude-code/2.1.354 (cli)", "/mcp", "Authenticate"],
+    ["claude-code", "claude-code/2.1.348 (cli)", "/mcp", "Authenticate"],
+    ["claude-code", "claude-code/2.1.358 (sdk-cli)", "/mcp", "Authenticate"],
     [
       "",
       "claude-code/2.1.354 (t3-code, agent-sdk/0.3.354)",
@@ -3097,6 +3098,8 @@ describe("hosted monthly quota sign-in", () => {
     ["modern", "claude-desktop", "node/1"],
     ["legacy", "claude-code", "claude-code/2.1.354 (claude-desktop, agent-sdk/0.3.354)"],
     ["modern", "claude-code", "claude-code/2.1.354 (claude-desktop, agent-sdk/0.3.354)"],
+    ["legacy", "claude-code", "claude-code/2.1.349 (cli)"],
+    ["modern", "claude-code", "claude-code/2.1.358 (cli)"],
     ["modern", "Visual Studio Code - Insiders", "codex-mcp-client/1"],
     ["legacy", "opencode", "opencode/latest/2.4.3/cli"],
     ["legacy", "opencode", "opencode/latest/2.6.7/cli"],
