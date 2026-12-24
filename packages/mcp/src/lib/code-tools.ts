@@ -20,6 +20,7 @@ import {
   PAGE_NORMALIZERS,
   bounded,
 } from "./code-tool-args.js";
+import { reportRejected, type ReportRejectedCall } from "./rejected-calls.js";
 import { GLOB_ALIASES, GREP_FLAGS, TYPE_ALIASES, TYPE_GLOBS } from "./grep-args.js";
 import {
   DIFF_CODE_TOOL,
@@ -407,7 +408,9 @@ const symbolSchema = z.strictObject({
   ...libraryFields,
   operation: z
     .enum(SYMBOL_OPERATIONS)
-    .default("definition")
+    .optional()
+    // Advertised only, so a refused call is not logged with an operation the agent did not send.
+    .meta({ default: "definition" })
     .describe("The navigation to perform. Default: definition."),
   symbol: z
     .string()
@@ -706,12 +709,15 @@ export function readRequest(input: z.infer<typeof readSchema>): CodeCall | strin
 // With scope, the API treats path as a binding hint only for a file or line range.
 const SYMBOL_FILE_HINT = /(?:[^/]\.[A-Za-z0-9]+(?:#.*)?|#L\d+(?:-L?\d+)?|:\d+(?:-\d+)?)$/;
 
-export function symbolRequest(input: z.infer<typeof symbolSchema>): CodeRequest | string {
-  if (input.at && input.operation !== "definition" && input.operation !== "references")
+export function symbolRequest({
+  operation = "definition",
+  ...input
+}: z.infer<typeof symbolSchema>): CodeRequest | string {
+  if (input.at && operation !== "definition" && operation !== "references")
     return 'Use at only with "definition" or "references". For this operation, use path.';
   if (input.path && input.at) return "Pass at or path. Use scope to filter references.";
   if (
-    input.operation !== "references" &&
+    operation !== "references" &&
     (input.scope || input.glob || input.output_mode || input.target)
   )
     return 'scope, glob, output_mode and target apply only to operation "references".';
@@ -721,11 +727,11 @@ export function symbolRequest(input: z.infer<typeof symbolSchema>): CodeRequest 
     return "Use scope for the search folder and at for a file and line.";
   if (input.at && !/^[^#]+#L[1-9]\d*(?:-L?[1-9]\d*)?$/.test(input.at))
     return "Specify at as a file and line, e.g. src/a.ts#L40.";
-  if (input.operation !== "outline" && !input.symbol?.trim())
-    return `${FIND_SYMBOL_TOOL} with operation "${input.operation}" needs a symbol.`;
+  if (operation !== "outline" && !input.symbol?.trim())
+    return `${FIND_SYMBOL_TOOL} with operation "${operation}" needs a symbol.`;
   return {
     ...repoTarget(input.repo, input.version),
-    operation: input.operation,
+    operation,
     pattern: input.symbol?.trim() || undefined,
     path: input.at ?? input.path,
     scope: input.scope,
@@ -769,15 +775,20 @@ export function registerCodeTools(
    * The session's up-front loading hint, for the tools the instructions name. Behind tool search,
    * Claude Code calls them before it has their schema, with wrong arguments (CTX7-4842).
    */
-  toolMeta?: typeof ALWAYS_LOAD_META
+  toolMeta?: typeof ALWAYS_LOAD_META,
+  onRejected?: ReportRejectedCall
 ): void {
   const run = async (
     tool: CodeTool,
+    input: object,
     call: CodeRequest | CodeCall | string,
     toolCtx: ServerContext
   ) => {
     const ctx = getClientContext(toolCtx);
     if (typeof call === "string") {
+      // Valid one by one but not together, so the log names the combination, not one argument.
+      const sent = Object.entries(input).filter(([, value]) => value !== undefined);
+      onRejected?.(tool, [`${sent.map(([name]) => name).join("+")}:usage`]);
       recordToolCallTelemetry(ctx, "invalid");
       return { content: [{ type: "text" as const, text: call }], isError: true };
     }
@@ -821,17 +832,22 @@ export function registerCodeTools(
 - A pattern that is a symbol name also lists where it is defined
 - Follow the "Next:" line of a result for the ${READ_CODE_TOOL} call to make next. Most questions need 1 to 4 calls; after 6, answer with what you found
 - ${THIRD_PARTY}`,
-      inputSchema: z.preprocess(
-        (args, ctx) =>
-          clampNumbers({
-            head_limit: HEAD_LIMIT,
-            offset: [0, 10_000],
-          })(queryAsPattern(sourceArgs(args, ctx, GREP_CODE_TOOL), ctx)),
-        grepSchema
+      inputSchema: reportRejected(
+        GREP_CODE_TOOL,
+        z.preprocess(
+          (args, ctx) =>
+            clampNumbers({
+              head_limit: HEAD_LIMIT,
+              offset: [0, 10_000],
+            })(queryAsPattern(sourceArgs(args, ctx, GREP_CODE_TOOL), ctx)),
+          grepSchema
+        ),
+        onRejected
       ),
       annotations: ANNOTATIONS,
     },
-    (input: z.infer<typeof grepSchema>, toolCtx) => run(GREP_CODE_TOOL, grepCall(input), toolCtx)
+    (input: z.infer<typeof grepSchema>, toolCtx) =>
+      run(GREP_CODE_TOOL, input, grepCall(input), toolCtx)
   );
 
   server.registerTool(
@@ -845,14 +861,19 @@ export function registerCodeTools(
 - With path and no pattern, it lists the files and folders of that folder
 - Files that are in the repository but not indexed are marked with the reason
 - Use it when you need files by name, or to count or list them; use ${GREP_CODE_TOOL} to search inside files`,
-      inputSchema: z.preprocess(
-        (args, ctx) =>
-          clampNumbers({ head_limit: HEAD_LIMIT })(sourceArgs(args, ctx, GLOB_CODE_TOOL)),
-        globSchema
+      inputSchema: reportRejected(
+        GLOB_CODE_TOOL,
+        z.preprocess(
+          (args, ctx) =>
+            clampNumbers({ head_limit: HEAD_LIMIT })(sourceArgs(args, ctx, GLOB_CODE_TOOL)),
+          globSchema
+        ),
+        onRejected
       ),
       annotations: ANNOTATIONS,
     },
-    (input: z.infer<typeof globSchema>, toolCtx) => run(GLOB_CODE_TOOL, globRequest(input), toolCtx)
+    (input: z.infer<typeof globSchema>, toolCtx) =>
+      run(GLOB_CODE_TOOL, input, globRequest(input), toolCtx)
   );
 
   server.registerTool(
@@ -866,10 +887,15 @@ export function registerCodeTools(
 - Lines are numbered. By default it reads from the start of the file, up to ${MAX_READ_LINES} lines or ${MAX_READ_CHARS.toLocaleString("en-US")} characters, whichever comes first
 - Pass an inclusive range in file_path, e.g. "src/client.ts#L10-L400", or use offset (first line, 1-based) and limit (line count, up to ${MAX_READ_LINES})
 - ${THIRD_PARTY}`,
-      inputSchema: z.preprocess((args, ctx) => sourceArgs(args, ctx, READ_CODE_TOOL), readSchema),
+      inputSchema: reportRejected(
+        READ_CODE_TOOL,
+        z.preprocess((args, ctx) => sourceArgs(args, ctx, READ_CODE_TOOL), readSchema),
+        onRejected
+      ),
       annotations: ANNOTATIONS,
     },
-    (input: z.infer<typeof readSchema>, toolCtx) => run(READ_CODE_TOOL, readRequest(input), toolCtx)
+    (input: z.infer<typeof readSchema>, toolCtx) =>
+      run(READ_CODE_TOOL, input, readRequest(input), toolCtx)
   );
 
   server.registerTool(
@@ -884,17 +910,21 @@ operation:
 - outline: the symbols of the file in path, or the library's exported API without path
 
 ${THIRD_PARTY}`,
-      inputSchema: z.preprocess(
-        (args, ctx) =>
-          clampNumbers({ head_limit: HEAD_LIMIT, offset: [0, 10_000] })(
-            sourceArgs(args, ctx, FIND_SYMBOL_TOOL)
-          ),
-        symbolSchema
+      inputSchema: reportRejected(
+        FIND_SYMBOL_TOOL,
+        z.preprocess(
+          (args, ctx) =>
+            clampNumbers({ head_limit: HEAD_LIMIT, offset: [0, 10_000] })(
+              sourceArgs(args, ctx, FIND_SYMBOL_TOOL)
+            ),
+          symbolSchema
+        ),
+        onRejected
       ),
       annotations: ANNOTATIONS,
     },
     (input: z.infer<typeof symbolSchema>, toolCtx) =>
-      run(FIND_SYMBOL_TOOL, symbolRequest(input), toolCtx)
+      run(FIND_SYMBOL_TOOL, input, symbolRequest(input), toolCtx)
   );
 }
 
@@ -905,7 +935,8 @@ ${THIRD_PARTY}`,
  */
 export function registerDiffCodeTool(
   server: McpServer,
-  getClientContext: (toolCtx: ServerContext) => ClientContext
+  getClientContext: (toolCtx: ServerContext) => ClientContext,
+  onRejected?: ReportRejectedCall
 ): void {
   server.registerTool(
     DIFF_CODE_TOOL,
@@ -918,10 +949,14 @@ export function registerDiffCodeTool(
 - Narrow with symbol (e.g. "ZodString.email"), path or glob; grep keeps only changes whose changed lines match, e.g. "@deprecated"
 - A result marked PARTIAL is not complete: follow its "Next:" line, page with offset, or narrow it
 - ${THIRD_PARTY}`,
-      inputSchema: z.preprocess(
-        (args, ctx) =>
-          clampNumbers(DIFF_LIMITS)(codeArgs(args, ctx, DIFF_ALIASES, { commitFallback: true })),
-        diffSchema
+      inputSchema: reportRejected(
+        DIFF_CODE_TOOL,
+        z.preprocess(
+          (args, ctx) =>
+            clampNumbers(DIFF_LIMITS)(codeArgs(args, ctx, DIFF_ALIASES, { commitFallback: true })),
+          diffSchema
+        ),
+        onRejected
       ),
       annotations: ANNOTATIONS,
     },
