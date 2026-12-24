@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { indexingAnswer, isEmptyCodeResult, retryMinutes } from "../src/lib/api.js";
 import { clampNumbers, codeArgs, HEAD_LIMIT, repoTarget } from "../src/lib/code-tool-args.js";
 import { diffRequest, grepRequest, readRequest, rewriteCodeHints } from "../src/lib/code-tools.js";
+import { TYPE_GLOBS } from "../src/lib/grep-args.js";
 
 const HEADER =
   "Library: /colinhacks/zod at v3.24.2 (commit 0123456789ab, the commit the docs were built from) | License: MIT";
@@ -231,7 +232,14 @@ describe("grepRequest", () => {
 
   test("adds a type's globs to an exclude glob", () => {
     const request = grepRequest({ ...base, type: "py", glob: "!**/test/**" });
-    expect(typeof request === "object" && request.glob).toEqual(["!**/test/**", "*.py", "*.pyi"]);
+    expect(typeof request === "object" && request.glob).toEqual(["!**/test/**", "*.{py,pyi}"]);
+  });
+
+  test("keeps every type within the API's glob limits", () => {
+    for (const [type, globs] of Object.entries(TYPE_GLOBS)) {
+      expect(globs.length, type).toBeLessThanOrEqual(3);
+      for (const glob of globs) expect(glob.length, type).toBeLessThanOrEqual(200);
+    }
   });
 
   test("sends a repository URL to the API as its library ID", () => {

@@ -101,16 +101,16 @@ export function compareVersions(a: string, b: string): number {
 }
 
 export function detectInstallMethod(env: NodeJS.ProcessEnv = process.env): InstallMethod {
-  const execPath = env.npm_execpath?.toLowerCase() ?? "";
+  // Only the file name counts. A user or folder name can also contain "bun" or "pnpm".
+  const launcher = env.npm_execpath?.toLowerCase().split(/[\\/]/).pop() ?? "";
   const npmCommand = env.npm_command?.toLowerCase() ?? "";
   const userAgent = env.npm_config_user_agent?.toLowerCase() ?? "";
 
-  if (execPath.includes("pnpm") && npmCommand === "dlx") return "pnpm-dlx";
-  if (execPath.includes("pnpm")) return "pnpm-global";
-  if (execPath.includes("bun") && npmCommand === "x") return "bunx";
-  if (execPath.includes("bun")) return "bun-global";
-  if (execPath.includes("npm") && npmCommand === "exec") return "npx";
-  if (execPath.includes("npm")) return "npm-global";
+  if (/^(pnpm|pnpx|pn|pnx)([-.]|$)/.test(launcher)) {
+    return npmCommand === "dlx" ? "pnpm-dlx" : "pnpm-global";
+  }
+  if (/^bunx?([-.]|$)/.test(launcher)) return npmCommand === "x" ? "bunx" : "bun-global";
+  if (/^np[mx]([-.]|$)/.test(launcher)) return npmCommand === "exec" ? "npx" : "npm-global";
 
   if (userAgent.startsWith("pnpm/")) return "pnpm-global";
   if (userAgent.startsWith("bun/")) return "bun-global";
