@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/client";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/client/stdio";
@@ -3766,6 +3766,44 @@ describe("code tools", () => {
       await client.close();
     }
   });
+
+  test("logs the argument names of a refused call on the hosted server, never the values", async ({
+    onTestFinished,
+  }) => {
+    const { child, url, stderr } = await startHttpChild({
+      port: 0,
+      environment: { ...childEnv, OTEL_EXPORTER_PROMETHEUS_PORT: String(await getFreePort()) },
+    });
+    onTestFinished(() => void child.kill());
+    const client = new Client({ name: "code-tools-test", version: "1.0.0" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${url}?experimental=1`), {
+        requestInit: {
+          headers: { Authorization: "Bearer ctx7sk-local-test", "user-agent": "claude-code/2.1.0" },
+        },
+      })
+    );
+    const repo = "example/retry-kit";
+    const refused = async (name: string, args: Record<string, unknown>) =>
+      expect(await client.callTool({ name, arguments: args })).toMatchObject({ isError: true });
+    try {
+      await refused("grep-code", { repo, "my secret key": "private-value", colour: "never" });
+      await refused("grep-code", { repo, pattern: "send", output_mode: "private-value" });
+      await refused("read-code", { repo, file_path: "private-value.ts#L10-L20", offset: 12 });
+      const before = stderr().length;
+      await client.callTool({ name: "grep-code", arguments: { repo, pattern: "send" } });
+      expect(stderr().slice(before)).not.toContain("Rejected");
+    } finally {
+      await client.close();
+    }
+    await vi.waitFor(() => expect(stderr().match(/^Rejected .*$/gm)).toHaveLength(3));
+    expect(stderr().match(/^Rejected .*$/gm)).toEqual([
+      "Rejected grep-code call: pattern:missing,other:unknown,colour:unknown userAgent=claude-code/2.1.0",
+      "Rejected grep-code call: output_mode:invalid userAgent=claude-code/2.1.0",
+      "Rejected read-code call: repo:usage,file_path:usage,offset:usage userAgent=claude-code/2.1.0",
+    ]);
+    expect(stderr()).not.toContain("private-value");
+  }, 30_000);
 
   test("are not listed without the flag", async () => {
     const client = await stdioClient(childEnv);
