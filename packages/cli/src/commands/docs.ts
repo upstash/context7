@@ -596,7 +596,10 @@ export function registerDocsCommands(program: Command): void {
       "Only files matching a glob; start with ! to exclude. Repeat for more",
       (value: string, previous: string[] = []) => [...previous, value]
     )
-    .option("-C, --context <n>", "Lines of context around each match (0 to 100 for grep, 0 to 10 for other operations)")
+    .option(
+      "-C, --context <n>",
+      "Lines of context around each match (0 to 100 for grep, 0 to 10 for other operations)"
+    )
     .option("-l, --files-with-matches", "Print only the paths of matching files")
     .option("-c, --count", "Print the number of matches per file")
     .option(
