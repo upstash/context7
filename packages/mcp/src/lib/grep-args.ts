@@ -105,7 +105,7 @@ export const pathList = (value: unknown) => {
   return paths.length ? paths.join("\n") : undefined;
 };
 
-/** The code store narrows a search by at most this many globs, and each path becomes one. */
+/** Each path becomes one glob. The code store takes at most this many; the API applies the others itself. */
 const MAX_PATHS = 4;
 /** The longest glob the API accepts. */
 const MAX_GLOB_CHARS = 200;

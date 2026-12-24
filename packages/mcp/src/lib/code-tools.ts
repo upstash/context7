@@ -304,10 +304,10 @@ const grepSchema = z.strictObject({
   pattern: z.string().max(1000).describe("The regular expression to search for in file contents"),
   path: z
     .string()
-    .max(500)
+    .max(500, "Use at most 4 paths, with at most 500 characters in total.")
     .optional()
     .describe(
-      "A folder or file relative to the library repository root (not a path in the user's project). A line anchor does not restrict matches. Use read-code for ranges. Default: the whole repository."
+      "A folder or file relative to the library repository root (not a path in the user's project), or up to 4 of them, one per line. A line anchor does not restrict matches. Use read-code for ranges. Default: the whole repository."
     ),
   glob: z
     .string()
@@ -616,7 +616,7 @@ type CodeCall = { request: CodeRequest; notice: string };
 
 export function grepCall(input: z.infer<typeof grepSchema>): CodeCall | string {
   const scopes = [];
-  for (const path of input.path?.split("\n") ?? []) {
+  for (const path of (input.path?.split("\n") ?? []).filter((line) => line.trim())) {
     const scope = sourcePath(path);
     if (typeof scope === "string") return scope;
     scopes.push(scope);

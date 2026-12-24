@@ -250,6 +250,8 @@ describe("grepCall with several paths", () => {
       "{lib,lib/**/*.{py,pyi}}",
     ]);
     expect(globs(["src", "."], { glob: "*.ts" })).toEqual(["*.ts"]);
+    // A blank line is not the whole repository.
+    expect(globs(["lib", "", "docs"])).toEqual(["{lib,lib/**}", "{docs,docs/**}"]);
   });
 
   test("refuses what it cannot combine", () => {
