@@ -15,10 +15,12 @@ import {
   repoTarget,
   clampNumbers,
   HEAD_LIMIT,
+  booleanArg,
   numericArg,
   PAGE_NORMALIZERS,
   bounded,
 } from "./code-tool-args.js";
+import { GLOB_ALIASES, GREP_FLAGS, TYPE_ALIASES, TYPE_GLOBS } from "./grep-args.js";
 import {
   DIFF_CODE_TOOL,
   FIND_SYMBOL_TOOL,
@@ -58,43 +60,12 @@ const OWN_FILES = "For files in the user's project, use your own tools.";
 /** The most lines one read returns (the API's limit). */
 export const MAX_READ_LINES = 200;
 
-/** ripgrep --type names, as globs: the API has no type filter. */
-export const TYPE_GLOBS: Record<string, string[]> = {
-  js: ["*.js", "*.jsx", "*.mjs", "*.cjs"],
-  ts: ["*.ts", "*.tsx", "*.mts", "*.cts"],
-  py: ["*.py", "*.pyi"],
-  go: ["*.go"],
-  rust: ["*.rs"],
-  java: ["*.java"],
-  kotlin: ["*.kt", "*.kts"],
-  c: ["*.c", "*.h"],
-  cpp: ["*.c", "*.cc", "*.cpp", "*.cxx", "*.h", "*.hh", "*.hpp"],
-  csharp: ["*.cs"],
-  ruby: ["*.rb"],
-  php: ["*.php"],
-  swift: ["*.swift"],
-  md: ["*.md", "*.mdx"],
-  json: ["*.json"],
-  yaml: ["*.yml", "*.yaml"],
-};
-const TYPE_ALIASES: Record<string, string> = {
-  rs: "rust",
-  cs: "csharp",
-  rb: "ruby",
-  kt: "kotlin",
-  "c++": "cpp",
-  python: "py",
-  typescript: "ts",
-  javascript: "js",
-  golang: "go",
-};
-
 export const QUERY_NOT_A_PATTERN = `${GREP_CODE_TOOL} has no "query" argument. Pass "pattern": a regex matched within one line of the source, not a question or a list of keywords. Search one identifier or one exact phrase, e.g. "isValidScope", and join alternatives with |, e.g. "createClient|createServer". For an exact phrase with spaces, also set -F. For a how-to question, use query-docs.`;
 
 /**
- * Agents send a docs-style "query" by habit. One token or a phrase with -F works as a pattern.
- * Several words would be grepped as one regex and match nothing, so the tool answers with a
- * correction instead.
+ * Agents send a docs-style "query" by habit. One token works as a pattern, and so does a phrase
+ * with -F, true or false: that is a grep, not a question. Several words without it would be
+ * grepped as one regex and match nothing, so the tool answers with a correction instead.
  */
 function queryAsPattern(args: unknown, ctx: z.core.$RefinementCtx): unknown {
   if (!args || typeof args !== "object") return args;
@@ -114,7 +85,7 @@ function queryAsPattern(args: unknown, ctx: z.core.$RefinementCtx): unknown {
   const query = out.query;
   delete out.query;
   if ("pattern" in out) return out;
-  if (typeof query === "string" && (!/\s/.test(query.trim()) || out["-F"] === true)) {
+  if (typeof query === "string" && (!/\s/.test(query.trim()) || typeof out["-F"] === "boolean")) {
     out.pattern = query.trim();
     return out;
   }
@@ -200,6 +171,7 @@ const PATH_ALIASES = ["file_path", ...FILE_ALIASES];
 interface SourceOptions {
   aliases: AliasMap;
   pathKey?: string;
+  flags?: Record<string, (value: unknown) => unknown>;
   unsupportedFlags?: Record<string, string>;
 }
 
@@ -211,6 +183,12 @@ const SOURCE_NORMALIZERS = {
   "-A": numericArg,
   "-B": numericArg,
   "-C": numericArg,
+  "-i": booleanArg,
+  "-n": booleanArg,
+  "-F": booleanArg,
+  "-w": booleanArg,
+  include_owner: booleanArg,
+  multiline: booleanArg,
 };
 
 const SOURCE_ALIASES = {
@@ -231,18 +209,31 @@ const SOURCE_ALIASES = {
   },
   [GREP_CODE_TOOL]: {
     aliases: {
-      path: PATH_ALIASES,
+      path: [...PATH_ALIASES, "dir_path"],
+      glob: GLOB_ALIASES,
       // A plain-language query needs separate handling in queryAsPattern.
       pattern: ["regex", "symbol"],
-      "-i": ["ignore_case", "ignoreCase", "case_insensitive"],
-      "-F": ["fixed_strings", "fixedStrings", "literal", "F"],
+      "-i": [
+        "ignore_case",
+        "ignoreCase",
+        "case_insensitive",
+        "caseInsensitive",
+        "case_sensitive",
+        "caseSensitive",
+      ],
+      "-F": ["fixed_strings", "fixedStrings", "literal", "F", "isRegexp"],
       "-C": ["context", "context_lines"],
-      "-A": ["after_context"],
-      "-B": ["before_context"],
+      "-A": ["after_context", "after"],
+      "-B": ["before_context", "before"],
       "-w": ["word_regexp", "whole_word"],
-      output_mode: ["outputMode"],
+      // No other names, but only fields listed here have their text flags ("true") read.
+      "-n": [],
+      include_owner: [],
+      multiline: [],
+      output_mode: ["outputMode", "names_only", "files_with_matches", "-l", "-c"],
       head_limit: HEAD_LIMIT_ALIASES,
     },
+    flags: GREP_FLAGS,
     unsupportedFlags: {
       pcre2: "PCRE2 is unavailable. Use an RE2 pattern without lookaround or backreferences.",
     },
@@ -250,10 +241,16 @@ const SOURCE_ALIASES = {
 };
 
 function sourceArgs(raw: unknown, ctx: z.core.$RefinementCtx, tool: keyof typeof SOURCE_ALIASES) {
-  const { aliases, pathKey = "path", unsupportedFlags }: SourceOptions = SOURCE_ALIASES[tool];
+  const {
+    aliases,
+    pathKey = "path",
+    flags,
+    unsupportedFlags,
+  }: SourceOptions = SOURCE_ALIASES[tool];
   const args = codeArgs(raw, ctx, aliases, {
     allowBlank: ["pattern"],
     normalize: SOURCE_NORMALIZERS,
+    flags,
   });
   if (!args) return args;
   const issue = (key: string, message: string) =>

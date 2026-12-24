@@ -139,7 +139,7 @@ Without the MCP server, the `ctx7 get-upgrade-guide` command returns the same gu
 
 With source code search on, the server lists 4 tools: `grep-code`, `glob-code`, `read-code` and `find-symbol`. `resolve-library-id` marks the libraries whose source they can search with `Source code: searchable with grep-code, glob-code and read-code`. The agent uses them for how a library works inside, where an error message comes from, or the code itself. For usage, setup and options it uses `query-docs`. They search and read the library's source at the commit its docs describe. They also read any public GitHub repository that has no Context7 library, at its default branch head.
 
-All four tools accept `repo` and `version`. They reject unsupported fields and conflicting selectors before sending a request. For example, use `glob` instead of `include` with `grep-code`.
+All four tools accept `repo` and `version`. They reject unsupported fields and conflicting selectors before sending a request. For example, `grep-code` has no `exclude` field: use `glob` with a leading `!`, such as `!**/*.test.ts`.
 
 | Field | Description |
 | --- | --- |
