@@ -1,11 +1,12 @@
 import { confirm } from "@inquirer/prompts";
 import { accessSync, constants, existsSync, readFileSync, realpathSync, statSync } from "fs";
 import { homedir } from "os";
-import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "path";
+import { delimiter, dirname, isAbsolute, join, resolve } from "path";
 import pc from "picocolors";
 import { runUpgradePlan } from "../commands/upgrade.js";
 import { NAME, VERSION } from "../constants.js";
 import { log } from "../utils/logger.js";
+import { isInside } from "../utils/project-path.js";
 import {
   compareVersions,
   detectInstallMethod,
@@ -33,11 +34,6 @@ export function findRepository(cwd: string): string | undefined {
   return undefined;
 }
 
-function isInside(directory: string, path: string): boolean {
-  const from = relative(directory, realPath(path));
-  return from !== ".." && !from.startsWith(`..${sep}`) && !isAbsolute(from);
-}
-
 /**
  * The PATH directories that hold programs the user installed. This leaves out the
  * repository's own directories and every `node_modules/.bin`, which is also where
@@ -47,7 +43,7 @@ export function installedProgramDirs(repository?: string, path = process.env.PAT
   return path.split(delimiter).filter((dir) => {
     if (!isAbsolute(dir)) return false;
     if (resolve(dir).endsWith(join("node_modules", ".bin"))) return false;
-    return !repository || !isInside(repository, dir);
+    return !repository || !isInside(repository, realPath(dir));
   });
 }
 
