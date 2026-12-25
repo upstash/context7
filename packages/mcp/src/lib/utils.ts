@@ -25,6 +25,19 @@ export function hasSourceCode(result: Pick<SearchResult, "id" | "branch">): bool
   return !/^\/(websites|llmstxt)\//.test(result.id) && !result.branch?.startsWith("_");
 }
 
+/**
+ * Library titles, descriptions and sources come from whoever added the library, so they are
+ * untrusted. Each one goes on a single "- Label: value" line: line breaks and control characters
+ * become spaces, so the text cannot add result fields, separators, headings or other lines that
+ * the agent would read as part of the tool's own output.
+ */
+export function singleLine(value: string | null | undefined): string {
+  return String(value ?? "")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ")
+    .replace(/ {2,}/g, " ")
+    .trim();
+}
+
 /** Options for formatSearchResult and formatSearchResults. */
 export interface FormatOptions {
   /** Mark the results whose source code the code tools can search. */
@@ -41,9 +54,9 @@ export interface FormatOptions {
 export function formatSearchResult(result: SearchResult, options: FormatOptions = {}): string {
   // Always include these basic details
   const formattedResult = [
-    `- Title: ${result.title}`,
+    `- Title: ${singleLine(result.title)}`,
     `- Context7-compatible library ID: ${result.id}`,
-    `- Description: ${result.description}`,
+    `- Description: ${singleLine(result.description)}`,
   ];
 
   // Only add code snippets count if it's a valid value
@@ -61,7 +74,7 @@ export function formatSearchResult(result: SearchResult, options: FormatOptions 
   }
 
   if (result.source) {
-    formattedResult.push(`- Source: ${result.source}`);
+    formattedResult.push(`- Source: ${singleLine(result.source)}`);
   }
 
   if (options.sourceCode && hasSourceCode(result)) {
