@@ -55,7 +55,7 @@ If a teamspace moves from Enterprise to Pro, its first 10 libraries keep refresh
 
 ## What a refresh costs
 
-Automatic refreshes are billed like manual ones: their parse tokens are charged to the teamspace at $5 per 1M tokens. See [Plans & Pricing](/plans-pricing).
+Automatic refreshes are billed like manual ones: the teamspace pays $1 per 100 pages. See [Plans & Pricing](/plans-pricing).
 
 Most automatic refreshes cost much less than the first parse:
 
@@ -79,6 +79,10 @@ A library several teamspaces track is refreshed once for all of them. Each teams
 ## Use the API
 
 Read or set a library's mode with the management API: [Get automatic refresh](/api-reference/teamspace-libraries/get-automatic-refresh) and [Set automatic refresh](/api-reference/teamspace-libraries/set-automatic-refresh) (`PUT` with `{ "mode": "off" | "weekly" | "daily" | "hourly" | "push" }`). Setting a mode needs an API key with **Write access**.
+
+<Note>
+  Private repositories are priced per page, so the estimate no longer returns `typicalTokens` and `usdPerMillionTokens`. Read `typicalUsd` and `usdPer100Pages` instead.
+</Note>
 
 ## Related
 
