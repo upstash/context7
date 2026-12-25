@@ -6,7 +6,7 @@ import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { execSync } from "node:child_process";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createDecipheriv, createHash, createHmac } from "node:crypto";
 import http from "node:http";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -1007,8 +1007,8 @@ describe("experimental tools", () => {
     new StreamableHTTPClientTransport(new URL(url), {
       requestInit: { headers: { Authorization: `Bearer ${apiKey}` } },
     });
-  const stdioTransport = (env: Record<string, string>) =>
-    new StdioClientTransport({ command: process.execPath, args: [DIST], env });
+  const stdioTransport = (env: Record<string, string>, args: string[] = []) =>
+    new StdioClientTransport({ command: process.execPath, args: [DIST, ...args], env });
 
   async function withTransport<T>(
     transport: StreamableHTTPClientTransport | StdioClientTransport,
@@ -1054,6 +1054,57 @@ describe("experimental tools", () => {
     );
     expect(await instructions(httpTransport(httpUrl, "ctx7sk-exp-code-9"))).toBe(
       serverInstructions({ codeTools: true })
+    );
+  });
+
+  test.each([false, true])(
+    "supports on-demand documentation lookups over stdio (experimental=%s)",
+    async (experimental) => {
+      const args = ["--no-proactive-docs", ...(experimental ? ["--experimental"] : [])];
+      await withTransport(stdioTransport(childEnv, args), async (client) => {
+        const text = client.getInstructions() ?? "";
+        expect(text).toMatch(/^Context7 is available for on-demand documentation lookups\./);
+        expect(text).not.toContain("You MUST call Context7 BEFORE");
+        expect(text).not.toContain("For usage, options and API use");
+        expect(text).not.toContain("Prefer Context7 over web search");
+
+        const { tools } = await client.listTools();
+        expect(tools.map((tool) => tool.name).sort()).toEqual(
+          (experimental
+            ? [...EXPERIMENTAL_CATALOG]
+            : [RESOLVE_LIBRARY_ID_TOOL, QUERY_DOCS_TOOL]
+          ).sort()
+        );
+        const resolve = tools.find((tool) => tool.name === RESOLVE_LIBRARY_ID_TOOL);
+        const query = tools.find((tool) => tool.name === QUERY_DOCS_TOOL);
+        expect(resolve?.description).not.toContain("Call this first for a question");
+        expect(query?.description).not.toContain("Use this whenever");
+        expect(resolve?.description).toContain(
+          "You MUST call this function before 'Query Documentation' tool"
+        );
+        expect(query?.description).toContain(
+          "You must call 'Resolve Context7 Library ID' tool first"
+        );
+        if (experimental) {
+          for (const name of MCP_TOOL_NAMES) expect(text).toContain(name);
+        }
+      });
+    }
+  );
+
+  test("rejects the stdio-only on-demand option over HTTP", () => {
+    const result = spawnSync(
+      process.execPath,
+      [DIST, "--transport", "http", "--no-proactive-docs"],
+      {
+        env: childEnv,
+        encoding: "utf8",
+        timeout: 5_000,
+      }
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      "The --no-proactive-docs flag is not allowed when using --transport http."
     );
   });
 

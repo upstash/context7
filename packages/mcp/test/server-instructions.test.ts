@@ -64,6 +64,22 @@ describe("sessionInstructions", () => {
     );
   });
 
+  test("keeps only available experimental tools visible in on-demand mode", () => {
+    const text = sessionInstructions(new Set(["get-upgrade-guide"]), production, true);
+    expect(text).toMatch(/^Context7 is available for on-demand documentation lookups\./);
+    expect(text).toContain("resolve-library-id");
+    expect(text).toContain("query-docs");
+    expect(text).toContain("get-upgrade-guide");
+    expect(text).not.toContain("grep-code");
+    expect(text).not.toContain("diff-code");
+    expect(text).not.toContain("submit-docs-feedback");
+
+    const all = sessionInstructions(full, production, true);
+    for (const name of MCP_TOOL_NAMES) expect(all).toContain(name);
+    expect(all.split("\n")[0].length).toBeLessThanOrEqual(CODEX_FIRST_LINE_LIMIT);
+    expect(all.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
+  });
+
   test("preserves assigned arms and a custom default outside an experiment", () => {
     expect(sessionInstructions(full, { ...production, allowExperimentalGuide: false })).toContain(
       WITH_CODE_TOOLS
