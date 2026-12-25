@@ -5,6 +5,11 @@
   "description": "Configuration file for Context7 project parsing and documentation generation",
   "type": "object",
   "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "JSON Schema reference URL for validation",
+      "format": "uri"
+    },
     "projectTitle": {
       "type": "string",
       "description": "The library name shown on Context7 and given to coding agents. It replaces the generated name after Context7 accepts it; if it is not accepted, the current name stays.",
@@ -23,17 +28,26 @@
         "Powerful data synchronization for React"
       ]
     },
+    "branch": {
+      "type": "string",
+      "description": "The git branch to parse. If not provided, the default branch will be used.",
+      "minLength": 1,
+      "maxLength": 100,
+      "examples": ["main", "docs", "master"]
+    },
     "folders": {
       "type": "array",
       "description": "Specific folder paths to include when parsing documentation. If empty, Context7 will scan the entire repository. Supports regex patterns and requires full paths.",
       "items": {
         "type": "string",
-        "minLength": 1
+        "minLength": 1,
+        "maxLength": 255
       },
+      "maxItems": 50,
       "uniqueItems": true,
       "default": [],
       "examples": [
-        ["docs", "guides", "examples"],
+        ["docs", "guides"],
         ["documentation/**"],
         ["api-reference", "tutorials/*"]
       ]
@@ -43,8 +57,10 @@
       "description": "Folder paths to exclude from documentation parsing. Supports regex patterns and requires full paths.",
       "items": {
         "type": "string",
-        "minLength": 1
+        "minLength": 1,
+        "maxLength": 255
       },
+      "maxItems": 50,
       "uniqueItems": true,
       "default": [],
       "examples": [
@@ -59,8 +75,10 @@
       "items": {
         "type": "string",
         "minLength": 1,
+        "maxLength": 255,
         "pattern": "^[^/\\\\]+$"
       },
+      "maxItems": 100,
       "uniqueItems": true,
       "default": [],
       "examples": [
@@ -69,14 +87,27 @@
         ["package.json", "tsconfig.json"]
       ]
     },
+    "includeExtensions": {
+      "type": "array",
+      "description": "Extra file extensions to parse as documentation, such as the example files of a language or DSL. Each file is read as a code example; its comments describe it. Source code extensions (.ts, .py, ...) and formats Context7 already reads are ignored.",
+      "items": {
+        "type": "string",
+        "pattern": "^\\.[a-z0-9]{1,16}$"
+      },
+      "maxItems": 10,
+      "uniqueItems": true,
+      "default": [],
+      "examples": [[".fizz"]]
+    },
     "rules": {
       "type": "array",
       "description": "Best practices or important guidelines that coding agents should follow when using your library. These appear as recommendations in the documentation context.",
       "items": {
         "type": "string",
-        "minLength": 5,
-        "maxLength": 200
+        "minLength": 1,
+        "maxLength": 255
       },
+      "maxItems": 50,
       "default": [],
       "examples": [
         ["Always use TypeScript for better type safety"],
@@ -84,46 +115,90 @@
         ["Import components from the main package", "Follow the naming conventions"]
       ]
     },
+    "disallow": {
+      "type": "boolean",
+      "description": "Set to true to prevent this repository from being parsed by Context7.",
+      "default": false
+    },
+    "redirect": {
+      "type": "string",
+      "description": "Redirect this library to another Context7 library. Can be a full repository URL or a Context7 project path (e.g., \"/org/repo\").",
+      "minLength": 1,
+      "maxLength": 500,
+      "examples": ["/vercel/next.js", "https://github.com/vercel/next.js"]
+    },
     "previousVersions": {
       "type": "array",
-      "description": "Previous versions of your library that should also be available in Context7. Context7 chooses the versions of the most popular public libraries and ignores this field for them.",
+      "description": "Previous versions of your library that should also be available in Context7. Context7 chooses the versions of the most popular public libraries and ignores this field for them. Each entry can be a version tag string or an object specifying a tag or branch.",
       "items": {
-        "type": "object",
-        "properties": {
-          "tag": {
+        "oneOf": [
+          {
             "type": "string",
-            "description": "The Git tag or version identifier",
-            "pattern": "^v?\\d+\\.\\d+\\.\\d+",
-            "examples": ["v1.2.1", "2.0.0", "v3.1.0-beta.1"]
-          },
-          "title": {
-            "type": "string",
-            "description": "Human-readable version name",
+            "description": "A git tag for the version",
             "minLength": 1,
             "maxLength": 50,
-            "examples": ["version 1.2.1", "Legacy Version", "Beta Release"]
+            "examples": ["v1.0.0", "2.0.0"]
+          },
+          {
+            "type": "object",
+            "description": "Version specified by tag or branch (exactly one must be provided)",
+            "properties": {
+              "tag": {
+                "type": "string",
+                "description": "The git tag for this version",
+                "minLength": 1,
+                "maxLength": 50,
+                "examples": ["v1.0.0", "2.0.0"]
+              },
+              "branch": {
+                "type": "string",
+                "description": "The git branch for this version",
+                "minLength": 1,
+                "maxLength": 50,
+                "examples": ["release-1.x", "v2-stable"]
+              }
+            },
+            "oneOf": [
+              { "required": ["tag"] },
+              { "required": ["branch"] }
+            ],
+            "additionalProperties": false
           }
-        },
-        "required": ["tag", "title"],
-        "additionalProperties": false
+        ]
       },
+      "maxItems": 20,
       "default": []
+    },
+    "url": {
+      "type": "string",
+      "description": "Context7 library URL for ownership verification (e.g., https://context7.com/owner/repo). Used alongside public_key to claim library ownership.",
+      "format": "uri",
+      "minLength": 1,
+      "maxLength": 500,
+      "examples": ["https://context7.com/upstash/ratelimit"]
+    },
+    "public_key": {
+      "type": "string",
+      "description": "Team public key for ownership verification. Found in your team settings at context7.com/dashboard.",
+      "minLength": 1,
+      "maxLength": 100
     }
+  },
+  "dependencies": {
+    "url": ["public_key"],
+    "public_key": ["url"]
   },
   "additionalProperties": false,
   "examples": [
     {
       "projectTitle": "Upstash Ratelimit",
       "description": "Ratelimiting library based on Upstash Redis",
-      "folders": [],
+      "folders": ["docs"],
       "excludeFolders": ["src"],
-      "excludeFiles": [],
       "rules": ["Use Upstash Redis as a database", "Use single region set up"],
       "previousVersions": [
-        {
-          "tag": "v1.2.1",
-          "title": "version 1.2.1"
-        }
+        { "tag": "v1.2.1" },
+        { "branch": "release-1.x" }
       ]
     }
   ]
