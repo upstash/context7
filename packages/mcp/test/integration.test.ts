@@ -1847,6 +1847,17 @@ describe("experimental tools", () => {
       expect(apiCall?.headers["x-context7-experimental"]).toBe("1");
     });
 
+    test("sends a query without outer spaces, and none when it is not given or blank", async () => {
+      await callGuide({ fromVersion: "14", query: " cookies(), middleware.ts " });
+      await callGuide({ fromVersion: "14", query: " " });
+      await callGuide({ fromVersion: "14" });
+
+      const queries = requests
+        .filter((request) => request.path === "/v2/version-upgrade-guide")
+        .map((request) => request.query.get("query"));
+      expect(queries).toEqual(["cookies(), middleware.ts", null, null]);
+    });
+
     test("omits toVersion when not given", async () => {
       await callGuide({ fromVersion: "14" });
 

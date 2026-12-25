@@ -49,6 +49,7 @@ describe("sessionInstructions", () => {
         docsPreference,
       ]);
       expect(visible).toContain("get-upgrade-guide with both exact versions");
+      expect(visible).toContain("Answer from its notes; do not recheck.");
       expect(visible).toContain("migrations or release changes between versions");
       expect(visible).toContain("Use official releases to find the latest stable version");
       expect(visible).toContain(

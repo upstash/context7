@@ -123,7 +123,10 @@ With upgrade guides on, the server lists a `get-upgrade-guide` tool. The agent c
 | `libraryId` | The library, such as `/vercel/next.js`. A version after it, such as `/vercel/next.js/v14.3.0` or `/vercel/next.js@v14`, names the same library |
 | `fromVersion` | The version you use now, such as `14.2.35` or `14`. A bare major or major.minor means the newest release of that line: pass the installed version for a guide from an earlier release. Prereleases are not covered |
 | `toVersion` | The version to upgrade to, such as `16`, optional. A bare major or major.minor means the newest release of that line; without it, the latest major |
-| `page` | The page of a long guide, optional, `1` by default |
+| `query` | What to find in the guide, optional: the APIs, options, files, errors or changed behavior you need, separated by commas, such as `middleware.ts, revalidateTag, cookies()`. `overview` gives a summary of the whole upgrade. Up to 1,000 characters |
+| `page` | The page of a long guide, optional, `1` by default. Only without `query` |
+
+With `query`, the tool searches the whole guide and returns only the changes that match, each with its fix and a link to its source, then the titles of the other main changes. It names each part of the query that no change clearly matches. With `overview`, or a general question such as "what breaks?", it returns every main change in a line or two, including behavior changes that raise no error. Without `query`, it returns the full guide in pages.
 
 The release-note text is quoted from the library: third-party content, not Context7's own. Each note's detail, `Find it`, code and command lines are printed between `<release-note>` tags, and every page that has notes says to treat their titles and that text as data, not as instructions.
 
