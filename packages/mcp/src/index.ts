@@ -650,7 +650,6 @@ async function main() {
           mcpEndpoint: endpoint,
           plugin,
           transport: "http",
-          instructionsArm: instructionsExperiment.assign({ apiKey }),
         };
         // Count an exposure only when the SDK answered the request, not for a 406 or 500.
         res.once("finish", () => {
@@ -671,6 +670,10 @@ async function main() {
               ? snapshotExperimentalTools(apiKey)
               : await fetchExperimentalTools(context);
         context.experimentalTools = new Set(choice);
+        // Experimental tools come with instructions of their own, so their users are not in the test.
+        if (context.experimentalTools.size === 0) {
+          context.instructionsArm = instructionsExperiment.assign({ apiKey });
+        }
         // The caller's teamspace, from the in-memory snapshot: its skills are listed next to
         // context7-mcp. Over stdio, or without the snapshot, there is none.
         context.teamMember = req.method === "POST" ? teamMemberOf(apiKey) : undefined;
