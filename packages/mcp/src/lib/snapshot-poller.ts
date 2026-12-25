@@ -103,12 +103,14 @@ export function createSnapshotPoller<T extends { version: string }>(options: {
   let current: T | undefined;
   let lastReadAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let generation = 0;
   const failures = createFailureLog(
     (count) => `[Context7] ${options.label} snapshot read again after ${count} failures`
   );
 
   async function refresh(): Promise<void> {
     if (!enabled) return;
+    const readGeneration = generation;
     try {
       const response = await internalMcpFetch(options.path, options.subject, {
         headers: current && {
@@ -116,13 +118,20 @@ export function createSnapshotPoller<T extends { version: string }>(options: {
           "If-None-Match": `"${current.version}"`,
         },
       });
+      if (readGeneration !== generation) {
+        void response.body?.cancel().catch(() => undefined);
+        return;
+      }
       if (response.status !== 204 && response.status !== 304) {
         if (!response.ok) throw new Error(`the Context7 API answered HTTP ${response.status}`);
-        current = options.parse(await response.json());
+        const body = await response.json();
+        if (readGeneration !== generation) return;
+        current = options.parse(body);
       }
       lastReadAt = Date.now();
       failures.succeeded();
     } catch (error) {
+      if (readGeneration !== generation) return;
       // Keep serving the last snapshot through an outage of the app.
       failures.failed(
         `[Context7] Could not read the ${options.label} snapshot (${reasonOf(error)}); keeping the ${
@@ -133,6 +142,7 @@ export function createSnapshotPoller<T extends { version: string }>(options: {
   }
 
   function stop(): void {
+    generation += 1;
     if (timer) clearTimeout(timer);
     timer = undefined;
     enabled = false;
@@ -143,10 +153,12 @@ export function createSnapshotPoller<T extends { version: string }>(options: {
 
   async function start(canAuthenticate = hasMcpAssertionKey()): Promise<void> {
     stop();
+    const pollGeneration = generation;
     enabled = canAuthenticate;
     if (!enabled) return;
     await refresh();
     const schedule = () => {
+      if (pollGeneration !== generation) return;
       // Jitter keeps the processes of one deployment from polling in step.
       timer = setTimeout(
         async () => {
