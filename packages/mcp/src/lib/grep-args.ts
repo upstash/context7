@@ -97,3 +97,43 @@ export const GREP_FLAGS = {
   "-l": outputMode("files_with_matches"),
   "-c": outputMode("count"),
 };
+
+/** Several paths as the text of one path argument, one per line, as globList does for globs. */
+export const pathList = (value: unknown) => {
+  if (!Array.isArray(value) || !value.every((path) => typeof path === "string")) return value;
+  const paths = value.map((path) => path.trim()).filter(Boolean);
+  return paths.length ? paths.join("\n") : undefined;
+};
+
+/** Each path becomes one glob. The code store takes at most this many; the API applies the others itself. */
+const MAX_PATHS = 4;
+/** The longest glob the API accepts. */
+const MAX_GLOB_CHARS = 200;
+
+/**
+ * The globs that search several files or folders. The API takes one path, and it ORs its include
+ * globs, so each path becomes one glob that holds the include globs. An error text when they cannot
+ * be combined.
+ */
+export function globsInPaths(paths: string[], globs: string[]): string[] | string {
+  const roots = [
+    ...new Set(paths.map((path) => path.replace(/^(?:\.?\/+)+/, "").replace(/\/+$/, ""))),
+  ];
+  // One of the paths is the whole repository.
+  if (roots.some((root) => root === "" || root === ".")) return globs;
+  if (roots.length > MAX_PATHS) return `Pass at most ${MAX_PATHS} paths in one call.`;
+  const excludes = globs.filter((glob) => glob.startsWith("!"));
+  const includes = globs.filter((glob) => glob && !glob.startsWith("!"));
+  if (includes.some((glob) => glob.includes("/")))
+    return "With several paths, pass a glob of file names such as *.ts, or put the folders into the glob and leave out path.";
+  const names = includes.length > 1 ? `{${includes.join(",")}}` : includes[0];
+  const scoped = roots.map((root) => {
+    const literal = root.replace(/[[\]*?{},]/g, (char) => `[${char}]`);
+    // Like ripgrep, a file named as a path is searched whatever its name. Nothing says which it is.
+    // The slash in the glob anchors both alternatives at the root, so `src` is not a deeper `src` too.
+    return `{${literal},${literal}/**${names ? `/${names}` : ""}}`;
+  });
+  if (scoped.some((glob) => glob.length > MAX_GLOB_CHARS))
+    return "These paths and globs are too long to combine. Search one path in each call.";
+  return [...scoped, ...excludes];
+}

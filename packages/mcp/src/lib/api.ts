@@ -486,6 +486,8 @@ export async function fetchLibraryCode(
   if (request.after_context !== undefined)
     params.set("after_context", String(request.after_context));
   if (request.word_regexp) params.set("word_regexp", "true");
+  if (request.only_matching) params.set("only_matching", "true");
+  if (request.invert_match) params.set("invert_match", "true");
   if (request.multiline) params.set("multiline", "true");
   if (request.multiline_dotall) params.set("multiline_dotall", "true");
   if (request.output_mode) params.set("output_mode", request.output_mode);
