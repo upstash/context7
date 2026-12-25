@@ -109,7 +109,9 @@ export function parseTreatmentText(value: unknown): TreatmentText | undefined | 
     if (withFeedback.length > CLAUDE_CODE_INSTRUCTIONS_LIMIT) {
       return `the instructions with the feedback request have ${withFeedback.length} characters; Claude Code keeps ${CLAUDE_CODE_INSTRUCTIONS_LIMIT}`;
     }
-    // Claude Code cuts the code tools section after its first sentence, which says when to call.
+    // The whole code tools section fits after the production text. After a longer treatment text
+    // Claude Code can cut its end, so only the first sentence, which says when to call, must fit.
+    // Requiring all of it would stop the test for every session, also those without the tools.
     const trigger = CODE_TOOLS_INSTRUCTIONS.slice(0, CODE_TOOLS_INSTRUCTIONS.indexOf(". ") + 1);
     const everySection = serverInstructions({
       base: instructions,

@@ -1,7 +1,14 @@
 import { describe, expect, test } from "vitest";
 import { indexingAnswer, isEmptyCodeResult, retryMinutes } from "../src/lib/api.js";
 import { clampNumbers, codeArgs, HEAD_LIMIT, repoTarget } from "../src/lib/code-tool-args.js";
-import { diffRequest, grepRequest, readRequest, rewriteCodeHints } from "../src/lib/code-tools.js";
+import {
+  diffRequest,
+  grepCall,
+  grepRequest,
+  readRequest,
+  rewriteCodeHints,
+} from "../src/lib/code-tools.js";
+import { TYPE_GLOBS } from "../src/lib/grep-args.js";
 
 const HEADER =
   "Library: /colinhacks/zod at v3.24.2 (commit 0123456789ab, the commit the docs were built from) | License: MIT";
@@ -88,6 +95,9 @@ describe("rewriteCodeHints", () => {
     expect(rewriteCodeHints('3 matching lines in 2 files for "fixed_strings"')).toBe(
       '3 matching lines in 2 files for "fixed_strings"'
     );
+    expect(rewriteCodeHints("only_matching and invert_match cannot be used together.")).toBe(
+      "-o and -v cannot be used together."
+    );
     expect(rewriteCodeHints("No match. Try ignore_case: true, or query-code again.")).toBe(
       "No match. Try -i: true, or grep-code again."
     );
@@ -111,6 +121,26 @@ describe("rewriteCodeHints", () => {
     expect(readRequest({ ...input, limit: 1 })).toMatchObject({
       request: { path: "a.ts#L10-L10" },
     });
+  });
+
+  test("reads the shorter of a range and a different limit, and says so", () => {
+    const read = (file_path: string, limit: number, offset?: number) =>
+      readRequest({ repo: "koajs/koa", file_path, limit, offset });
+    expect(read("a.ts#L10-L20", 5)).toMatchObject({
+      request: { path: "a.ts#L10-L14" },
+      notice: "The range #L10-L20 and limit 5 differ. Using the shorter one: lines 10-14.",
+    });
+    expect(read("a.ts:10-20", 200, 10)).toMatchObject({
+      request: { path: "a.ts#L10-L20" },
+      notice: "The range :10-20 and limit 200 differ. Using the shorter one: lines 10-20.",
+    });
+    expect(read("a.ts#L10-L20", 11)).toMatchObject({
+      request: { path: "a.ts#L10-L20" },
+      notice: "",
+    });
+    expect(read("a.ts#L10-L20", 5, 12)).toBe(
+      "Conflicting file_path and offset. Pass one starting line."
+    );
   });
 
   test("turns a Next: read hint into a read-code call", () => {
@@ -222,6 +252,36 @@ describe("repoTarget", () => {
   });
 });
 
+describe("grepCall with several paths", () => {
+  const globs = (paths: string[], rest: object = {}) => {
+    const call = grepCall({ repo: "/a/b", pattern: "x", path: paths.join("\n"), ...rest });
+    return typeof call === "string" ? call : call.request.glob;
+  };
+
+  test("searches each file or folder, with the globs inside each", () => {
+    expect(globs(["./src/", "README.md"])).toEqual(["{src,src/**}", "{README.md,README.md/**}"]);
+    expect(globs(["src", "lib"], { glob: "*.ts\n!*.test.ts" })).toEqual([
+      "{src,src/**/*.ts}",
+      "{lib,lib/**/*.ts}",
+      "!*.test.ts",
+    ]);
+    expect(globs(["app/[id]", "lib"], { type: "py" })).toEqual([
+      "{app/[[]id[]],app/[[]id[]]/**/*.{py,pyi}}",
+      "{lib,lib/**/*.{py,pyi}}",
+    ]);
+    expect(globs(["src", "."], { glob: "*.ts" })).toEqual(["*.ts"]);
+    // A blank line is not the whole repository.
+    expect(globs(["lib", "", "docs"])).toEqual(["{lib,lib/**}", "{docs,docs/**}"]);
+  });
+
+  test("refuses what it cannot combine", () => {
+    expect(globs(["a", "b", "c", "d", "e"])).toMatch(/at most 4 paths/);
+    expect(globs(["a", "b"], { glob: "src/**/*.ts" })).toMatch(/glob of file names/);
+    expect(globs(["a".repeat(120), "b"])).toMatch(/too long/);
+    expect(globs(["a", "b.ts#L1-L5"])).toMatch(/searches whole files/);
+  });
+});
+
 describe("grepRequest", () => {
   const base = { repo: "/a/b", pattern: "x" };
 
@@ -231,7 +291,14 @@ describe("grepRequest", () => {
 
   test("adds a type's globs to an exclude glob", () => {
     const request = grepRequest({ ...base, type: "py", glob: "!**/test/**" });
-    expect(typeof request === "object" && request.glob).toEqual(["!**/test/**", "*.py", "*.pyi"]);
+    expect(typeof request === "object" && request.glob).toEqual(["!**/test/**", "*.{py,pyi}"]);
+  });
+
+  test("keeps every type within the API's glob limits", () => {
+    for (const [type, globs] of Object.entries(TYPE_GLOBS)) {
+      expect(globs.length, type).toBeLessThanOrEqual(3);
+      for (const glob of globs) expect(glob.length, type).toBeLessThanOrEqual(200);
+    }
   });
 
   test("sends a repository URL to the API as its library ID", () => {

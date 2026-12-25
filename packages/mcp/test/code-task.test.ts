@@ -23,6 +23,7 @@ import {
   cancelCodeTask,
   clientDeclaresTasks,
   createCodeTask,
+  endHeldTaskPolls,
   getCodeTask,
   parseCodeTaskId,
   pollSeconds,
@@ -74,7 +75,47 @@ afterEach(() => {
 });
 
 const poll = async (seconds: number, taskId = TASK, context = CALLER) =>
-  getCodeTask(parseCodeTaskId(taskId), context, codeToolResult, T0 + seconds * 1000);
+  getCodeTask(parseCodeTaskId(taskId), context, codeToolResult, {
+    now: () => T0 + seconds * 1000,
+  });
+
+test("code nudges belong to the response and do not carry over to a task poll", async () => {
+  const { fetchCodeTask, fetchLibraryCode } = await import("../src/lib/api.js");
+  const ctx: ClientContext = Object.freeze({ transport: "stdio" });
+  const headers = created({ "X-Context7-Auth-Prompt": "1" });
+  fetchMock
+    .mockResolvedValueOnce(indexing202(60, API_TASK, headers))
+    .mockResolvedValueOnce(result200())
+    .mockResolvedValueOnce(Response.json({ error: "path_not_indexed" }, { status: 404, headers }));
+  const call = await fetchLibraryCode({ libraryId: "/honojs/hono" }, ctx, "grep-code", {
+    task: true,
+  });
+  expect(call).toMatchObject({ signIn: "nudge", indexing: { taskId: API_TASK } });
+  expect((await fetchCodeTask(API_TASK, ctx, "grep-code")).signIn).toBeUndefined();
+  const replay = await fetchCodeTask(API_TASK, ctx, "grep-code");
+  expect(replay).toMatchObject({ signIn: "nudge", createdAt: T0 });
+  expect(replay.ended).toBeUndefined();
+});
+
+test("a code tool never requests quota sign-in", async () => {
+  const { fetchLibraryCode } = await import("../src/lib/api.js");
+  fetchMock.mockResolvedValueOnce(
+    Response.json(
+      { error: "Quota Exceeded" },
+      {
+        status: 429,
+        headers: { "X-Context7-Lazy-Auth": "1", "Context7-Quota-Tier": "anonymous" },
+      }
+    )
+  );
+  const answer = await fetchLibraryCode(
+    { libraryId: "/honojs/hono" },
+    { lazyAuth: true },
+    "grep-code"
+  );
+  expect(answer.outcome).toBe("error");
+  expect(answer.signIn).toBeUndefined();
+});
 
 test.each([
   ["grep-code", "legacy"],
@@ -224,7 +265,7 @@ describe("clientDeclaresTasks", () => {
 });
 
 describe("createCodeTask", () => {
-  test("names the tool and the API's task, and asks to poll after retryAfter", () => {
+  test("names the tool and the API's task, and asks for a poll at once, which the API holds", () => {
     const task = createCodeTask(
       "grep-code",
       { message: MESSAGE, retryAfter: 90, taskId: API_TASK },
@@ -234,7 +275,7 @@ describe("createCodeTask", () => {
       taskId: TASK,
       status: "working",
       ttlMs: CODE_TASK_TTL_MS,
-      pollIntervalMs: 90_000,
+      pollIntervalMs: 1_000,
       createdAt: new Date(T0).toISOString(),
     });
     expect(task?.statusMessage).toContain(MESSAGE);
@@ -255,6 +296,21 @@ describe("poll interval", () => {
       expect(pollSeconds(retryAfter)).toBeGreaterThanOrEqual(30);
     }
   });
+
+  test("is one second after a poll the API held, but not after one it answered at once", async () => {
+    let clock = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    const after = async (seconds: number, response: () => Response) => {
+      fetchMock.mockImplementationOnce(async () => {
+        clock += seconds * 1000;
+        return response();
+      });
+      return (await poll(60)).pollIntervalMs;
+    };
+    expect(await after(30.1, () => indexing202(25))).toBe(1_000);
+    expect(await after(0.1, () => indexing202(45))).toBe(45_000);
+    expect(await after(30.1, () => new Response("bad gateway", { status: 502 }))).toBe(30_000);
+  });
 });
 
 describe("getCodeTask", () => {
@@ -262,9 +318,44 @@ describe("getCodeTask", () => {
     fetchMock.mockResolvedValue(indexing202());
     await poll(60, TASK, { apiKey: "ctx7sk-refreshed" });
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(String(url)).toMatch(new RegExp(`/v2/code/tasks/${API_TASK}$`));
+    expect(String(url)).toMatch(new RegExp(`/v2/code/tasks/${API_TASK}\\?wait=30$`));
     expect(init?.method).toBe("GET");
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer ctx7sk-refreshed");
+  });
+
+  test("reads the clock after a held poll, for the wait it records and the 30 minute limit", async () => {
+    let now = T0 + (CODE_TASK_WAIT_MS - 10_000);
+    fetchMock.mockImplementation(async () => {
+      now += 30_000;
+      return indexing202();
+    });
+    const view = await getCodeTask(parseCodeTaskId(TASK), CALLER, codeToolResult, {
+      now: () => now,
+    });
+    expect(view).toMatchObject({
+      status: "completed",
+      lastUpdatedAt: new Date(T0 + CODE_TASK_WAIT_MS + 20_000).toISOString(),
+    });
+  });
+
+  test("ends the API request when the client aborts the poll, and reports no API failure", async () => {
+    const client = new AbortController();
+    let upstream: AbortSignal | null | undefined;
+    fetchMock.mockImplementation((_url, init) => {
+      upstream = init?.signal;
+      return new Promise((_resolve, reject) =>
+        upstream!.addEventListener("abort", () => reject(upstream!.reason))
+      );
+    });
+    const pending = getCodeTask(parseCodeTaskId(TASK), CALLER, codeToolResult, {
+      signal: client.signal,
+    });
+    await vi.waitFor(() => expect(upstream).toBeDefined());
+    client.abort();
+    await expect(pending).rejects.toThrow();
+    expect(upstream?.aborted).toBe(true);
+    expect(recordCodeRequest).not.toHaveBeenCalled();
+    expect(console.error).not.toHaveBeenCalled();
   });
 
   test("answers working with the API's message, interval and creation time", async () => {
@@ -334,7 +425,9 @@ describe("getCodeTask", () => {
           ? {
               status: "working",
               pollIntervalMs: delay * 1000,
-              statusMessage: "Too many requests. Continue with query-docs meanwhile.",
+              statusMessage: expect.stringMatching(
+                /^Too many requests\. .*about \d+ (seconds|minutes).* Continue with query-docs meanwhile\.$/
+              ),
             }
           : { status: "completed" }
       );
@@ -362,7 +455,7 @@ describe("getCodeTask", () => {
         { status: 429, headers: created({ "Retry-After": "20" }) }
       )
     );
-    expect((await poll(60)).status).toBe("working");
+    expect(await poll(60)).toMatchObject({ status: "working", pollIntervalMs: 30_000 });
   });
 
   test("waits on after a timeout, a gateway error or a busy code store", async () => {
@@ -480,11 +573,12 @@ describe("over MCP", () => {
   async function rpc(
     method: string,
     params: Record<string, unknown>,
-    options: { name?: string; tasks?: boolean } = {}
+    options: { name?: string; tasks?: boolean; signal?: AbortSignal } = {}
   ) {
     const response = await handler.fetch(
       new Request("http://127.0.0.1/mcp", {
         method: "POST",
+        signal: options.signal,
         headers: {
           "content-type": "application/json",
           accept: "application/json, text/event-stream",
@@ -522,6 +616,36 @@ describe("over MCP", () => {
       { name: "grep-code", tasks }
     );
   const calledUrl = () => new URL(String(fetchMock.mock.calls[0]![0]));
+
+  /** An API that holds a poll until its request is aborted. */
+  function holdPoll() {
+    const upstream: { signal?: AbortSignal | null } = {};
+    fetchMock.mockImplementation((_url, init) => {
+      upstream.signal = init?.signal;
+      return new Promise((_resolve, reject) =>
+        init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason))
+      );
+    });
+    return upstream;
+  }
+
+  test("ends a held poll at the API when the client drops its request", async () => {
+    const upstream = holdPoll();
+    const client = new AbortController();
+    const options = { name: TASK, tasks: true, signal: client.signal };
+    rpc("tasks/get", { taskId: TASK }, options).catch(() => undefined);
+    await vi.waitFor(() => expect(upstream.signal).toBeDefined());
+    client.abort();
+    await vi.waitFor(() => expect(upstream.signal!.aborted).toBe(true));
+  });
+
+  test("answers held polls working when the server shuts down", async () => {
+    const upstream = holdPoll();
+    const pending = rpc("tasks/get", { taskId: TASK }, { name: TASK, tasks: true });
+    await vi.waitFor(() => expect(upstream.signal).toBeDefined());
+    endHeldTaskPolls();
+    expect((await pending).result).toMatchObject({ status: "working", pollIntervalMs: 1_000 });
+  });
 
   test("advertises safe integer offsets for glob-code only", async () => {
     const { result } = await rpc("tools/list", {});
@@ -625,44 +749,46 @@ describe("over MCP", () => {
     fetchMock.mockResolvedValue(indexing202(45, API_TASK));
     const { result } = await grep(true);
     expect(calledUrl().searchParams.get("task")).toBe("1");
-    // A task client gets its task at once and waits in the background, so its call is not held.
-    expect(calledUrl().searchParams.get("wait")).toBe("5");
+    // Most first indexes finish within this wait, which is much shorter than a poll cycle.
+    expect(calledUrl().searchParams.get("wait")).toBe("25");
     expect(result).toMatchObject({
       resultType: "task",
       taskId: TASK,
       status: "working",
-      pollIntervalMs: 45_000,
+      pollIntervalMs: 1_000,
       ttlMs: CODE_TASK_TTL_MS,
     });
     expect(vi.mocked(recordToolCallTelemetry).mock.calls).toEqual([[CALLER, "not_found"]]);
   });
 
   test.each([
-    [{ "-C": 30 }, "-C"],
-    [{ context_lines: "10" }, ""],
-    [{ after_context: "11", before_context: 10, context: 12 }, "-A, -C"],
-  ] as const)("only reports reduced context in a deferred grep for %j", async (args, capped) => {
-    fetchMock.mockResolvedValueOnce(indexing202(45, API_TASK));
-    const name = "grep-code";
-    const { result } = await rpc(
-      "tools/call",
-      { name, arguments: { repo: "example/retry-kit", pattern: "send", ...args } },
-      { name, tasks: true }
-    );
-    expect(result?.taskId).toBe(TASK);
-    expect(calledUrl().searchParams.get("context")).toBe("10");
-    expect(calledUrl().searchParams.get("wait")).toBe("5");
-    if (capped)
-      expect(result?.statusMessage).toContain(`Maximum context for ${capped} is 10 lines`);
-    else expect(result?.statusMessage).not.toContain("Maximum context");
-    expect(result?.statusMessage).toContain(MESSAGE);
-  });
+    [{ "-C": 300 }, "-C", "100"],
+    [{ context_lines: "30" }, "", "30"],
+    [{ after_context: "101", before_context: 100, context: 120 }, "-A, -C", "100"],
+  ] as const)(
+    "only reports reduced context in a deferred grep for %j",
+    async (args, capped, sent) => {
+      fetchMock.mockResolvedValueOnce(indexing202(45, API_TASK));
+      const name = "grep-code";
+      const { result } = await rpc(
+        "tools/call",
+        { name, arguments: { repo: "example/retry-kit", pattern: "send", ...args } },
+        { name, tasks: true }
+      );
+      expect(result?.taskId).toBe(TASK);
+      expect(calledUrl().searchParams.get("context")).toBe(sent);
+      expect(calledUrl().searchParams.get("wait")).toBe("25");
+      if (capped)
+        expect(result?.statusMessage).toContain(`Maximum context for ${capped} is 100 lines`);
+      else expect(result?.statusMessage).not.toContain("Maximum context");
+      expect(result?.statusMessage).toContain(MESSAGE);
+    }
+  );
 
   test("an API that names no task gives the text, also to a client that declared tasks", async () => {
     fetchMock.mockResolvedValue(indexing202());
     const { result } = await grep(true);
-    // The call asked for a task, so it kept the short wait even though no task came back.
-    expect(calledUrl().searchParams.get("wait")).toBe("5");
+    expect(calledUrl().searchParams.get("wait")).toBe("25");
     expect(result?.resultType).toBe("complete");
     expect(JSON.stringify(result?.content)).toContain("answer from query-docs now");
   });

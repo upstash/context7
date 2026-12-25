@@ -372,6 +372,10 @@ export function classifyServerResponse(
 
 function applyServerResponse(message: JSONRPCMessage, operation: McpOperation): void {
   const classification = classifyServerResponse(message, operation.attributes["mcp.method.name"]);
+  // Clients receive sign-in instructions as tool errors so they stop the lookup.
+  // Preserve that distinction in telemetry without hiding actual JSON-RPC errors.
+  if (operation.toolOutcome === "sign_in_prompt" && classification.errorType === "tool_error")
+    return;
   // A JSON-RPC error is the canonical final classification, including caller
   // faults that intentionally clear a provisional server error. Successful
   // envelopes retain an application-level tool_error captured by the tool

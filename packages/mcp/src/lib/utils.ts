@@ -65,9 +65,7 @@ export function formatSearchResult(result: SearchResult, options: FormatOptions 
   }
 
   if (options.sourceCode && hasSourceCode(result)) {
-    formattedResult.push(
-      `- Source code: searchable with grep-code, glob-code, read-code and find-symbol`
-    );
+    formattedResult.push(`- Source code: searchable with grep-code, glob-code and read-code`);
   }
 
   // Join all parts with newlines
@@ -152,13 +150,20 @@ export function clientConversationId(meta: unknown): string | undefined {
 
 /**
  * Extract client info from User-Agent header.
- * Parses formats like "Cursor/2.2.44 (darwin arm64)" or "claude-code/2.0.71"
+ * Parses formats like "Cursor/2.2.44 (darwin arm64)" or "claude-code/2.0.71". The product
+ * name may contain spaces: VS Code sends its long name ("Visual Studio Code/1.107.0").
  */
+
 export function extractClientInfoFromUserAgent(
   userAgent: string | undefined
 ): { ide?: string; version?: string } | undefined {
   if (!userAgent) return undefined;
-  const match = userAgent.match(/^([^\/\s]+)\/([^\s(]+)/);
+  // OpenCode 2 puts its release channel first: "opencode/latest/2.6.7/cli".
+  const opencode = userAgent.match(/^opencode\/[^\/\s]+\/([^\/\s]+)\//i);
+  if (opencode) return { ide: "opencode", version: opencode[1] };
+  // The name stops at "(", so a comment such as "Claude-User (claude-code/2.0.14; ...)" is not read
+  // as a name. admin-mcp/src/server.ts has a copy of this pattern; change both together.
+  const match = userAgent.match(/^([^/\s(][^/\r\n(]*?)\s*\/([^\s(;]+)/);
   if (match) {
     return { ide: match[1], version: match[2] };
   }
@@ -166,11 +171,16 @@ export function extractClientInfoFromUserAgent(
 }
 
 /**
- * A User-Agent product name as a label for logs and metrics: its leading letters, digits, ".",
- * "_" and "-" (at most 40), lowercased. The client chooses the text, so anything else ends it.
+ * A client-name label for metrics and logs: the leading product name, lowercased, spaces as
+ * hyphens ("claude-code/2.1" gives "claude-code", "Visual Studio Code/1.107.0" gives
+ * "visual-studio-code").
  */
 export function clientNameLabel(name: string | undefined): string {
-  return /^[\w.-]{1,40}/.exec(name ?? "")?.[0].toLowerCase() ?? "unknown";
+  const product = /^[\w. -]{1,40}/
+    .exec(name ?? "")?.[0]
+    .trim()
+    .toLowerCase();
+  return product ? product.replace(/[\s-]*\s[\s-]*/g, "-") : "unknown";
 }
 
 /** A request's client as "name/version" for a log line, from the same safe characters. */

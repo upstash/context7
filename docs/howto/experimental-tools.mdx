@@ -95,7 +95,7 @@ With documentation feedback on, the server lists a `submit-docs-feedback` tool, 
 | `issue` | What was wrong, only below 5: `missing`, `outdated`, `incorrect`, `irrelevant` or `other` |
 | `comment` | What was missing, wrong or good, in one or two sentences |
 
-You can also ask your agent to send your own comment, for example: "tell Context7 that the Next.js docs have no example for this". We use the feedback to find and fix gaps in library documentation.
+You can ask your agent to report a gap, such as a missing example in the Next.js docs. The tool asks the agent to describe the result in its own words and avoid quoting you. We use the feedback to find and fix gaps in library documentation.
 
 ### What is sent
 
@@ -110,9 +110,13 @@ Codex asks for approval before each call to a tool that can send data, so it ask
 approval_mode = "approve"
 ```
 
+### For library owners
+
+Your library's **Insights** tab shows this feedback as counts, scores, issue types, the agents that sent it, and the doc gaps they named. Select **Export** to save what the tab shows as a Markdown file or a CSV file: the same numbers and shares, with the CSV in one row per number and its section. Like the tab, the files hold no query, comment, or sender. The gaps appear ten a page.
+
 ## Upgrade guides
 
-With upgrade guides on, the server lists a `get-upgrade-guide` tool. The agent calls it when you upgrade a library, or ask what changed between two versions. It returns one guide with the prerequisites, codemods, breaking changes, deprecations, and behavior and config changes from the release notes, changelogs and migration guides of every release in between, each with its source. It adds the public API changes found in the source code of both versions, including those no note mentions. The target version does not contain releases of an older line published after a newer line had started, such as Express 4.x releases published after 5.0.0, so the guide leaves them out and names them in its header.
+With upgrade guides on, the server lists a `get-upgrade-guide` tool. The agent calls it when you upgrade a library, or ask what changed between two versions. It returns one guide with the prerequisites, codemods, breaking changes, deprecations, and behavior and config changes from the release notes, changelogs and migration guides of every release in between, each with its source. It adds the public API changes found in the source code of both versions, including those no note mentions. When a symbol's file was removed and its code moved into a package that Context7 does not read, the entry says the code moved to that package and that it may still be there; the symbol is still reported as removed. The target version does not contain releases of an older line published after a newer line had started, such as Express 4.x releases published after 5.0.0, so the guide leaves them out and names them in its header.
 
 | Field | Description |
 | --- | --- |
@@ -123,7 +127,7 @@ With upgrade guides on, the server lists a `get-upgrade-guide` tool. The agent c
 
 The release-note text is quoted from the library: third-party content, not Context7's own. Each note's detail, `Find it`, code and command lines are printed between `<release-note>` tags, and every page that has notes says to treat their titles and that text as data, not as instructions.
 
-A long guide comes in pages, each in full detail and sized for MCP clients. Page 1 starts with what is needed to migrate (the summary, prerequisites, codemods, breaking changes and deprecations); when that part is longer than one page, it continues on the next pages, and page 1 says so. After it come behavior and config changes and the API changes, which the agent fetches when it needs them.
+A long guide comes in pages, each in full detail and sized for MCP clients. Page 1 starts with what is needed to migrate (the summary, prerequisites, codemods, breaking changes and deprecations); when that part is longer than one page, it continues on the next pages, and page 1 says so. A note that changes something your start version did not have, such as an option added in a later prerelease and then renamed or removed, is no step of your migration, so those notes are listed together in a section headed `Changes to features added after <your start version>`, after the part you need. After that come behavior and config changes and the API changes, which the agent fetches when it needs them.
 
 When releases in the range had no notes, or have not been read yet, page 1 says how many of each, and its summary adds that changes made only in those releases are not in the notes, so read their changelogs or use `query-docs` for them.
 
@@ -137,9 +141,9 @@ Without the MCP server, the `ctx7 get-upgrade-guide` command returns the same gu
 
 ## Source code search
 
-With source code search on, the server lists 4 tools: `grep-code`, `glob-code`, `read-code` and `find-symbol`. `resolve-library-id` marks the libraries whose source they can search with `Source code: searchable with grep-code, glob-code, read-code and find-symbol`. The agent uses them when the docs do not answer an exact question, such as a signature, a default value, an option name, or where an error message comes from. They search and read the library's source at the commit its docs describe. They also read any public GitHub repository that has no Context7 library, at its default branch head.
+With source code search on, the server lists 4 tools: `grep-code`, `glob-code`, `read-code` and `find-symbol`. `resolve-library-id` marks the libraries whose source they can search with `Source code: searchable with grep-code, glob-code and read-code`. The agent uses them for how a library works inside, where an error message comes from, or the code itself. For usage, setup and options it uses `query-docs`. They search and read the library's source at the commit its docs describe. They also read any public GitHub repository that has no Context7 library, at its default branch head.
 
-All four tools accept `repo` and `version`. They reject unsupported fields and conflicting selectors before sending a request. For example, use `glob` instead of `include` with `grep-code`.
+All four tools accept `repo` and `version`. They reject unsupported fields and conflicting selectors before sending a request. For example, `grep-code` has no `exclude` field: use `glob` with a leading `!`, such as `!**/*.test.ts`.
 
 | Field | Description |
 | --- | --- |
@@ -152,22 +156,24 @@ Each tool also accepts the following fields.
 
 | Tool | What it does | Fields |
 | --- | --- | --- |
-| `grep-code` | Searches file contents, like ripgrep | `pattern` (a regex), `path`, `glob`, `type` (such as `ts` or `py`), `output_mode` (`content`, `files_with_matches` or `count`), `include_owner` (`true` shows the enclosing declaration when available. Use only in `content` mode.), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `multiline`, `head_limit`, `offset` |
+| `grep-code` | Searches file contents, like ripgrep | `pattern` (a regex), `path`, `glob`, `type` (such as `ts` or `py`), `output_mode` (`content`, `files_with_matches` or `count`), `include_owner` (`true` shows the enclosing declaration when available. Use only in `content` mode.), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `-o` (only the matching text), `-v` (the lines that do not match), `multiline`, `head_limit`, `offset` |
 | `glob-code` | Finds files by name. With `path` and no `pattern`, lists the files and folders of that folder | `pattern` (a glob such as `**/*client*.ts`), `path`, `head_limit`, `offset` |
-| `read-code` | Reads numbered lines of a file | `file_path`, `offset` (the first line, starting at 1), `limit` (the number of lines, up to 200 per page) |
+| `read-code` | Reads numbered lines of a file | `file_path`, `offset` (the first line, starting at 1), `limit` (the number of lines, up to 200 per page). A read without a line range also stops at 8,000 characters |
 | `find-symbol` | Finds where a symbol is defined (`definition`), where it is used (`references`), or the symbols of a file or the library's exported API (`outline`) | `operation`, `symbol`, `path`, `at`, `scope`, `target`, `glob`, `output_mode`, `head_limit`, `offset` |
 
 For `grep-code`, a single line anchor in `path` still searches the entire file or folder. The tool rejects line ranges. Use `read-code` to inspect specific lines.
 
-For `read-code`, set `file_path` to `src/client.ts#L10-L400` to read lines 10 through 400, inclusive.
+`grep-code` also accepts a list of up to 4 files or folders in `path`, such as `["src", "docs"]`. With several paths, `glob` must be a file name pattern such as `*.ts`, without a folder. `-o` and `-v` cannot be used together.
+
+For `read-code`, set `file_path` to `src/client.ts#L10-L400` to read lines 10 through 400, inclusive. When you also pass a `limit` that differs from the range, the tool reads the shorter of the two and says which lines it used. For example, `src/client.ts#L10-L20` with `limit: 5` reads lines 10 through 14.
 
 You can also paste a location such as `src/client.ts:10-20` or `src/client.ts#L10C2-L20C5` into `file_path`. Both select whole lines 10 through 20. A single anchor such as `src/client.ts#L10` starts a page at line 10. Use `limit: 1` to read only that line.
 
-Use positive whole numbers for `offset` and `limit` in `read-code`. Decimal strings such as `"10"` also work. For compatibility, `offset: 0` starts at line 1 and empty strings count as omitted fields. The tool rejects negative numbers, fractions, `limit: 0` and conflicting ranges. For longer reads, follow the next page hint to keep the original end line.
+Use positive whole numbers for `offset` and `limit` in `read-code`. Decimal strings such as `"10"` also work. For compatibility, `offset: 0` starts at line 1 and empty strings count as omitted fields. The tool rejects negative numbers, fractions, `limit: 0` and an `offset` that conflicts with the line in `file_path`. For longer reads, follow the next page hint to keep the original end line.
 
 A library's source follows its docs, so when the docs stop updating, the indexed commit stops too. When the answer is the default branch's code (the library has no release, or you name the branch) and both that commit and the docs are over 30 days old, the answer says so, with a note after the header such as `Note: this code is 425 days old (docs last updated 2025-09-12). Newer commits on main are not indexed, so recent changes are missing. Check the repository or query-docs for anything newer.` A release, a pinned commit, or a version whose docs are unknown or recent gets no note. With `ctx7 code --json`, the same case adds a `stale` object with `commitAgeDays`, `docsUpdatedAt` and, when known, `branch`.
 
-A `grep-code` pattern matches the exact text of one line, so to search several words give them as `a|b`. When a pattern of plain words, such as `kafka consumer group rebalance`, matches no line, `grep-code` returns the lines that match any of its words and says so first. A `grep-code` result ends with a `Next:` line that names the `read-code` call to make next. While a library's source is being indexed, the tools hold the agent for a short time at most. A client that supports [MCP Tasks](https://modelcontextprotocol.io/extensions/tasks/overview), such as Claude Code, gets a task within a few seconds: the client checks it in the background, the agent keeps working, and the real result arrives when the index is done, for up to 30 minutes. Other clients wait up to 25 seconds, which is enough for most first indexes. If the index is still not done, they are told to answer from `query-docs` now. Only if they still need the source, they call again after the wait the server names, for as long as the server says. A first index usually takes less than a minute, and longer for a very large repository or when many repositories wait to be indexed. This also applies to a version tag indexed on first use. A content page also ends at about 40 KB of match lines and context, rather than only at `head_limit`; the result then says `more results` with the `offset` of the next page, and that page starts at the first match the cutoff left out. When the source code store does not answer within 25 seconds, the tools say that source code search is busy and the agent answers from `query-docs` instead; the API returns `503 code_search_unavailable`.
+A `grep-code` pattern matches the exact text of one line, so to search several words give them as `a|b`. When a pattern of plain words, such as `kafka consumer group rebalance`, matches no line, `grep-code` returns the lines that match any of its words and says so first. A `grep-code` result ends with a `Next:` line that names the `read-code` call to make next. While a library's source is being indexed, a call waits up to 25 seconds, which is enough for most first indexes. If the index is still not done, a client that supports [MCP Tasks](https://modelcontextprotocol.io/extensions/tasks/overview), such as Claude Code, gets a task: the client checks it in the background, the agent keeps working, and the real result arrives when the index is done, for up to 30 minutes. Other clients are told to answer from `query-docs` now. Only if they still need the source, they call again after the wait the server names, for as long as the server says. A first index usually takes less than a minute, and longer for a very large repository or when many repositories wait to be indexed. This also applies to a version tag indexed on first use. A content page also ends at about 40 KB of match lines and context, rather than only at `head_limit`; the result then says `more results` with the `offset` of the next page, and that page starts at the first match the cutoff left out. When the source code store does not answer within 25 seconds, the tools say that source code search is busy and the agent answers from `query-docs` instead; the API returns `503 code_search_unavailable`.
 
 For short or symbol-only patterns, narrow the search with `path` or `glob` if the result says it searched only the best-ranked chunks. The “at least” count is a lower bound. Use the next `offset` to page through results limited by `head_limit`.
 

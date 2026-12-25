@@ -1,7 +1,9 @@
 import { readFile, stat } from "fs/promises";
 import { dirname, join } from "path";
+import { isDeepStrictEqual } from "util";
 import { homedir } from "os";
 
+import { log } from "../utils/logger.js";
 import { pathExists } from "../utils/path-exists.js";
 import type { CheckedPath } from "../utils/checked-path.js";
 import { assertInsideProject, type ProjectPathUse } from "../utils/project-path.js";
@@ -20,8 +22,52 @@ export const AUTH_MODE_LABELS: Record<AuthMode, string> = {
 
 export const STDIO_PACKAGE = "@upstash/context7-mcp";
 
-function stdioArgs(auth: AuthOptions): string[] {
-  const args = ["-y", STDIO_PACKAGE];
+// Only carry over an exact package spec. In particular, npm aliases, URLs and
+// paths can resolve to code outside the Context7 package.
+export function stdioPackage(args: unknown): string | undefined {
+  if (!Array.isArray(args)) return undefined;
+  const prefix = `${STDIO_PACKAGE}@`;
+  const version =
+    /^(?:[a-zA-Z][a-zA-Z0-9._-]*|[~^]?\d+(?:\.\d+){0,2}(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?)$/;
+  return args.find((arg): arg is string => {
+    // The wildcard in tar.gz is deliberate. Some npm versions also treat
+    // suffixes like .tar-gz as local archives, even after a package name.
+    if (typeof arg !== "string" || /\.(?:tar|tar.gz|tgz)$/i.test(arg)) return false;
+    return (
+      arg === STDIO_PACKAGE || (arg.startsWith(prefix) && version.test(arg.slice(prefix.length)))
+    );
+  });
+}
+
+function withoutTrailingKey(value: unknown): unknown {
+  return Array.isArray(value) && value.at(-2) === "--api-key" && typeof value.at(-1) === "string"
+    ? value.slice(0, -2)
+    : value;
+}
+
+export function warnOnStdioReset(
+  existing: Record<string, unknown>,
+  replacement: Record<string, unknown>
+): void {
+  // An HTTP entry has no stdio invocation to reset.
+  if (!("command" in existing) && !("args" in existing)) return;
+
+  // Ignore key rotation and fields added by setup. Warn about any setting lost or changed.
+  const resetsSetting = Object.entries(existing).some(([key, value]) => {
+    if (key === "command" || key === "args") {
+      return !isDeepStrictEqual(withoutTrailingKey(value), withoutTrailingKey(replacement[key]));
+    }
+    return !isDeepStrictEqual(value, replacement[key]);
+  });
+  if (resetsSetting) {
+    log.warn(
+      "Setup will reset the Context7 command to npx and remove custom startup settings. Reapply only trusted settings if your system needs them."
+    );
+  }
+}
+
+export function stdioArgs(auth: AuthOptions, spec = STDIO_PACKAGE): string[] {
+  const args = ["-y", spec];
   if (auth.mode === "api-key") {
     args.push("--api-key", auth.apiKey);
   }
@@ -333,7 +379,7 @@ const agents = {
   },
 
   cursor: {
-    displayName: "Cursor",
+    displayName: "Grok Build (formerly Cursor)",
     mcp: {
       projectPaths: [join(".cursor", "mcp.json")],
       globalPaths: [join(homedir(), ".cursor", "mcp.json")],

@@ -18,7 +18,7 @@ Each result includes:
 - Benchmark Score: Quality indicator (100 is the highest score)${
     codeTools
       ? `
-- Source code: present when 'grep-code', 'glob-code', 'read-code' and 'find-symbol' can usually search the library's source. '/websites/...' and '/llmstxt/...' IDs have docs only.`
+- Source code: present when 'grep-code', 'glob-code' and 'read-code' can usually search its source. They also take 'owner/repo' without this lookup.`
       : ""
   }
 
