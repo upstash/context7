@@ -3,7 +3,7 @@ title: Improve
 description: See what is wrong in your docs and fix it with your own agent
 ---
 
-Improve lists the problems that Context7 found in your docs, grouped by docs page. Fix them yourself, connect your coding agent and let it work through the list, or let the Context7 Agent fix a benchmark issue.
+Improve lists the problems that Context7 found in your docs, grouped by docs page. Fix them yourself, or connect your coding agent and let it work through the list.
 
 Open the library in [Library Owners](https://context7.com/owners) and select the **Improve** tab. For a Docs7 site linked to this library, the same list is on the site's **Improve** tab.
 
@@ -42,16 +42,10 @@ Select **Connect your agent** for the setup steps of Claude Code, Codex, Cursor,
 
 To use the issues without an MCP client, select **Copy as Markdown** and paste them into your agent, or call the API. The **API** option of **Connect your agent** shows the requests.
 
-## Fix a benchmark issue with the Context7 Agent
+## The Context7 Agent
 
-In Library Owners, open a **Benchmark** issue and select **Fix**. This starts one run of the Context7 Agent for that issue, which shows **Running** while the agent works.
+A site that already runs the Context7 Agent daily or weekly keeps its schedule until you turn it off in the library's **Settings** tab. You cannot turn a schedule back on or add one to another site.
 
-Keep the page open to see how the run ends. The agent opens a pull request on your repository only when it changes the docs. The issue then leaves the list as soon as the run finishes, before anyone merges the pull request, so review and merge it on GitHub. The agent can also find that the docs already cover the issue or that it needs no change, and the issue leaves the list without a pull request. An issue that the agent could not settle stays open.
-
-Fix needs a library from a GitHub repository, and only owners and admins of the teamspace can run it. It works with a monthly allowance for each site. See [Plans & Pricing](/docs7/plans).
-
-**Fix** does not turn on a schedule. A site that already runs the agent daily or weekly keeps its schedule, and those runs can pick up benchmark issues on their own.
-
-If the library has no Docs7 site yet, the first Fix connects the repository to Docs7 for the agent only. Docs7 does not build or host a site for it. The connection counts toward the site limit of Docs7 Free.
+The agent picks up benchmark issues on its own and opens a pull request on your repository only when it changes the docs. An issue it settles leaves the list as soon as the run finishes, before anyone merges the pull request, so review and merge it on GitHub. It works with a monthly allowance for each site.
 
 The agent has read access to the connected repository, and Docs7 publishes its changes through GitHub. Changes are limited to the configured docs path. When the docs path is the repository root, Docs7 still blocks common application paths, package manifests, lockfiles, `.github`, and `.git`.

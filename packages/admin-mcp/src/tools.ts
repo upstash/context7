@@ -1554,7 +1554,7 @@ export const TOOLS = [
     name: "docs7_get_agent_runs",
     title: "Get agent runs",
     description:
-      "Get the Context7 Agent runs of a Docs7 site, newest first. Each run has its state (running, completed, failed or superseded) and its pull request, if any. The Context7 Agent runs when an owner presses Fix on a benchmark issue in Library Owners, or on a schedule the site already has; this server does not start it.",
+      "Get the Context7 Agent runs of a Docs7 site, newest first. Each run has its state (running, completed, failed or superseded) and its pull request, if any. The Context7 Agent fixes benchmark issues only on a schedule the site already has; setup runs started in the Docs7 dashboard and older Fix runs are listed too. This server does not start runs.",
     kind: "read",
     untrusted: true,
     args: {
