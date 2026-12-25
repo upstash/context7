@@ -58,5 +58,5 @@
     "@inquirer/core": "^12.0.3",
     "@inquirer/type": "^4.0.7"
   },
-  "packageManager": "pnpm@11.29.0"
+  "packageManager": "pnpm@11.29.1"
 }
