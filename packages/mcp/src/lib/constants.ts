@@ -94,3 +94,6 @@ export function mcpServerCard(resourceUrl = RESOURCE_URL) {
  * from both Eager: and Lazy: instead of falling back, leaving them uncallable.
  */
 export const ALWAYS_LOAD_META = { "anthropic/alwaysLoad": true } as const;
+
+/** Longest client name or version sent to the API, as the app's metric fields allow. */
+export const MAX_CLIENT_FIELD_LENGTH = 64;

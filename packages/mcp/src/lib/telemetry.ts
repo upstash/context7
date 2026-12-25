@@ -309,9 +309,8 @@ export async function observeAuthentication<T extends AuthenticationObservation>
 const MAX_CLIENT_LABELS = 50;
 
 /**
- * A client-name label for a metric: the leading product token (a User-Agent such as
- * "claude-code/2.1" gives "claude-code"). Callers choose the name, so each metric keeps at
- * most 50 distinct labels per process and counts later names as "other".
+ * A client label (`clientNameLabel`) capped per metric: callers choose the name, so each metric
+ * keeps at most 50 distinct labels per process and counts later names as "other".
  */
 function cappedClientLabel(seen: Set<string>, name: string | undefined): string {
   const client = clientNameLabel(name);
