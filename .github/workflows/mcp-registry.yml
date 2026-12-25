@@ -26,9 +26,10 @@ jobs:
           node-version: lts/*
 
       - name: Set version in server.json
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          VERSION="${{ inputs.version }}"
-          VERSION="${VERSION#v}"
+          VERSION="${INPUT_VERSION#v}"
           if [ -z "$VERSION" ]; then
             VERSION=$(node -p "require('./packages/mcp/package.json').version")
           fi
@@ -62,9 +63,26 @@ jobs:
             echo "::warning::No context7.mcpb asset on release $TAG — publishing without mcpb package"
           fi
 
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      # Pin the publisher and check its Sigstore signature before it runs with
+      # this job's OIDC token. To upgrade, change MCP_PUBLISHER_VERSION.
       - name: Install MCP Publisher
+        env:
+          MCP_PUBLISHER_VERSION: v1.8.21
         run: |
-          curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz mcp-publisher
+          set -euo pipefail
+          ARCHIVE="mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz"
+          BASE_URL="https://github.com/modelcontextprotocol/registry/releases/download/$MCP_PUBLISHER_VERSION"
+          curl -fsSL -o "$ARCHIVE" "$BASE_URL/$ARCHIVE"
+          curl -fsSL -o "$ARCHIVE.sigstore.json" "$BASE_URL/$ARCHIVE.sigstore.json"
+          cosign verify-blob "$ARCHIVE" \
+            --bundle "$ARCHIVE.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/$MCP_PUBLISHER_VERSION" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+          tar xzf "$ARCHIVE" mcp-publisher
+          rm -f "$ARCHIVE" "$ARCHIVE.sigstore.json"
 
       - name: Publish to MCP Registry
         # npm can take several minutes to serve a new version after a release,
