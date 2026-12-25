@@ -105,6 +105,7 @@ export function normalizeLibraryId(value: string): string {
   const path = value
     .trim()
     .replace(/^https?:\/\/(?:www\.)?context7\.com/i, "")
+    .replace(/[?#].*$/, "")
     .replace(/\/+$/, "");
   const id = (path.startsWith("/") ? path : `/${path}`).toLowerCase();
   if (!/^\/[^/]+\/[^/]+$/.test(id)) {
