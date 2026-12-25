@@ -71,7 +71,7 @@ If the Context7 tools are deferred, load them first. If Context7 is unavailable,
 
 const UPGRADE_INTRO = `${CALL_RULE}
 
-For version-only checks, skip Context7. Use official releases to find the latest stable version and compare it with the installed version if given. Use official releases for highlights. For migrations or release changes between versions (including installed to latest), resolve the library and use get-upgrade-guide with both exact versions. If the guide is unavailable, use official release notes and query-docs.
+For version-only checks, skip Context7. Use official releases to find the latest stable version and compare it with the installed version if given. Use official releases for highlights. For migrations or release changes between versions (including installed to latest), resolve the library, then use get-upgrade-guide with both exact versions and a query. Answer from its notes; do not recheck. If the guide is unavailable, use official release notes and query-docs.
 
 ${DOCS_PREFERENCE}`;
 
