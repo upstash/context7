@@ -7,8 +7,6 @@ import { formatCodeSnippet, formatInfoSnippet } from "@utils/format";
 const DEFAULT_TYPE = "json";
 
 export class GetContextCommand extends Command<Documentation[] | string> {
-  private readonly responseType: "json" | "txt";
-
   constructor(query: string, libraryId: string, options?: GetContextOptions) {
     const { type = DEFAULT_TYPE, ...requestOptions } = options ?? {};
 
@@ -20,20 +18,17 @@ export class GetContextCommand extends Command<Documentation[] | string> {
       },
       "v2/context"
     );
-
-    this.responseType = type;
   }
 
   public override async exec(client: Requester): Promise<Documentation[] | string> {
     const result = await this.requestResult<string | ApiContextJsonResponse>(client);
 
-    if (this.responseType === "txt" && typeof result === "string") {
+    if (typeof result === "string") {
       return result;
     }
 
-    const apiResult = result as ApiContextJsonResponse;
-    const codeDocs = apiResult.codeSnippets.map(formatCodeSnippet);
-    const infoDocs = apiResult.infoSnippets.map(formatInfoSnippet);
+    const codeDocs = result.codeSnippets.map(formatCodeSnippet);
+    const infoDocs = result.infoSnippets.map(formatInfoSnippet);
 
     return [...codeDocs, ...infoDocs];
   }
