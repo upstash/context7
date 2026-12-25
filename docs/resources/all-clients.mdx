@@ -1316,12 +1316,12 @@ See [BoltAI's Documentation](https://docs.boltai.com/docs/plugins/mcp-servers) f
 
 </Accordion>
 
-<Accordion title="Rovo Dev CLI">
+<Accordion title="Rovo CLI">
 
-Edit your Rovo Dev CLI MCP config:
+Run this command to open your Rovo CLI MCP config, `~/.rovo/mcp.json`, in your editor. See [Introducing Rovo CLI](https://community.atlassian.com/forums/discussion/3315222/introducing-rovo-cli-beta) for more info.
 
 ```bash
-acli rovodev mcp
+rovo mcp
 ```
 
 #### Remote Server Connection
@@ -1330,7 +1330,11 @@ acli rovodev mcp
 {
   "mcpServers": {
     "context7": {
-      "url": "https://mcp.context7.com/mcp"
+      "url": "https://mcp.context7.com/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_API_KEY"
+      },
+      "transport": "http"
     }
   }
 }
@@ -1343,11 +1347,14 @@ acli rovodev mcp
   "mcpServers": {
     "context7": {
       "command": "npx",
-      "args": ["-y", "@upstash/context7-mcp", "--api-key", "YOUR_API_KEY"]
+      "args": ["-y", "@upstash/context7-mcp", "--api-key", "YOUR_API_KEY"],
+      "transport": "stdio"
     }
   }
 }
 ```
+
+Still on Rovo Dev CLI? Run `acli rovodev mcp` instead. It opens `~/.rovodev/mcp.json`, which takes the same entries.
 
 </Accordion>
 
