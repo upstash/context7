@@ -2846,10 +2846,8 @@ describe("hosted monthly quota sign-in", () => {
             }
             expect(text).toContain("Approve in your browser, then reply “retry”.");
           }
-          if (ua === "Claude-User") {
-            expect(text).toContain("Sign in for 1,000 free calls/month.");
-          } else {
-            expect(text).toContain("Sign in free for 1,000 API calls/month.");
+          expect(text).toContain("Sign in free for more API calls.");
+          if (ua !== "Claude-User") {
             expect(text).toContain("No paid subscription required.");
           }
           const challenge = result._meta?.["mcp/www_authenticate"];
@@ -3020,7 +3018,7 @@ describe("hosted monthly quota sign-in", () => {
         ]);
         expect(block._meta?.["mcp/www_authenticate"]).toEqual([
           expect.stringContaining(
-            "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required."
+            "Sign in free for more API calls. You've reached Context7's anonymous limit. No paid subscription required."
           ),
         ]);
         token = "oat_valid-quota";
@@ -3607,7 +3605,7 @@ describe("local monthly quota sign-in", () => {
       {
         mode: "url",
         message: expect.stringContaining(
-          "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required."
+          "Sign in free for more API calls. You've reached Context7's anonymous limit. No paid subscription required."
         ),
       },
     ]);
@@ -3730,7 +3728,7 @@ describe("local monthly quota sign-in", () => {
         {
           requestedSchema: { type: "object" },
           message: expect.stringContaining(
-            "Sign in free for 1,000 API calls/month. You've reached Context7's anonymous limit. No paid subscription required."
+            "Sign in free for more API calls. You've reached Context7's anonymous limit. No paid subscription required."
           ),
         },
       ]);
