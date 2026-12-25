@@ -89,8 +89,10 @@ The skill triggers on its own when you ask about a library:
 Searches for libraries and returns Context7-compatible identifiers.
 
 ```
-Input: "next.js"
-Output: { id: "/vercel/next.js", name: "Next.js", versions: ["v16.2.9", "v15.1.8", ...] }
+Input: { libraryName: "Next.js", query: "app router proxy" }
+Output (excerpt):
+- Title: Next.js
+- Context7-compatible library ID: /vercel/next.js
 ```
 
 ### context7_query-docs
@@ -104,14 +106,13 @@ Output: Relevant documentation snippets with code examples
 
 ## Version Pinning
 
-To get documentation for a specific version, include the version in the library ID:
+To get documentation for a specific version, pass it to `context7_query-docs` as `version`:
 
 ```
-/vercel/next.js/v16.2.9
-/supabase/supabase/v2.45.0
+{ libraryId: "/vercel/next.js", query: "app router proxy", version: "16.2.9" }
 ```
 
-The `context7_resolve-library-id` tool returns available versions, so you can pick the one that matches your project.
+Use the version your project depends on, as written in your package file (`16.2.9`, `^16.2.9`, `15`). Context7 serves that version's documentation or the closest one it has.
 
 ## License
 
