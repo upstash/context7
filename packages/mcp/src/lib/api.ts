@@ -19,7 +19,7 @@ import {
 } from "./tool-names.js";
 import { createHash } from "node:crypto";
 import { generateHeaders } from "./encryption.js";
-import { Agent, ProxyAgent, setGlobalDispatcher } from "undici";
+import { Agent, EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { CONTEXT7_API_BASE_URL } from "./constants.js";
 import { readFileSync } from "fs";
 import tls from "tls";
@@ -102,11 +102,16 @@ function errorMessage(status: number, context: ClientContext, json?: ApiError): 
 }
 
 const PROXY_URL: string | null =
-  process.env.HTTPS_PROXY ??
-  process.env.https_proxy ??
-  process.env.HTTP_PROXY ??
-  process.env.http_proxy ??
+  process.env.HTTPS_PROXY ||
+  process.env.https_proxy ||
+  process.env.HTTP_PROXY ||
+  process.env.http_proxy ||
   null;
+
+const NO_PROXY = (process.env.NO_PROXY || process.env.no_proxy || "").trim();
+
+/** A proxy cannot reach this machine's loopback, so a local CONTEXT7_API_URL always connects directly. */
+const LOOPBACK_HOSTS = "localhost,127.0.0.1,[::1]";
 
 const CUSTOM_CA_CERTS: string | undefined = process.env.NODE_EXTRA_CA_CERTS;
 
@@ -132,19 +137,27 @@ export function loadCustomCACerts(customCACertsPath = CUSTOM_CA_CERTS): string[]
   }
 }
 
-if (PROXY_URL && !PROXY_URL.startsWith("$") && /^(http|https):\/\//i.test(PROXY_URL)) {
+if (
+  PROXY_URL &&
+  !PROXY_URL.startsWith("$") &&
+  /^(http|https):\/\//i.test(PROXY_URL) &&
+  NO_PROXY !== "*"
+) {
   try {
     const ca = loadCustomCACerts();
     setGlobalDispatcher(
-      new ProxyAgent({
-        uri: PROXY_URL,
-        ...(ca ? { requestTls: { ca }, proxyTls: { ca } } : {}),
+      new EnvHttpProxyAgent({
+        httpProxy: PROXY_URL,
+        httpsProxy: PROXY_URL,
+        noProxy: [NO_PROXY, LOOPBACK_HOSTS].filter(Boolean).join(","),
+        ...(ca ? { connect: { ca }, requestTls: { ca }, proxyTls: { ca } } : {}),
       })
     );
   } catch (error) {
+    // Name the problem, never the URL or the error object, which may hold credentials.
+    const reason = error instanceof Error ? error.message : String(error);
     console.error(
-      `[Context7] Failed to configure proxy agent for provided proxy URL: ${PROXY_URL}:`,
-      error
+      `[Context7] Failed to configure proxy agent: ${reason} (expected a URL like http://proxy.example.com:8080)`
     );
   }
 } else if (CUSTOM_CA_CERTS) {

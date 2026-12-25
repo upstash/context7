@@ -1470,7 +1470,7 @@ The slash syntax tells the MCP tool exactly which library to load docs for.
 
 ### HTTPS Proxy
 
-If you are behind an HTTP proxy, Context7 uses the standard `https_proxy` / `HTTPS_PROXY` environment variables.
+If you are behind an HTTP proxy, Context7 uses the standard `https_proxy` / `HTTPS_PROXY` environment variables, and connects directly to the hosts in `no_proxy` / `NO_PROXY`. `localhost`, `127.0.0.1` and `[::1]` always connect directly.
 
 ## 💻 Development
 
