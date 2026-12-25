@@ -139,7 +139,7 @@ test("a slow URL approval stays pending across retries", async () => {
   await vi.advanceTimersByTimeAsync(30_000);
   const pending = await result;
   expect(pending?.content[0].text).toMatch(
-    /^Sign in free for 1,000 API calls\/month\..*Finish signing in/
+    /^Sign in free for 2,000 API calls\/month\..*Finish signing in/
   );
   expect(await login.prompt(claude, request)).toEqual(pending);
   await vi.advanceTimersByTimeAsync(5000);
