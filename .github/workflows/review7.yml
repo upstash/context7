@@ -1,0 +1,22 @@
+name: review7
+
+on:
+  pull_request:
+    types: [opened, ready_for_review, reopened, synchronize, labeled, closed]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+jobs:
+  review7:
+    uses: upstash/review7/.github/workflows/review.yml@main
+    # The most the review needs; each of its jobs narrows this down.
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: read
+      checks: write
+    secrets:
+      REVIEW7_CODEX_SESSION: ${{ secrets.REVIEW7_CODEX_SESSION }}
+    with:
+      # Only the `review7` label starts a review. Remove this line to review every PR and push.
+      on-request: true
