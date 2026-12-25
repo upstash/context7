@@ -3245,6 +3245,47 @@ describe("hosted HTTP authentication", () => {
     }
   });
 
+  test("observe mode serves a placeholder key as no key and tells the user", async () => {
+    const observeServer = await startHttpChild({
+      environment: { ...childEnv, MCP_AUTH_ENFORCEMENT: "observe" },
+    });
+    const search = async (headers: Record<string, string>) => {
+      const client = new Client({ name: "test-harness", version: "1.0.0" });
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(observeServer.url), { requestInit: { headers } })
+      );
+      try {
+        const result = await client.callTool({
+          name: RESOLVE_LIBRARY_ID_TOOL,
+          arguments: { libraryName: "next", query: "app router" },
+        });
+        const call = requests.findLast((request) => request.path === "/v2/libs/search");
+        const [{ text }] = result.content as { text: string }[];
+        return { text, authorization: call?.headers.authorization };
+      } finally {
+        await client.close();
+      }
+    };
+    try {
+      for (const placeholder of ["${CONTEXT7_API_KEY}", "YOUR_API_KEY"]) {
+        const answer = await search({ Authorization: `Bearer ${placeholder}` });
+        expect(answer.authorization).toBeUndefined();
+        expect(answer.text).toContain("/vercel/next.js");
+        expect(answer.text).toContain("a placeholder instead of an API key");
+      }
+
+      expect((await search({})).text).not.toContain("placeholder");
+      const keyed = await search({
+        Authorization: "Bearer YOUR_API_KEY",
+        "Context7-API-Key": "ctx7sk-local-test",
+      });
+      expect(keyed.authorization).toBe("Bearer ctx7sk-local-test");
+      expect(keyed.text).not.toContain("placeholder");
+    } finally {
+      observeServer.child.kill();
+    }
+  });
+
   test("observe mode keeps the challenge for OAuth and plugin clients", async () => {
     const observeServer = await startHttpChild({
       environment: { ...childEnv, MCP_AUTH_ENFORCEMENT: "observe" },

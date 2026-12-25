@@ -73,7 +73,7 @@ import {
   protectedResourceMetadata,
   protectedResourceUrl,
   setBearerChallenge,
-  usableApiKey,
+  pickApiKey,
   hostedToolAuth,
 } from "./lib/mcp-http-auth.js";
 import { mcpRouteFromUrl } from "./lib/mcp-route.js";
@@ -188,7 +188,7 @@ const requestContext = new AsyncLocalStorage<ClientContext>();
 let instructionsExperiment = createInstructionsExperiment(undefined);
 
 // Global state for stdio mode only
-let stdio: { key?: string; login?: DeviceLogin } = {};
+let stdio: { key?: string; login?: DeviceLogin; placeholderKey?: boolean } = {};
 function stdioKey() {
   return stdio.key ?? stdio.login?.key;
 }
@@ -225,6 +225,7 @@ function getClientContext(toolCtx: ServerContext): ClientContext {
   // stdio mode: envelope (modern clients) or globals (legacy initialize)
   return {
     apiKey: stdioKey(),
+    placeholderKey: stdio.placeholderKey,
     clientInfo: requestClientInfo ?? stdioClientInfo,
     transport: "stdio",
     sessionId: stdioSessionId,
@@ -398,7 +399,7 @@ function createMcpServer(
       server,
       getClientContext,
       async ({ query, libraryName }: { query: string; libraryName: string }, ctx) =>
-        searchAnswer(await searchLibraries(query, libraryName, ctx), enabled.has(CODE_TOOLS)),
+        searchAnswer(await searchLibraries(query, libraryName, ctx), enabled.has(CODE_TOOLS), ctx),
       stdio.login
     )
   );
@@ -519,16 +520,15 @@ async function main() {
       return header;
     };
 
-    const extractApiKey = (req: express.Request): string | undefined => {
-      return (
-        extractBearerToken(req.headers.authorization) ||
-        extractHeaderValue(req.headers["x-context7-api-key"]) ||
-        extractHeaderValue(req.headers["context7-api-key"]) ||
-        extractHeaderValue(req.headers["x-api-key"]) ||
-        extractHeaderValue(req.headers["context7_api_key"]) ||
-        extractHeaderValue(req.headers["x_api_key"])
-      );
-    };
+    const extractApiKey = (req: express.Request) =>
+      pickApiKey([
+        extractBearerToken(req.headers.authorization),
+        extractHeaderValue(req.headers["x-context7-api-key"]),
+        extractHeaderValue(req.headers["context7-api-key"]),
+        extractHeaderValue(req.headers["x-api-key"]),
+        extractHeaderValue(req.headers["context7_api_key"]),
+        extractHeaderValue(req.headers["x_api_key"]),
+      ]);
 
     // Stateless serving: a fresh server instance per request, no Mcp-Session-Id,
     // no session store. The handler serves modern (2026-07-28) traffic natively
@@ -592,7 +592,7 @@ async function main() {
     const handleMcpRequest = async (req: express.Request, res: express.Response) => {
       try {
         const plugin = getPluginFromRequest(req);
-        const apiKey = extractApiKey(req);
+        const { apiKey, placeholderKey } = extractApiKey(req);
         const endpoint = canonicalMcpEndpoint(req);
         const route = mcpRouteFromUrl(endpoint);
         const enforcementMode = effectiveMcpAuthMode(
@@ -645,6 +645,7 @@ async function main() {
         const context: ClientContext = {
           clientIp: req.ip,
           apiKey,
+          placeholderKey,
           clientInfo: extractClientInfoFromUserAgent(req.headers["user-agent"]),
           mcpAuthMode: enforcementMode,
           mcpEndpoint: endpoint,
@@ -885,14 +886,16 @@ async function main() {
     await startAppSync();
     startServer(initialPort);
   } else {
-    const keySources = [cliOptions.apiKey, process.env.CONTEXT7_API_KEY];
-    const stdioApiKey = keySources.map(usableApiKey).find((key) => key !== undefined);
-    if (!stdioApiKey && keySources.some((value) => value?.trim())) {
+    const { apiKey: stdioApiKey, placeholderKey } = pickApiKey([
+      cliOptions.apiKey,
+      process.env.CONTEXT7_API_KEY,
+    ]);
+    if (placeholderKey) {
       console.error(
-        "The API key is an unset variable placeholder such as ${CONTEXT7_API_KEY}. Running without an API key."
+        "The API key is a placeholder such as ${CONTEXT7_API_KEY} or YOUR_API_KEY. Running without an API key."
       );
     }
-    stdio = stdioApiKey ? { key: stdioApiKey } : { login: localDeviceLogin() };
+    stdio = stdioApiKey ? { key: stdioApiKey } : { login: localDeviceLogin(), placeholderKey };
     const stdioExperimental =
       experimentalFlag ||
       isEnabledFlag(process.env.CONTEXT7_EXPERIMENTAL) ||

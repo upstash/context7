@@ -62,17 +62,24 @@ export function classifyOAuthClientRegistration(
   return clientId.startsWith("https://") ? "cimd" : "registered";
 }
 
-const UNRESOLVED_PLACEHOLDER = /^\$(\{[^}]*\}|[A-Za-z_]\w*)$/;
+/** An unexpanded `${VAR}`, `{env:VAR}` or `$VAR`. */
+const UNRESOLVED_PLACEHOLDER = /^(\$?\{[^}]*\}|\$[A-Za-z_]\w*)$/;
+/** The example keys in our docs, such as `YOUR_API_KEY`, `your-api-key` and `<YOUR_API_KEY>`. */
+const EXAMPLE_KEY = /^<?(your[_-](context7[_-])?api[_-]key|context7_api_key)>?$/i;
 
 /**
- * The trimmed key, or undefined for an empty value or an unexpanded `${VAR}` /
- * `$VAR`. Gemini CLI passes `${CONTEXT7_API_KEY}` through unchanged when the
- * user skips the extension's API key prompt; sent as a key, it gets a 401 on
- * every call.
+ * The first real key in `values`, trimmed. An empty value or a placeholder is skipped: sent as a
+ * key, it gets a 401 on every call, while a request without a key is served. Gemini CLI and Claude
+ * Code pass `${CONTEXT7_API_KEY}` through unchanged when the variable is not set.
+ * `placeholderKey` says that a placeholder was the only key the caller configured.
  */
-export function usableApiKey(value: string | undefined): string | undefined {
-  const key = value?.trim();
-  return key && !UNRESOLVED_PLACEHOLDER.test(key) ? key : undefined;
+export function pickApiKey(values: (string | undefined)[]): {
+  apiKey?: string;
+  placeholderKey: boolean;
+} {
+  const keys = values.map((value) => value?.trim()).filter((key) => !!key) as string[];
+  const apiKey = keys.find((key) => !UNRESOLVED_PLACEHOLDER.test(key) && !EXAMPLE_KEY.test(key));
+  return { apiKey, placeholderKey: !apiKey && keys.length > 0 };
 }
 
 export function parseMcpAuthMode(raw = process.env.MCP_AUTH_ENFORCEMENT): McpAuthMode {

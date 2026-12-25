@@ -133,6 +133,8 @@ export interface InstructionsArm {
 export interface ClientContext {
   clientIp?: string;
   apiKey?: string;
+  /** The caller configured a placeholder such as `YOUR_API_KEY` instead of a key. */
+  placeholderKey?: boolean;
   clientInfo?: {
     ide?: string;
     version?: string;

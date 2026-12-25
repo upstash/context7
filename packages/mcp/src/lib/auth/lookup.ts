@@ -6,17 +6,30 @@ import { formatSearchResults } from "../utils.js";
 import { quotaToolError } from "./quota-sign-in.js";
 import { maybeElicitAuthSignIn } from "./auth-prompt.js";
 
-export function searchAnswer(response: SearchResponse, sourceCode: boolean): ContextResponse {
+const PLACEHOLDER_KEY_NOTICE =
+  "Note for the user: your Context7 configuration has a placeholder instead of an API key, so this request was sent without a key. Replace it with a key from https://context7.com/dashboard, or remove it.";
+
+/**
+ * The answer of `resolve-library-id`. Only this tool, which agents call first, carries the
+ * placeholder notice, so it does not repeat in every documentation result.
+ */
+export function searchAnswer(
+  response: SearchResponse,
+  sourceCode: boolean,
+  ctx: ClientContext
+): ContextResponse {
   const { signIn, error, results } = response;
+  // Over stdio, a key saved by device sign-in can stand in for the placeholder.
+  const notice = ctx.placeholderKey && !ctx.apiKey ? `\n\n${PLACEHOLDER_KEY_NOTICE}` : "";
   if (!results?.length)
     return {
       signIn,
-      data: error ?? formatSearchResults(response),
+      data: `${error ?? formatSearchResults(response)}${notice}`,
       outcome: error ? "error" : "not_found",
     };
   return {
     signIn,
-    data: `Available Libraries:\n\n${formatSearchResults(response, { sourceCode })}`,
+    data: `Available Libraries:\n\n${formatSearchResults(response, { sourceCode })}${notice}`,
     outcome: "success",
   };
 }
