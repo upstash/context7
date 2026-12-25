@@ -153,11 +153,10 @@ if (
         ...(ca ? { connect: { ca }, requestTls: { ca }, proxyTls: { ca } } : {}),
       })
     );
-  } catch (error) {
-    // Name the problem, never the URL or the error object, which may hold credentials.
-    const reason = error instanceof Error ? error.message : String(error);
+  } catch {
+    // Never log the URL or the error, which may hold credentials: Deno repeats the URL in its message.
     console.error(
-      `[Context7] Failed to configure proxy agent: ${reason} (expected a URL like http://proxy.example.com:8080)`
+      "[Context7] Failed to configure proxy agent: invalid proxy URL (expected a URL like http://proxy.example.com:8080, with special characters in the password percent-encoded)"
     );
   }
 } else if (CUSTOM_CA_CERTS) {

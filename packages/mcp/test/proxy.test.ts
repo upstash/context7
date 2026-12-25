@@ -10,6 +10,7 @@ let proxyUrl: string;
 let originUrl: string;
 let originPort: number;
 let remoteUrl: string;
+const invalidProxyUrl = "http://user:secret#1@proxy.example.com:8080";
 
 // A tunneling proxy, like a corporate one: it records each CONNECT and relays it to the
 // local origin, so a made-up host name answers only when the request went through the proxy.
@@ -41,6 +42,7 @@ beforeAll(async () => {
 
 afterEach(() => {
   setGlobalDispatcher(originalDispatcher);
+  vi.doUnmock("undici");
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   proxied.length = 0;
@@ -109,7 +111,25 @@ describe("proxy settings", () => {
 
   test("reports an invalid proxy URL without printing it", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    await loadApi({ HTTPS_PROXY: "http://user:secret#1@proxy.example.com:8080" });
+    await loadApi({ HTTPS_PROXY: invalidProxyUrl });
+
+    expect(error).toHaveBeenCalledOnce();
+    expect(inspect(error.mock.calls[0])).toContain("Failed to configure proxy agent");
+    expect(inspect(error.mock.calls[0])).not.toContain("secret");
+  });
+
+  // Deno, unlike Node, repeats the URL in the message of its "Invalid URL" error.
+  test("does not print an error message that repeats the proxy URL", async () => {
+    vi.doMock("undici", async (importActual) => ({
+      ...(await importActual<typeof import("undici")>()),
+      EnvHttpProxyAgent: class {
+        constructor() {
+          throw new TypeError(`Invalid URL: '${invalidProxyUrl}'`);
+        }
+      },
+    }));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await loadApi({ HTTPS_PROXY: invalidProxyUrl });
 
     expect(error).toHaveBeenCalledOnce();
     expect(inspect(error.mock.calls[0])).toContain("Failed to configure proxy agent");
