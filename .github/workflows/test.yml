@@ -77,3 +77,27 @@ jobs:
         run: pnpm --filter @upstash/context7-sdk test:integration
         env:
           CONTEXT7_API_KEY: ${{ secrets.CONTEXT7_API_KEY }}
+
+      # The MCPB ships a single esbuild bundle. Run it away from the workspace
+      # so a missing dependency cannot resolve through the source tree.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Compare the npm entry point with the unpacked MCPB
+        timeout-minutes: 4
+        working-directory: packages/mcp
+        run: |
+          python -m pip install mcp-statecheck==0.2.0
+          npm install --global @anthropic-ai/mcpb@2.1.2
+          pnpm run pack-mcpb
+          bundle=$(mktemp -d)
+          unzip -q mcpb/context7.mcpb -d "$bundle"
+          entry=$(jq -r .server.entry_point "$bundle/manifest.json")
+          mcp-statecheck check --timeout 30 --output "$RUNNER_TEMP/npm.json" --stdio -- node dist/index.js
+          mcp-statecheck check --timeout 30 --output "$RUNNER_TEMP/mcpb.json" --stdio -- node "$bundle/$entry"
+          mcp-statecheck compare "$RUNNER_TEMP/npm.json" "$RUNNER_TEMP/mcpb.json"
+          jq -e --slurpfile spec "$bundle/manifest.json" '
+            [.normalized_events[].payload.tools[]?.name] as $tools |
+            ($tools | sort), (($tools | sort) == ([$spec[0].tools[].name] | sort) and ($tools | length > 0))
+          ' "$RUNNER_TEMP/mcpb.json"
