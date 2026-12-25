@@ -98,3 +98,58 @@ export async function writeTomlStdioServer(
   }
   return existing !== undefined;
 }
+
+export interface TomlTableSpan {
+  /** Start of the header line, after any BOM. */
+  headerStart: number;
+  /** Start of the line after the header. */
+  bodyStart: number;
+  /** Start of the next table header of any kind, or the end of the file. */
+  bodyEnd: number;
+  /** Like bodyEnd, but steps over `[mcp_servers.<name>.*]` sub-tables. */
+  blockEnd: number;
+}
+
+/** Finds the `[mcp_servers.<name>]` header on a real header line (not a comment). */
+export function findTomlTable(raw: string, serverName: string): TomlTableSpan | null {
+  const escapedName = serverName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const prefix = `\\[[\\t ]*(?:mcp_servers|"mcp_servers"|'mcp_servers')[\\t ]*\\.[\\t ]*(?:${escapedName}|"${escapedName}"|'${escapedName}')[\\t ]*`;
+  const headerRe = new RegExp(`^(\\uFEFF?)[\\t ]*${prefix}\\][\\t ]*(?:#.*)?\\r?$`, "m");
+  const subTableRe = new RegExp(`^[\\uFEFF\\t ]*${prefix}\\.`);
+  const header = headerRe.exec(raw);
+  if (!header) return null;
+
+  const headerStart = header.index + header[1].length;
+  const newline = raw.indexOf("\n", header.index + header[0].length);
+  const bodyStart = newline === -1 ? raw.length : newline + 1;
+
+  // Only a dotted key between the brackets is a header, so `["a", "b"]` inside a multi-line array is not.
+  const key = `(?:[A-Za-z0-9_-]+|"[^"\\r\\n]*"|'[^'\\r\\n]*')`;
+  const nextHeaderRe = new RegExp(
+    `^[\\t ]*\\[\\[?[\\t ]*${key}(?:[\\t ]*\\.[\\t ]*${key})*[\\t ]*\\]\\]?[\\t ]*(?:#.*)?\\r?$`,
+    "gm"
+  );
+  nextHeaderRe.lastIndex = bodyStart;
+  let bodyEnd = -1;
+  let next: RegExpExecArray | null;
+  while ((next = nextHeaderRe.exec(raw)) !== null) {
+    if (bodyEnd === -1) bodyEnd = next.index;
+    if (!subTableRe.test(next[0])) return { headerStart, bodyStart, bodyEnd, blockEnd: next.index };
+  }
+  return {
+    headerStart,
+    bodyStart,
+    bodyEnd: bodyEnd === -1 ? raw.length : bodyEnd,
+    blockEnd: raw.length,
+  };
+}
+
+/** Replaces the table and its sub-tables with `block` (empty to remove), keeping the rest of the file. */
+export function spliceTomlTable(raw: string, table: TomlTableSpan, block: string): string {
+  const head = raw.slice(0, table.headerStart).replace(/\n+$/, "");
+  const tail = raw.slice(table.blockEnd).replace(/^\n+/, "");
+  const bom = head === "\uFEFF" ? head : "";
+  const out = bom + [bom ? "" : head, block.replace(/\n+$/, ""), tail].filter(Boolean).join("\n\n");
+  if (!block && out === bom) return "";
+  return out.endsWith("\n") ? out : `${out}\n`;
+}
