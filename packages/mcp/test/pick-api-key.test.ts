@@ -26,6 +26,9 @@ describe("pickApiKey", () => {
     "YOUR_API_KEY",
     "<YOUR_API_KEY>",
     "your-api-key",
+    "your_api_key_here",
+    "your_key",
+    "ctx7sk-...",
     "YOUR_CONTEXT7_API_KEY",
     "CONTEXT7_API_KEY",
   ])("ignores the placeholder %j", (input) => {

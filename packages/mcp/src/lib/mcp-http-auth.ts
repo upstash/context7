@@ -64,8 +64,9 @@ export function classifyOAuthClientRegistration(
 
 /** An unexpanded `${VAR}`, `{env:VAR}` or `$VAR`. */
 const UNRESOLVED_PLACEHOLDER = /^(\$?\{[^}]*\}|\$[A-Za-z_]\w*)$/;
-/** The example keys in our docs, such as `YOUR_API_KEY`, `your-api-key` and `<YOUR_API_KEY>`. */
-const EXAMPLE_KEY = /^<?(your[_-](context7[_-])?api[_-]key|context7_api_key)>?$/i;
+/** The example keys in our docs, such as `YOUR_API_KEY`, `your_api_key_here` and `ctx7sk-...`. */
+const EXAMPLE_KEY =
+  /^<?(your[_-]((context7[_-])?api[_-])?key([_-]here)?|context7_api_key|ctx7sk-\.{3})>?$/i;
 
 /**
  * The first real key in `values`, trimmed. An empty value or a placeholder is skipped: sent as a
