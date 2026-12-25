@@ -12,7 +12,7 @@ export const fallback = `${LIMIT} Sign in through your MCP client or configure a
 
 const serverHint = "Use your configured server name if it differs from context7.";
 
-const cloud = tool(`**Context7 anonymous limit reached.** Sign in for 1,000 free calls/month.
+const cloud = tool(`**Context7 anonymous limit reached.** Sign in free for more API calls.
 
 1. **Plugins → Add → Add custom connector**
 2. Paste \`${new URL("/mcp/oauth", RESOURCE_URL).href}\`
