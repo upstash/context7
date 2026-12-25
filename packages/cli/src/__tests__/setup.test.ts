@@ -351,15 +351,22 @@ describe("TOML config", () => {
     await rm(tempDir, { recursive: true, force: true });
   });
 
-  test("buildTomlServerBlock includes http_headers", () => {
+  test("buildTomlServerBlock writes each table under its own key", () => {
     const block = buildTomlServerBlock("context7", {
       url: "https://mcp.context7.com/mcp",
-      headers: { CONTEXT7_API_KEY: "sk-test" },
+      http_headers: { CONTEXT7_API_KEY: "sk-test" },
     });
     expect(block).toContain("[mcp_servers.context7]");
     expect(block).toContain("[mcp_servers.context7.http_headers]");
     expect(block).toContain('CONTEXT7_API_KEY = "sk-test"');
     expect(block).not.toContain("headers =");
+
+    const grok = buildTomlServerBlock("context7", {
+      url: "https://mcp.context7.com/mcp",
+      headers: { Authorization: "Bearer sk-test" },
+    });
+    expect(grok).toContain("[mcp_servers.context7.headers]");
+    expect(grok).not.toContain("http_headers");
   });
 
   test("readTomlServerExists detects existing server", async () => {
@@ -429,7 +436,7 @@ describe("TOML config", () => {
     );
     await appendTomlServer(writable(path), "context7", {
       url: "https://mcp.context7.com/mcp",
-      headers: { "x-api-key": "sk-new" },
+      http_headers: { "x-api-key": "sk-new" },
     });
     const content = await readFile(path, "utf-8");
     expect(content).toContain('model = "gpt-5"');
@@ -547,13 +554,15 @@ describe("agent config integration", () => {
         "https://context7.internal.example/mcp"
       );
       expect(JSON.stringify(authenticated)).toContain("https://context7.internal.example/mcp");
+      // Codex names its header table http_headers.
+      const headerKey = agentName === "codex" ? "http_headers" : "headers";
       expect(authenticated).toMatchObject({
-        headers: { Authorization: "Bearer sk-test-123" },
+        [headerKey]: { Authorization: "Bearer sk-test-123" },
       });
 
       const anonymous = buildEntry(agent, noAuth, "http", "https://context7.internal.example/mcp");
       expect(JSON.stringify(anonymous)).toContain("https://context7.internal.example/mcp");
-      expect(anonymous).not.toHaveProperty("headers");
+      expect(anonymous).not.toHaveProperty(headerKey);
     }
   });
 
@@ -831,7 +840,7 @@ describe("agent config integration", () => {
       expect(entry).toEqual({
         type: "http",
         url: "https://mcp.context7.com/mcp",
-        headers: { Authorization: "Bearer sk-test-123" },
+        http_headers: { Authorization: "Bearer sk-test-123" },
       });
     });
 
