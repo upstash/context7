@@ -9,12 +9,10 @@ export function canonicalSkillUri(
   if (typeof uri !== "string") return undefined;
   try {
     const url = new URL(uri);
-    if (url.protocol !== "skill:" || url.search) return undefined;
-    if (url.hash) {
-      if (!dropFragment) return undefined;
-      url.hash = "";
-    }
-    return url.href;
+    if (url.protocol !== "skill:") return undefined;
+    if (dropFragment) url.hash = "";
+    // URL.search and URL.hash hide a bare ? or #, but href keeps the delimiter.
+    return /[?#]/.test(url.href) ? undefined : url.href;
   } catch {
     return undefined;
   }
