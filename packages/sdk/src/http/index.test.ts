@@ -100,6 +100,31 @@ describe("HttpClient error handling", () => {
     });
   });
 
+  test("retries without waiting for a retained response clone to be read", async () => {
+    vi.useFakeTimers();
+    const response = new Response("busy", { status: 503 });
+    const copy = response.clone();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(response)
+      .mockResolvedValueOnce(new Response("ok"));
+    const client = new HttpClient({
+      baseUrl: "https://example.com/api",
+      fetch: fetchMock,
+      retry: { retries: 1, backoff: () => 0 },
+      timeout: false,
+    });
+
+    const request = client.request({ method: "GET", path: ["search"] });
+    await vi.advanceTimersByTimeAsync(0);
+    const attemptsBeforeReadingCopy = fetchMock.mock.calls.length;
+
+    expect(await copy.text()).toBe("busy");
+    await expect(request).resolves.toEqual({ result: "ok", headers: undefined });
+    expect(response.bodyUsed).toBe(true);
+    expect(attemptsBeforeReadingCopy).toBe(2);
+  });
+
   test("honors Retry-After before retrying a rate-limited request", async () => {
     vi.useFakeTimers();
     const fetchMock = vi

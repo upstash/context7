@@ -155,7 +155,9 @@ export class HttpClient implements Requester {
         canRetry && this.retry.statuses.has(response.status) && attempt < this.retry.retries;
       if (!shouldRetry) return { response, metadata };
 
-      await response.body?.cancel().catch(() => undefined);
+      // With a cloned response, cancel() can stay pending until the other
+      // reader finishes. Release our branch without blocking the retry.
+      void response.body?.cancel().catch(() => undefined);
       await wait(
         retryDelay(this.retry.backoff(attempt), metadata.rateLimit?.retryAfter),
         abortState.signal
