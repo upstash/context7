@@ -1151,28 +1151,50 @@ describe("experimental tools", () => {
       }
     );
 
-    test.each(["control", "treatment"] as const)(
-      "gives submit-docs-feedback and the source tools the %s arm's up-front loading hint",
-      async (arm) => {
-        // Behind tool search, agents often skip loading the feedback tool after query-docs, so
-        // both arms load it up front. They call the source tools before the schema is there.
-        const transport = new StreamableHTTPClientTransport(new URL(`${abUrl}?experimental=1`), {
-          requestInit: { headers: { Authorization: `Bearer ${keyFor(arm)}` } },
+    test("keeps callers with experimental tools out of the test", async () => {
+      const everyTool = new StreamableHTTPClientTransport(new URL(`${abUrl}?experimental=1`), {
+        requestInit: { headers: { Authorization: `Bearer ${keyFor("treatment")}` } },
+      });
+      for (const [transport, instructions] of [
+        [everyTool, EXPERIMENTAL_INSTRUCTIONS],
+        [keyTransport("ctx7sk-exp-code-9"), serverInstructions({ codeTools: true })],
+      ] as const) {
+        await withTransport(transport, async (client) => {
+          expect(client.getInstructions()).toBe(instructions);
+          const { tools } = await client.listTools();
+          expect(tools.find((tool) => tool.name === "query-docs")?.description).toContain(
+            TOOL_SUMMARIES.queryDocs
+          );
+          requests.length = 0;
+          await client.callTool({
+            name: "resolve-library-id",
+            arguments: { query: "app router", libraryName: "Next.js" },
+          });
+          const apiCall = requests.find((request) => request.path === "/v2/libs/search");
+          expect(apiCall).toBeDefined();
+          expect(apiCall?.headers["x-context7-instructions-assertion"]).toBeUndefined();
         });
-        const tools = await withTransport(
-          transport,
-          async (client) => (await client.listTools()).tools
-        );
-        const alwaysLoad = (name: string) =>
-          tools.find((t) => t.name === name)?._meta?.["anthropic/alwaysLoad"];
-        for (const name of ["submit-docs-feedback", "grep-code", "glob-code", "read-code"]) {
-          expect(alwaysLoad(name), name).toBe(true);
-        }
-        for (const name of ["find-symbol", "get-upgrade-guide", "diff-code"]) {
-          expect(alwaysLoad(name), name).toBeUndefined();
-        }
       }
-    );
+    });
+
+    test("gives submit-docs-feedback and the source tools the up-front loading hint", async () => {
+      // Behind tool search, agents often skip loading the feedback tool after query-docs, and
+      // call the source tools before the schema is there.
+      const { tools } = await withTransport(
+        new StreamableHTTPClientTransport(new URL(`${abUrl}?experimental=1`), {
+          requestInit: { headers: { Authorization: "Bearer ctx7sk-ab-loading" } },
+        }),
+        (client) => client.listTools()
+      );
+      const alwaysLoad = (name: string) =>
+        tools.find((t) => t.name === name)?._meta?.["anthropic/alwaysLoad"];
+      for (const name of ["submit-docs-feedback", "grep-code", "glob-code", "read-code"]) {
+        expect(alwaysLoad(name), name).toBe(true);
+      }
+      for (const name of ["find-symbol", "get-upgrade-guide", "diff-code"]) {
+        expect(alwaysLoad(name), name).toBeUndefined();
+      }
+    });
 
     test("marks tools/list private while the test runs", async () => {
       expect(await toolsListCacheScope(keyTransport(keyFor("treatment")))).toBe("private");
