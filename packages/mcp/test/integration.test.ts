@@ -1852,7 +1852,9 @@ describe("experimental tools", () => {
       expect(names).toContain("submit-docs-feedback");
       expect(names).not.toContain("grep-code");
       const sent = requests.find((request) => request.path === "/v2/feedback");
-      expect(sent?.headers["x-context7-default-tools"]).toBe("submit-docs-feedback");
+      expect(decryptClientIpAssertion(String(sent?.headers["x-context7-default-tools"]))).toBe(
+        "submit-docs-feedback"
+      );
       expect(sent?.headers["x-context7-experimental"]).toBeUndefined();
 
       // The URL refuses the rollout, for callers without an account too.

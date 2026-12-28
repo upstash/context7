@@ -153,7 +153,9 @@ export function generateHeaders(context: ClientContext): Record<string, string> 
   }
   if (context.experimentalTools?.size) {
     if (context.toolsByDefault) {
-      headers["X-Context7-Default-Tools"] = [...context.experimentalTools].join(",");
+      // Sealed (tag `t1`), so the app counts only callers this server put in a rollout.
+      const assertion = sealMcpAssertion("t1", [...context.experimentalTools].join(","));
+      if (assertion) headers["X-Context7-Default-Tools"] = assertion;
     } else {
       headers["X-Context7-Experimental"] = "1";
     }

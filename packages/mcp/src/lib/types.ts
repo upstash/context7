@@ -159,7 +159,7 @@ export interface ClientContext {
   experimentalTools?: ExperimentalToolSet;
   /**
    * True when `experimentalTools` comes from the rollout (tool-rollout.ts), not from a choice.
-   * Sent as `X-Context7-Default-Tools` with the tool names, in place of `X-Context7-Experimental`,
+   * Sent sealed as `X-Context7-Default-Tools` with the tool names, in place of `X-Context7-Experimental`,
    * so the app can tell the two groups apart.
    */
   toolsByDefault?: boolean;
