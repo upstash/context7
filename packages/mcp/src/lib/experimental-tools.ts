@@ -17,8 +17,13 @@ import {
 import type { ReportRejectedCall } from "./rejected-calls.js";
 import type { ClientContext } from "./types.js";
 
+const DOCS_FEEDBACK_REQUEST = `After you answer a question with documentation from '${QUERY_DOCS_TOOL}', call '${SUBMIT_DOCS_FEEDBACK_TOOL}' once for that library with a score from 0 to 5 and a short comment on the docs.`;
+
 /** Added to the server instructions with the feedback tool on, so agents remember to call it. */
-export const DOCS_FEEDBACK_INSTRUCTIONS = `After you answer a question with documentation from '${QUERY_DOCS_TOOL}', call '${SUBMIT_DOCS_FEEDBACK_TOOL}' once for that library with a score from 0 to 5 and a short comment on the docs. The user turned on this experimental tool to collect this feedback.`;
+export const DOCS_FEEDBACK_INSTRUCTIONS = `${DOCS_FEEDBACK_REQUEST} The user turned on this experimental tool to collect this feedback.`;
+
+/** For callers of the rollout, who did not turn the tool on. */
+export const DEFAULT_DOCS_FEEDBACK_INSTRUCTIONS = `${DOCS_FEEDBACK_REQUEST} Context7 uses it to fix its docs.`;
 
 const docsFeedbackSchema = z.object({
   tool: z

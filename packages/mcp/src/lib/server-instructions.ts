@@ -9,7 +9,10 @@ import {
   type ExperimentalToolSet,
 } from "./tool-names.js";
 import { CODE_TOOLS_INSTRUCTIONS } from "./code-tools.js";
-import { DOCS_FEEDBACK_INSTRUCTIONS } from "./experimental-tools.js";
+import {
+  DEFAULT_DOCS_FEEDBACK_INSTRUCTIONS,
+  DOCS_FEEDBACK_INSTRUCTIONS,
+} from "./experimental-tools.js";
 
 /**
  * Codex shows only the first line of a deferred server's instructions, cut at 250 characters, so
@@ -136,14 +139,18 @@ export function serverInstructions(
   options: {
     base?: string;
     codeTools?: boolean;
-    feedbackRequest?: boolean;
+    /** `default` when the caller did not turn the feedback tool on itself. */
+    feedbackRequest?: boolean | "default";
   } = {}
 ): string {
   const base = options.base ?? SERVER_INSTRUCTIONS;
   return [
     options.codeTools ? withCodeToolsFirstLine(base) : base,
     options.codeTools && CODE_TOOLS_INSTRUCTIONS,
-    options.feedbackRequest && DOCS_FEEDBACK_INSTRUCTIONS,
+    options.feedbackRequest &&
+      (options.feedbackRequest === "default"
+        ? DEFAULT_DOCS_FEEDBACK_INSTRUCTIONS
+        : DOCS_FEEDBACK_INSTRUCTIONS),
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -155,7 +162,9 @@ export function sessionInstructions(
   {
     instructions: base,
     allowExperimentalGuide,
-  }: Pick<InstructionsSessionConfig, "instructions" | "allowExperimentalGuide">
+  }: Pick<InstructionsSessionConfig, "instructions" | "allowExperimentalGuide">,
+  /** True when the rollout gave the tools, not the user. */
+  byDefault = false
 ): string {
   if (allowExperimentalGuide && EXPERIMENTAL_TOOL_NAMES.every((name) => enabled.has(name))) {
     return EXPERIMENTAL_INSTRUCTIONS;
@@ -164,6 +173,6 @@ export function sessionInstructions(
     base:
       allowExperimentalGuide && enabled.has(GET_UPGRADE_GUIDE_TOOL) ? UPGRADE_INSTRUCTIONS : base,
     codeTools: enabled.has(CODE_TOOLS),
-    feedbackRequest: enabled.has(SUBMIT_DOCS_FEEDBACK_TOOL),
+    feedbackRequest: enabled.has(SUBMIT_DOCS_FEEDBACK_TOOL) && (byDefault ? "default" : true),
   });
 }

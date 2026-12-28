@@ -20,7 +20,7 @@ import {
 import { queryDocsDescription, resolveLibraryIdDescription } from "./tool-descriptions.js";
 import { recordInstructionRequest } from "./telemetry-runtime.js";
 import type { InstructionsArm, InstructionsVariant } from "./types.js";
-import { envelopeClientInfo } from "./utils.js";
+import { messageClientName } from "./utils.js";
 
 /**
  * Server-side A/B test of the server instructions on the hosted endpoint.
@@ -517,11 +517,7 @@ export function createInstructionsExperiment(
       if (!arm) return;
       const message = findJsonRpcMessage(body, INSTRUCTION_METHODS);
       if (!message) return;
-      // Legacy initialize sends clientInfo; modern requests send it in the _meta envelope.
-      const name = (message.params?.clientInfo as { name?: unknown } | undefined)?.name;
-      const clientName =
-        (typeof name === "string" ? name : envelopeClientInfo(message.params?._meta)?.ide) ??
-        fallbackClient;
+      const clientName = messageClientName(message.params) ?? fallbackClient;
       recordInstructionRequest(arm.variant, clientName);
       ensureDefinition();
       queueExposure(arm, clientName);
