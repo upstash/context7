@@ -1881,6 +1881,29 @@ describe("experimental tools", () => {
     }
   });
 
+  test("marks an anonymous caller's list private while a rollout is active, also outside it", async () => {
+    const start = () =>
+      startHttpChild({ environment: { ...childEnv, MCP_AUTH_ENFORCEMENT: "observe" }, port: 0 });
+    const list = async (url: string) => ({
+      scope: await toolsListCacheScope(new StreamableHTTPClientTransport(new URL(url))),
+      names: await withTransport(new StreamableHTTPClientTransport(new URL(url)), async (client) =>
+        (await client.listTools()).tools.map((tool) => tool.name)
+      ),
+    });
+    const without = await start();
+    feedbackPercent = 100;
+    const active = await start().finally(() => (feedbackPercent = 0));
+    try {
+      expect((await list(without.url)).scope).toBe("public");
+      const outside = await list(`${active.url}?experimental=0`);
+      expect(outside.names).not.toContain("submit-docs-feedback");
+      expect(outside.scope).toBe("private");
+    } finally {
+      without.child.kill();
+      active.child.kill();
+    }
+  });
+
   test.each([undefined, "unknown-tool", "submit-docs-feedback"])(
     "keeps the feedback without attribution for tool %s",
     async (tool) => {

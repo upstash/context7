@@ -1,13 +1,16 @@
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
+import { clientKind } from "./auth/client.js";
 import { capAddress } from "./auth/quota-discovery.js";
 import { credentialOwner } from "./credential-owner.js";
 import { createSnapshotPoller, POLL_MS } from "./snapshot-poller.js";
 import {
   EXPERIMENTAL_TOOL_NAMES,
   experimentalToolsFrom,
+  SUBMIT_DOCS_FEEDBACK_TOOL,
   type ExperimentalTool,
 } from "./tool-names.js";
+import type { ClientContext } from "./types.js";
 
 /**
  * The share of the hosted server's callers that get an experimental tool without turning it on.
@@ -22,7 +25,8 @@ interface Rollout {
   /**
    * Every user and API key that must get no tool: Enterprise and on-premise callers, and opt-outs.
    * This server cannot tell a caller's plan, so the app must list them all, and it answers an
-   * error rather than a list without them.
+   * error rather than a list without them. An API key made in the last minute or so is not in it
+   * yet, and a session keeps the tools it listed.
    */
   excluded: ReadonlySet<string>;
 }
@@ -81,7 +85,9 @@ export const rolloutUnitId = (identity: string) => digestOf(identity).toString("
 
 /**
  * A stable identity: the user or the API key, else the address of an anonymous caller. A
- * credential that names no Context7 user (Entra, Vercel Marketplace) has none.
+ * credential that names no Context7 user (Entra, Vercel Marketplace) has none. An anonymous caller
+ * whose address changes, or who signs in, can lose a tool that its session listed; a call to it
+ * then answers that the tool is not found.
  */
 function identityOf({ apiKey, clientIp }: { apiKey?: string; clientIp?: string }) {
   if (apiKey) {
@@ -104,14 +110,26 @@ function currentRollout(): Rollout | undefined {
 /** Whether callers get different tool lists because of a rollout, so no list may be shared. */
 export const toolRolloutActive = () => currentRollout() !== undefined;
 
+/**
+ * Codex asks its user to approve each feedback call, and `codex exec` can fail on it, so only
+ * people who turned the tool on get it there.
+ */
+const unsuitable = (tool: ExperimentalTool, client?: string) =>
+  tool === SUBMIT_DOCS_FEEDBACK_TOOL && clientKind(client) === "codex";
+
 /** The experimental tools the caller gets by default, with the tools they need. */
-export function rolloutTools(caller: { apiKey?: string; clientIp?: string }): ExperimentalTool[] {
+export function rolloutTools(
+  caller: Pick<ClientContext, "apiKey" | "clientIp" | "clientInfo">
+): ExperimentalTool[] {
   const rollout = currentRollout();
   const identity = rollout && identityOf(caller);
   if (!identity || rollout.excluded.has(rolloutUnitId(identity))) return [];
   return experimentalToolsFrom(
     [...rollout.percents]
-      .filter(([tool, percent]) => rolloutBucket(tool, identity) < percent)
+      .filter(
+        ([tool, percent]) =>
+          rolloutBucket(tool, identity) < percent && !unsuitable(tool, caller.clientInfo?.ide)
+      )
       .map(([tool]) => tool)
   );
 }

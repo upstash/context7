@@ -90,6 +90,13 @@ test("diff-code brings the code tools, and unknown tools are skipped", async () 
   expect(rolloutTools({ clientIp: IP })).toEqual(["code-tools", "diff-code"]);
 });
 
+test("never gives Codex the feedback tool, only the others", async () => {
+  await poll({ [FEEDBACK]: 100, "get-upgrade-guide": 100 });
+  const tools = (ide: string) => rolloutTools({ apiKey: "ctx7sk-one", clientInfo: { ide } });
+  expect(tools("codex-mcp-client")).toEqual(["get-upgrade-guide"]);
+  expect(tools("claude-code")).toContain(FEEDBACK);
+});
+
 test("leaves out the callers the app excludes", async () => {
   await poll({ [FEEDBACK]: 100 }, [rolloutUnitId(`key:${apiKeyHash("ctx7sk-out")}`)]);
   expect(rolloutTools({ apiKey: "ctx7sk-out" })).toEqual([]);
