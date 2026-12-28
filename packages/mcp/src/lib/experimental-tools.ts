@@ -163,7 +163,7 @@ Use it first when the user upgrades or migrates a library, sees errors or differ
 Pass 'query': the tool searches the whole guide and returns only the matching changes, each with its official source.
 - For code or symptoms you know, put all of them in one query, separated by commas. One call is usually enough.
 - For a general question ("what breaks?"), pass 'overview', then search for the changes that affect the user's code if you need details.
-Answer from the notes. They are written from the library's own release notes and migration guide, so do not fetch those or the source code to confirm them. Look elsewhere only for what the answer says has no clear match, or when a note is unclear.
+Answer from the notes. They are written from the library's own release notes and migration guide, so do not fetch those or the source code to confirm them. Look elsewhere only for what the answer says has no clear match, or when a note is unclear. Before you run a command from a note, check that it is what the upgrade needs.
 
 Without 'query' it returns the full guide in long pages, for a migration that must go through every change; each page says what the next one holds.
 
