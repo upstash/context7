@@ -1,34 +1,51 @@
 ---
-title: Context7 Agent
-description: Turn the gaps in your docs into pull requests
+title: Improve
+description: See what is wrong in your docs and fix it with your own agent
 ---
 
-The Context7 Agent turns the gaps that the benchmark finds in your docs into docs fixes. It works from your GitHub repository and opens a pull request for every change, so you review each one.
+Improve lists the problems that Context7 found in your docs, grouped by docs page. Fix them yourself, or connect your coding agent and let it work through the list.
 
-Open the library in [Library Owners](https://context7.com/owners) and select the **Gaps** tab.
+Open the library in [Library Owners](https://context7.com/owners) and select the **Improve** tab. For a Docs7 site linked to this library, the same list is on the site's **Improve** tab.
 
-## Gaps
+## Where issues come from
 
-The **Gaps** card lists what the benchmark found missing from your docs in the last 30 days and is still open. Each gap shows its benchmark score, a short title, the source file, and when it was found. Hover over the title to read the whole gap.
+| Source | What it reports |
+| --- | --- |
+| **Benchmark** | Information that was missing when the benchmark asked questions about your library. |
+| **Agent feedback** | Problems that coding agents reported after they used your docs. Context7 checks each report against your docs before it shows it. |
 
-## Fix a gap
+Agent feedback is a short summary that Context7 writes. The list never shows an agent's comment or a user's question.
 
-Select **Fix** on a gap. The agent checks the gap against the repository, edits the docs, and opens a pull request for that one gap. While it runs, the gap shows **Running**. When the pull request is open, the gap shows a link to it.
+## Read the list
 
-The agent runs only when you select **Fix**. It does not run on its own.
+Select an issue to see its details. Issues are grouped by docs page. Two groups have no page:
 
-Fix needs a library from a GitHub repository, and only owners and admins of the teamspace can run it.
+- **New page needed**: Context7 could not identify a suitable page. The fix is often a new page, but check first whether one of your pages covers the topic.
+- **Page not known**: the check of an older report did not record a page. The fix can belong on a page you already have.
 
-If the library has no Docs7 site yet, the first Fix connects the repository to Docs7 for the agent only. Docs7 does not build or host a site for it. The connection counts toward the 10-site limit on Docs7 Free. See [Plans & Pricing](/docs7/plans).
+Use the filters to show open, resolved, or ignored issues, or issues from one source.
 
-## Activity
+An open issue stays in the list for up to 90 days after its last report. Agent feedback, in any status, can leave earlier: Context7 shows it only while its last check against your docs is at most 35 days old.
 
-The **Activity** card below the gaps lists the agent's runs, newest first, with how many of their pull requests are open, merged, and closed. A run that needed no change says so.
+## Resolve or ignore an issue
 
-The agent works with a monthly allowance for each site. It resets at the start of each month. See [Plans & Pricing](/docs7/plans).
+Owners and admins of the teamspace can update an issue:
 
-## Safety and scope
+- **Mark as resolved** when you fixed the docs.
+- **Ignore** when you do not plan to change the docs.
 
-Agent runs receive read access to the connected repository. The agent can read repository source to check a documentation change, but trusted Docs7 code publishes the resulting files through GitHub.
+Context7 records your decision and does not check the docs. If agents report the same problem after you resolved it, the issue opens again and shows **Reported again**. An ignored problem can also come back as a new issue when an agent reports it for a different question.
 
-Changes are limited to the configured docs path. When the docs path is the repository root, Docs7 still blocks common application paths, package manifests, lockfiles, `.github`, and `.git` from agent changes.
+## Fix issues with your agent
+
+Select **Connect your agent** for the setup steps of Claude Code, Codex, Cursor, VS Code, or another MCP client. Your agent then reads the issues, fixes the docs in your repository, and marks each issue as resolved. See [Context7 Admin MCP](/howto/admin-mcp#improve-documentation).
+
+To use the issues without an MCP client, select **Copy as Markdown** and paste them into your agent, or call the API. The **API** option of **Connect your agent** shows the requests.
+
+## The Context7 Agent
+
+A site that already runs the Context7 Agent daily or weekly keeps its schedule until you turn it off in the library's **Settings** tab. You cannot turn a schedule back on or add one to another site.
+
+The agent picks up benchmark issues on its own and opens a pull request on your repository only when it changes the docs. An issue it settles leaves the list as soon as the run finishes, before anyone merges the pull request, so review and merge it on GitHub. It works with a monthly allowance for each site.
+
+The agent has read access to the connected repository, and Docs7 publishes its changes through GitHub. Changes are limited to the configured docs path. When the docs path is the repository root, Docs7 still blocks common application paths, package manifests, lockfiles, `.github`, and `.git`.

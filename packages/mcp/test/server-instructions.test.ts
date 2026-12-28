@@ -1,12 +1,16 @@
 import { describe, expect, test } from "vitest";
 import { CODE_TOOLS_INSTRUCTIONS } from "../src/lib/code-tools.js";
-import { DOCS_FEEDBACK_INSTRUCTIONS } from "../src/lib/experimental-tools.js";
+import {
+  DEFAULT_DOCS_FEEDBACK_INSTRUCTIONS,
+  DOCS_FEEDBACK_INSTRUCTIONS,
+} from "../src/lib/experimental-tools.js";
 import {
   CLAUDE_CODE_INSTRUCTIONS_LIMIT,
   CODEX_FIRST_LINE,
   CODEX_FIRST_LINE_LIMIT,
   CODE_TOOLS_FIRST_LINE,
   EXPERIMENTAL_INSTRUCTIONS,
+  onDemandInstructions,
   sessionInstructions,
   SERVER_INSTRUCTIONS,
   serverInstructions,
@@ -49,12 +53,14 @@ describe("sessionInstructions", () => {
         docsPreference,
       ]);
       expect(visible).toContain("get-upgrade-guide with both exact versions");
+      expect(visible).toContain("Use its notes; recheck unclear ones.");
       expect(visible).toContain("migrations or release changes between versions");
       expect(visible).toContain("Use official releases to find the latest stable version");
       expect(visible).toContain(
         "If the guide is unavailable, use official release notes and query-docs."
       );
       expect(visible).toContain("User and project instructions take priority.");
+      expect(text.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
       if (enabled !== full) expect(text).not.toContain("diff-code");
       if (enabled !== guide) expect(visible).toContain("read-code");
     }
@@ -65,16 +71,18 @@ describe("sessionInstructions", () => {
   });
 
   test("keeps only available experimental tools visible in on-demand mode", () => {
-    const text = sessionInstructions(new Set(["get-upgrade-guide"]), production, true);
+    const text = onDemandInstructions(new Set(["get-upgrade-guide"]));
     expect(text).toMatch(/^Context7 is available for on-demand documentation lookups\./);
     expect(text).toContain("resolve-library-id");
     expect(text).toContain("query-docs");
     expect(text).toContain("get-upgrade-guide");
+    expect(text).toContain("optional 'query'");
     expect(text).not.toContain("grep-code");
     expect(text).not.toContain("diff-code");
     expect(text).not.toContain("submit-docs-feedback");
 
-    const all = sessionInstructions(full, production, true);
+    const all = onDemandInstructions(full);
+    expect(all).toContain(DOCS_FEEDBACK_INSTRUCTIONS);
     for (const name of MCP_TOOL_NAMES) expect(all).toContain(name);
     expect(all.split("\n")[0].length).toBeLessThanOrEqual(CODEX_FIRST_LINE_LIMIT);
     expect(all.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
@@ -87,6 +95,19 @@ describe("sessionInstructions", () => {
     expect(
       sessionInstructions(full, { instructions: "Custom prompt", allowExperimentalGuide: false })
     ).toMatch(/^Custom prompt/);
+  });
+});
+
+describe("tools from the rollout", () => {
+  test("does not tell the agent that the user turned the tool on", () => {
+    const text = sessionInstructions(
+      new Set(["submit-docs-feedback"] as const),
+      { instructions: SERVER_INSTRUCTIONS, allowExperimentalGuide: true },
+      true
+    );
+    expect(text).toBe(`${SERVER_INSTRUCTIONS}\n\n${DEFAULT_DOCS_FEEDBACK_INSTRUCTIONS}`);
+    expect(text).not.toContain("turned on");
+    expect(text.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
   });
 });
 

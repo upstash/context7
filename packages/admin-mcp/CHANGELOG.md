@@ -1,5 +1,15 @@
 # @upstash/context7-admin-mcp
 
+## 0.1.6
+
+### Patch Changes
+
+- 65169f9: Read client names with spaces from the user agent, as the Context7 MCP server does.
+- 2c64c49: Let `resolve_library_issue` and `ignore_library_issue` take the `revision` of the listed issue, so a decision covers exactly the reports the issue counted.
+- 2208b8e: Add `list_library_issues`, `resolve_library_issue` and `ignore_library_issue` for documentation issues in Improve.
+- 935487b: Stop naming the Fix button of Library Owners, which was removed: the Context7 Agent fixes benchmark issues only on a schedule that a site already has.
+- 6b7f8d0: Describe the Improve tab in the server instructions and tool descriptions in place of the Gaps tab.
+
 ## 0.1.5
 
 ### Patch Changes

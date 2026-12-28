@@ -49,7 +49,11 @@ import {
 } from "./lib/instructions-experiment.js";
 import { aliasArgs, GLOBAL_ALIASES, QUERY_DOCS_ALIASES } from "./lib/tool-args.js";
 import { registerExperimentalTools } from "./lib/experimental-tools.js";
-import { ON_DEMAND_TOOL_SUMMARIES, sessionInstructions } from "./lib/server-instructions.js";
+import {
+  ON_DEMAND_TOOL_SUMMARIES,
+  onDemandInstructions,
+  sessionInstructions,
+} from "./lib/server-instructions.js";
 import { queryDocsDescription, resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
 import { endHeldTaskPolls, TASKS_EXTENSION } from "./lib/code-task.js";
 import { installProcessShutdown } from "./lib/process-shutdown.js";
@@ -85,6 +89,7 @@ import {
 } from "./lib/team-skills-snapshot.js";
 import { flushTeamSkillsUsage } from "./lib/team-skills-usage.js";
 import { startAppSync } from "./lib/app-sync.js";
+import { rolloutTools, toolRolloutActive } from "./lib/tool-rollout.js";
 import { parseOAuthAudienceEnforcement } from "./lib/oauth-audience.js";
 
 /** Default HTTP server port */
@@ -109,6 +114,11 @@ function isEnabledFlag(value: unknown): boolean {
 /** `?experimental=1` turns on every experimental tool; `?research_preview=1` is its old name. */
 function experimentalFromQuery(query: express.Request["query"]): boolean {
   return isEnabledFlag(query.experimental) || isEnabledFlag(query.research_preview);
+}
+
+/** `?experimental=0` keeps the caller out of tool rollouts, also without an account. */
+function rolloutRefused(query: express.Request["query"]): boolean {
+  return query.experimental === "0" || query.experimental === "false";
 }
 
 // Parse CLI arguments using commander
@@ -203,6 +213,18 @@ let stdioClientInfo: { ide?: string; version?: string } | undefined;
 // One session ID per stdio process.
 let stdioSessionId: string | undefined;
 let stdioExperimentalTools: ExperimentalToolSet;
+
+/**
+ * Logs a refused code tool call on the hosted server, so wrong arguments that agents often send
+ * show up. Over stdio, stderr belongs to the user's client.
+ */
+function logRejectedCodeCall(tool: string, problems: string[]): void {
+  const ctx = requestContext.getStore();
+  if (!ctx) return;
+  console.error(
+    `Rejected ${tool} call: ${problems.join(",")} userAgent=${userAgentLabel(ctx.clientInfo)}`
+  );
+}
 
 /**
  * Get the effective client context
@@ -308,6 +330,7 @@ function createMcpServer(
     context?.offerAccountLinking !== undefined ||
     signedIn ||
     enabled.size > 0 ||
+    toolRolloutActive() ||
     session.privateLists
       ? PRIVATE_CACHE_HINT
       : STATIC_CACHE_HINT;
@@ -346,7 +369,9 @@ function createMcpServer(
       "resources/templates/list": STATIC_CACHE_HINT,
       "server/discover": callerHint,
     },
-    instructions: sessionInstructions(enabled, session, onDemand),
+    instructions: onDemand
+      ? onDemandInstructions(enabled)
+      : sessionInstructions(enabled, session, context?.toolsByDefault),
   };
   const server = mcpInstrumentation
     ? mcpInstrumentation.createServer(serverInfo, serverOptions, mcpContext)
@@ -444,7 +469,13 @@ function createMcpServer(
     withQuotaSignIn(server, getClientContext, fetchLibraryContext, stdio.login)
   );
 
-  registerExperimentalTools(server, getClientContext, enabled, session.toolMeta);
+  registerExperimentalTools(
+    server,
+    getClientContext,
+    enabled,
+    session.toolMeta,
+    logRejectedCodeCall
+  );
 
   return server;
 }
@@ -641,7 +672,6 @@ async function main() {
           mcpEndpoint: endpoint,
           plugin,
           transport: "http",
-          instructionsArm: instructionsExperiment.assign({ apiKey }),
         };
         // Count an exposure only when the SDK answered the request, not for a 406 or 500.
         res.once("finish", () => {
@@ -661,7 +691,17 @@ async function main() {
             : isSnapshotEnabled()
               ? snapshotExperimentalTools(apiKey)
               : await fetchExperimentalTools(context);
-        context.experimentalTools = new Set(choice);
+        // A caller without a choice of its own can get tools from the rollout.
+        const byDefault =
+          req.method === "POST" && choice.length === 0 && !rolloutRefused(req.query)
+            ? rolloutTools(context, filteredBody.body)
+            : [];
+        context.experimentalTools = new Set([...choice, ...byDefault]);
+        context.toolsByDefault = byDefault.length > 0;
+        // Experimental tools come with instructions of their own, so their users are not in the test.
+        if (context.experimentalTools.size === 0) {
+          context.instructionsArm = instructionsExperiment.assign({ apiKey });
+        }
         // The caller's teamspace, from the in-memory snapshot: its skills are listed next to
         // context7-mcp. Over stdio, or without the snapshot, there is none.
         context.teamMember = req.method === "POST" ? teamMemberOf(apiKey) : undefined;

@@ -1,6 +1,6 @@
 import { bearerChallenge } from "../mcp-http-auth.js";
 import { RESOURCE_URL } from "../constants.js";
-import { clientKind, type SignInClient } from "./client.js";
+import { atLeast, clientKind, type SignInClient } from "./client.js";
 import { LIMIT } from "./quota.js";
 
 export type QuotaSignIn = { kind: "http" } | { kind: "tool"; challenge: boolean; message: string };
@@ -24,14 +24,6 @@ const codex = tool(
   `${LIMIT} Choose Reconnect if shown. Codex CLI only: type \`/mcp login context7\` in the current chat. T3 Code or other clients without that command: run \`codex mcp login context7\` in a terminal on the machine running Codex. For remote Codex, add \`--no-browser\` to the terminal command. Approve in your browser, then retry. If T3 Code still reports the limit, use “Restart agent session” in the command palette and reply “retry” in the same thread. ${serverHint}`,
   true
 );
-
-function atLeast(version: string | undefined, minimum: string) {
-  return (
-    typeof version === "string" &&
-    /^\d+\.\d+\.\d+$/.test(version) &&
-    version.localeCompare(minimum, "en", { numeric: true }) >= 0
-  );
-}
 
 function claudeCode(version?: string) {
   // Earlier versions only offer the interactive menu.
@@ -65,6 +57,7 @@ const policies: Record<SignInClient["kind"], SignInPolicy> = {
     hosted: ({ version }) => (atLeast(version, "2.4.3") ? http : tool(fallback)),
     local: "auto-or-link",
   },
+  "copilot-cli": { hosted: () => http },
   chatgpt: { hosted: () => tool(fallback, true) },
   "oh-my-pi": { hosted: () => tool(fallback, true) },
   antigravity: { local: "link" },

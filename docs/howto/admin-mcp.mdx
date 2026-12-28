@@ -66,7 +66,7 @@ One OAuth connection reaches every teamspace you are a member of, with your role
 
 - Library ids take `/owner/repo`, `owner/repo`, or a `context7.com` library URL.
 - Long jobs (library parse, Docs7 build, Ask crawl): call `get_library`, `docs7_get_deployment` or `ask_get_site` with `wait: true`. The server waits up to about 25 seconds for a final state.
-- The Context7 Agent runs only when someone selects **Fix** on a gap in Library Owners. This server reads its runs and does not start them.
+- The Context7 Agent fixes benchmark issues only on the schedule of a site that already has one. This server reads its runs, including setup runs started in the Docs7 dashboard and older Fix runs, and does not start them.
 
 | Group     | Tools                                                                                                                                                                                                                                                                                                                                                                                |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -94,7 +94,7 @@ To update an issue, provide the same `library_id` and its `issue_id` to `resolve
 
 Optional inputs:
 
-- `private: true` adds a repository as a private source (owner or admin, paid plan). The GitHub, GitLab or Bitbucket account must be connected in the dashboard first.
+- `private: true` adds a repository as a private source (owner or admin, paid plan). The GitHub, GitLab or Bitbucket account must be connected in the dashboard first. A repository the Git host shows as public is refused with `400 repository_not_private`: add it without `private`.
 - `generate_docs: true` generates docs from the source of a private repository.
 - `website_base_url` limits a website crawl to pages under that URL.
 

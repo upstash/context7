@@ -17,7 +17,7 @@ Select a library to open its page. It has these tabs:
 | --- | --- |
 | **Overview** | Requests in the last 30 days, the benchmark score, open gaps, agent pull requests, and the status of the verified badge, Docs7 site, and chat widget. |
 | **Metrics** | Page views, API and MCP requests over time, the topics users ask for, and where requests come from. |
-| **Gaps** | What the benchmark found missing from your docs, and a **Fix** action for each gap. See [Context7 Agent](/docs7/agent). |
+| **Improve** | What the benchmark and coding agents found wrong in your docs, grouped by page. Fix the issues yourself or with your own agent. See [Improve](/docs7/agent). |
 | **Ask** | The Ask site of the library. See [Ask](#ask). |
 | **Docs7** | The library's [Docs7](/docs7/overview) site: its builds, traffic, build settings, and custom domain. |
 | **Insights** | What agents report about your docs through the MCP server: how many reports, the average score, scores by agent, the issue types, and the doc gaps agents name. Below that, how agents use the library, updated weekly once it has at least 20 clients a week: which other libraries the same clients ask about, the products and platforms they name next to it, and the topics they look up. An info icon on each list explains its numbers. It never shows the agents' comments or users' queries. See [Documentation feedback](/howto/experimental-tools#documentation-feedback). |
@@ -32,13 +32,15 @@ Claim your library to manage it in Library Owners. On the Library Owners page, s
 - If you have not connected GitHub, Context7 asks you to connect it first.
 - The **From your GitHub account, you may own** list shows public repositories you can push to through the Context7 GitHub App. Select **Claim** for a repository that is on Context7, or **Add and claim** for one that is not on Context7 yet.
 
+When your teamspace owns a library in a GitHub account, the page also shows a **N of your libraries are unclaimed** card above the list. It names unclaimed public GitHub libraries on Context7 in that same account that agents asked for in the last 30 days, most requested first, with each library's 30-day agent requests. Select **Claim**, or **Review all N** to see up to the 100 most requested. The × closes the card for this browser and teamspace until more libraries are suggested.
+
 You can also claim a library with a `context7.json` file or from your website. A private repository needs no claim: the teamspace that adds it owns it. See [Claim Your Library](/howto/claiming-libraries).
 
 After the claim, the library page shows **Get set up**: choose what to index, index the docs, and run the first benchmark.
 
 ## Ask
 
-Ask gives your docs site a search endpoint for the AI agents that read it. On the library's **Ask** tab, enter the address of your docs site and select **Add site**. Then add the verification tag to the head of your pages and the short note that agents read, or paste the setup prompt into your coding agent. Context7 checks the page for both.
+Ask gives your docs site a search endpoint for the AI agents that read it. On the library's **Ask** tab, enter the address of your docs site and select **Add site**. Then add the verification tag to the head of your pages and the short note that agents read, or paste the setup prompt into your coding agent. Context7 checks the page for both. Once the site is verified, owners and admins can select **Remove site** under it to remove it and free the slot; the tab then offers **Add site** again.
 
 A site added on the Ask tab of a public library answers from that library. The tab then shows which agents ask your site, the questions that found nothing, and the questions agents repeat most.
 

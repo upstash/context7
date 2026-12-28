@@ -81,6 +81,8 @@ export type CodeRequest = {
   before_context?: number;
   after_context?: number;
   word_regexp?: boolean;
+  only_matching?: boolean;
+  invert_match?: boolean;
   multiline?: boolean;
   multiline_dotall?: boolean;
   include_owner?: boolean;
@@ -155,6 +157,12 @@ export interface ClientContext {
    * `X-Context7-Code-Tools: 1` too.
    */
   experimentalTools?: ExperimentalToolSet;
+  /**
+   * True when `experimentalTools` comes from the rollout (tool-rollout.ts), not from a choice.
+   * Sent sealed as `X-Context7-Default-Tools` with the tool names, in place of `X-Context7-Experimental`,
+   * so the app can tell the two groups apart.
+   */
+  toolsByDefault?: boolean;
   /** The caller's arm in the server instructions A/B test; sent on API calls (see encryption.ts). */
   instructionsArm?: InstructionsArm;
   /** The caller in its teamspace (`teamMemberOf`), whose skills are served next to context7-mcp. */

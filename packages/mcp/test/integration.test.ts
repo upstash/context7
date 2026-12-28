@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/client";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/client/stdio";
@@ -123,6 +123,8 @@ const teamSkillsUsageReports: {
 }[] = [];
 let stubServer: http.Server;
 let hostedShare = 50;
+/** The docs feedback percentage of the tool rollout that the stub answers. */
+let feedbackPercent = 0;
 let childEnv: Record<string, string>;
 let httpChild: ChildProcess;
 let httpUrl: string;
@@ -252,6 +254,17 @@ function startStubApi(): Promise<string> {
     if (apiPath === "/internal/mcp/lazy-auth") {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ hosted: hostedShare }));
+      return;
+    }
+    if (apiPath === "/internal/mcp/tool-rollout") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          version: String(feedbackPercent),
+          percents: { "submit-docs-feedback": feedbackPercent, "a-newer-tool": 100 },
+          excluded: [],
+        })
+      );
       return;
     }
     if (apiPath === "/internal/mcp/experimental-tools-snapshot") {
@@ -703,14 +716,18 @@ describe("HTTP shutdown", () => {
   });
 });
 
-async function connect(transportKind: "http" | "stdio", era: "modern" | "legacy") {
+async function connect(
+  transportKind: "http" | "stdio",
+  era: "modern" | "legacy",
+  httpEndpoint = httpUrl
+) {
   const client = new Client(
     { name: "test-harness", version: "1.0.0" },
     era === "modern" ? { versionNegotiation: { mode: { pin: "2026-07-28" } } } : undefined
   );
   const transport =
     transportKind === "http"
-      ? new StreamableHTTPClientTransport(new URL(httpUrl), {
+      ? new StreamableHTTPClientTransport(new URL(httpEndpoint), {
           // Parseable UA so the legacy-HTTP fallback path (no protocol client
           // info) is observable; modern clients must beat it via the envelope.
           requestInit: {
@@ -1202,28 +1219,50 @@ describe("experimental tools", () => {
       }
     );
 
-    test.each(["control", "treatment"] as const)(
-      "gives submit-docs-feedback and the source tools the %s arm's up-front loading hint",
-      async (arm) => {
-        // Behind tool search, agents often skip loading the feedback tool after query-docs, so
-        // both arms load it up front. They call the source tools before the schema is there.
-        const transport = new StreamableHTTPClientTransport(new URL(`${abUrl}?experimental=1`), {
-          requestInit: { headers: { Authorization: `Bearer ${keyFor(arm)}` } },
+    test("keeps callers with experimental tools out of the test", async () => {
+      const everyTool = new StreamableHTTPClientTransport(new URL(`${abUrl}?experimental=1`), {
+        requestInit: { headers: { Authorization: `Bearer ${keyFor("treatment")}` } },
+      });
+      for (const [transport, instructions] of [
+        [everyTool, EXPERIMENTAL_INSTRUCTIONS],
+        [keyTransport("ctx7sk-exp-code-9"), serverInstructions({ codeTools: true })],
+      ] as const) {
+        await withTransport(transport, async (client) => {
+          expect(client.getInstructions()).toBe(instructions);
+          const { tools } = await client.listTools();
+          expect(tools.find((tool) => tool.name === "query-docs")?.description).toContain(
+            TOOL_SUMMARIES.queryDocs
+          );
+          requests.length = 0;
+          await client.callTool({
+            name: "resolve-library-id",
+            arguments: { query: "app router", libraryName: "Next.js" },
+          });
+          const apiCall = requests.find((request) => request.path === "/v2/libs/search");
+          expect(apiCall).toBeDefined();
+          expect(apiCall?.headers["x-context7-instructions-assertion"]).toBeUndefined();
         });
-        const tools = await withTransport(
-          transport,
-          async (client) => (await client.listTools()).tools
-        );
-        const alwaysLoad = (name: string) =>
-          tools.find((t) => t.name === name)?._meta?.["anthropic/alwaysLoad"];
-        for (const name of ["submit-docs-feedback", "grep-code", "glob-code", "read-code"]) {
-          expect(alwaysLoad(name), name).toBe(true);
-        }
-        for (const name of ["find-symbol", "get-upgrade-guide", "diff-code"]) {
-          expect(alwaysLoad(name), name).toBeUndefined();
-        }
       }
-    );
+    });
+
+    test("gives submit-docs-feedback and the source tools the up-front loading hint", async () => {
+      // Behind tool search, agents often skip loading the feedback tool after query-docs, and
+      // call the source tools before the schema is there.
+      const { tools } = await withTransport(
+        new StreamableHTTPClientTransport(new URL(`${abUrl}?experimental=1`), {
+          requestInit: { headers: { Authorization: "Bearer ctx7sk-ab-loading" } },
+        }),
+        (client) => client.listTools()
+      );
+      const alwaysLoad = (name: string) =>
+        tools.find((t) => t.name === name)?._meta?.["anthropic/alwaysLoad"];
+      for (const name of ["submit-docs-feedback", "grep-code", "glob-code", "read-code"]) {
+        expect(alwaysLoad(name), name).toBe(true);
+      }
+      for (const name of ["find-symbol", "get-upgrade-guide", "diff-code"]) {
+        expect(alwaysLoad(name), name).toBeUndefined();
+      }
+    });
 
     test("marks tools/list private while the test runs", async () => {
       expect(await toolsListCacheScope(keyTransport(keyFor("treatment")))).toBe("private");
@@ -1848,6 +1887,78 @@ describe("experimental tools", () => {
     expect(apiCall?.headers["x-context7-experimental"]).toBe("1");
   });
 
+  test("gives a tool by default to callers in its rollout", async () => {
+    feedbackPercent = 100;
+    const rollout = await startHttpChild({ port: 0 }).finally(() => (feedbackPercent = 0));
+    try {
+      requests.length = 0;
+      const key = "ctx7sk-no-tools-rollout";
+      const feedback = { libraryId: "/vercel/next.js", score: 5, comment: "Clear example." };
+      const names = await withClient(
+        rollout.url,
+        async (client) => {
+          expect(client.getInstructions()).toContain("Context7 uses it to fix its docs.");
+          expect(client.getInstructions()).not.toContain("turned on");
+          await client.callTool({ name: "submit-docs-feedback", arguments: feedback });
+          return (await client.listTools()).tools.map((tool) => tool.name);
+        },
+        key
+      );
+      expect(names).toContain("submit-docs-feedback");
+      expect(names).not.toContain("grep-code");
+      const sent = requests.find((request) => request.path === "/v2/feedback");
+      expect(decryptClientIpAssertion(String(sent?.headers["x-context7-default-tools"]))).toBe(
+        "submit-docs-feedback"
+      );
+      expect(sent?.headers["x-context7-experimental"]).toBeUndefined();
+
+      // The URL refuses the rollout, for callers without an account too.
+      expect(await toolNames(`${rollout.url}?experimental=0`)).not.toContain(
+        "submit-docs-feedback"
+      );
+
+      // A choice of the user's own wins, and its calls stay experimental.
+      requests.length = 0;
+      await withClient(
+        rollout.url,
+        (client) =>
+          client.callTool({
+            name: "query-docs",
+            arguments: { libraryId: "/vercel/next.js", query: "routing" },
+          }),
+        "ctx7sk-exp-all-5"
+      );
+      const call = requests.find((request) => request.path === "/v2/context");
+      expect(call?.headers["x-context7-experimental"]).toBe("1");
+      expect(call?.headers["x-context7-default-tools"]).toBeUndefined();
+    } finally {
+      rollout.child.kill();
+    }
+  });
+
+  test("marks an anonymous caller's list private while a rollout is active, also outside it", async () => {
+    const start = () =>
+      startHttpChild({ environment: { ...childEnv, MCP_AUTH_ENFORCEMENT: "observe" }, port: 0 });
+    const list = async (url: string) => ({
+      scope: await toolsListCacheScope(new StreamableHTTPClientTransport(new URL(url))),
+      names: await withTransport(new StreamableHTTPClientTransport(new URL(url)), async (client) =>
+        (await client.listTools()).tools.map((tool) => tool.name)
+      ),
+    });
+    const without = await start();
+    feedbackPercent = 100;
+    const active = await start().finally(() => (feedbackPercent = 0));
+    try {
+      expect((await list(without.url)).scope).toBe("public");
+      const outside = await list(`${active.url}?experimental=0`);
+      expect(outside.names).not.toContain("submit-docs-feedback");
+      expect(outside.scope).toBe("private");
+    } finally {
+      without.child.kill();
+      active.child.kill();
+    }
+  });
+
   test.each([undefined, "unknown-tool", "submit-docs-feedback"])(
     "keeps the feedback without attribution for tool %s",
     async (tool) => {
@@ -1896,6 +2007,17 @@ describe("experimental tools", () => {
       expect(apiCall?.headers.authorization).toBe("Bearer ctx7sk-local-test");
       expect(apiCall?.headers["x-context7-source"]).toBe("mcp-server");
       expect(apiCall?.headers["x-context7-experimental"]).toBe("1");
+    });
+
+    test("sends a query without outer spaces, and none when it is not given or blank", async () => {
+      await callGuide({ fromVersion: "14", query: " cookies(), middleware.ts " });
+      await callGuide({ fromVersion: "14", query: " " });
+      await callGuide({ fromVersion: "14" });
+
+      const queries = requests
+        .filter((request) => request.path === "/v2/version-upgrade-guide")
+        .map((request) => request.query.get("query"));
+      expect(queries).toEqual(["cookies(), middleware.ts", null, null]);
     });
 
     test("omits toVersion when not given", async () => {
@@ -2314,7 +2436,8 @@ describe.each([
   let client: Client;
 
   beforeAll(async () => {
-    client = await connect(transportKind, era);
+    // Protocol and schema checks expect the base catalog; rollout has its own tests.
+    client = await connect(transportKind, era, `${httpUrl}?experimental=0`);
   }, 15_000);
 
   afterAll(async () => {
@@ -2847,7 +2970,8 @@ describe("hosted monthly quota sign-in", () => {
     ["", "claude-code/2.1.185", "/mcp", "Authenticate"],
     ["", "claude-code/2.1.186", "claude mcp login context7", "Authenticate"],
     ["", "claude-code/2.1.348", "claude mcp login context7", "Authenticate"],
-    ["claude-code", "claude-code/2.1.354 (cli)", "/mcp", "Authenticate"],
+    ["claude-code", "claude-code/2.1.348 (cli)", "/mcp", "Authenticate"],
+    ["claude-code", "claude-code/2.1.358 (sdk-cli)", "/mcp", "Authenticate"],
     [
       "",
       "claude-code/2.1.354 (t3-code, agent-sdk/0.3.354)",
@@ -3148,9 +3272,13 @@ describe("hosted monthly quota sign-in", () => {
     ["modern", "claude-desktop", "node/1"],
     ["legacy", "claude-code", "claude-code/2.1.354 (claude-desktop, agent-sdk/0.3.354)"],
     ["modern", "claude-code", "claude-code/2.1.354 (claude-desktop, agent-sdk/0.3.354)"],
+    ["legacy", "claude-code", "claude-code/2.1.349 (cli)"],
+    ["modern", "claude-code", "claude-code/2.1.358 (cli)"],
     ["modern", "Visual Studio Code - Insiders", "codex-mcp-client/1"],
     ["legacy", "opencode", "opencode/latest/2.4.3/cli"],
     ["legacy", "opencode", "opencode/latest/2.6.7/cli"],
+    ["legacy", "copilot-cli", "copilot-cli/1.0.129"],
+    ["modern", "copilot-cli", "copilot-cli"],
   ];
   test.each(nativeClients)(
     "%s %s can sign in and retry the blocked lookup with OAuth",
@@ -3818,6 +3946,48 @@ describe("code tools", () => {
     }
   });
 
+  test("logs the argument names of a refused call on the hosted server, never the values", async ({
+    onTestFinished,
+  }) => {
+    const { child, url, stderr } = await startHttpChild({
+      port: 0,
+      environment: { ...childEnv, OTEL_EXPORTER_PROMETHEUS_PORT: String(await getFreePort()) },
+    });
+    onTestFinished(() => void child.kill());
+    const client = new Client({ name: "code-tools-test", version: "1.0.0" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${url}?experimental=1`), {
+        requestInit: {
+          headers: { Authorization: "Bearer ctx7sk-local-test", "user-agent": "claude-code/2.1.0" },
+        },
+      })
+    );
+    const repo = "example/retry-kit";
+    const refused = async (name: string, args: Record<string, unknown>) =>
+      expect(await client.callTool({ name, arguments: args })).toMatchObject({ isError: true });
+    try {
+      await refused("grep-code", { repo, "my secret key": "private-value", colour: "never" });
+      await refused("grep-code", { repo, pattern: "send", output_mode: "private-value" });
+      await refused("grep-code", { repo, outputMode: "private-value" });
+      await refused("read-code", { repo, file_path: "private-value.ts#L10-L20", offset: 12 });
+      await refused("find-symbol", { repo, symbol: "private-value", at: "private-value.ts" });
+      const before = stderr().length;
+      await client.callTool({ name: "grep-code", arguments: { repo, pattern: "send" } });
+      expect(stderr().slice(before)).not.toContain("Rejected");
+    } finally {
+      await client.close();
+    }
+    await vi.waitFor(() => expect(stderr().match(/^Rejected .*$/gm)).toHaveLength(5));
+    expect(stderr().match(/^Rejected .*$/gm)).toEqual([
+      "Rejected grep-code call: pattern:missing,other:unknown,colour:unknown userAgent=claude-code/2.1.0",
+      "Rejected grep-code call: output_mode:invalid userAgent=claude-code/2.1.0",
+      "Rejected grep-code call: pattern:missing,output_mode:invalid userAgent=claude-code/2.1.0",
+      "Rejected read-code call: repo+file_path+offset:usage userAgent=claude-code/2.1.0",
+      "Rejected find-symbol call: repo+symbol+at:usage userAgent=claude-code/2.1.0",
+    ]);
+    expect(stderr()).not.toContain("private-value");
+  }, 30_000);
+
   test("are not listed without the flag", async () => {
     const client = await stdioClient(childEnv);
     try {
@@ -3841,7 +4011,7 @@ describe("code tools", () => {
       expect(grep.inputSchema.properties?.["-C"]).toMatchObject({
         type: "integer",
         minimum: 0,
-        maximum: 10,
+        maximum: 100,
       });
       expect(fields("grep-code")).toEqual([
         "-A",
@@ -3850,6 +4020,8 @@ describe("code tools", () => {
         "-F",
         "-i",
         "-n",
+        "-o",
+        "-v",
         "-w",
         "glob",
         "head_limit",
@@ -3949,13 +4121,7 @@ describe("code tools", () => {
       expect(grep.query?.get("wait")).toBe("25");
       expect(grep.query?.get("pattern")).toBe("use(Router|Params)");
       expect(grep.query?.get("path")).toBe("packages/next");
-      expect(grep.query?.getAll("glob")).toEqual([
-        "!**/test/**",
-        "*.ts",
-        "*.tsx",
-        "*.mts",
-        "*.cts",
-      ]);
+      expect(grep.query?.getAll("glob")).toEqual(["!**/test/**", "*.{ts,tsx,mts,cts}"]);
       expect(grep.query?.get("output_mode")).toBe("count");
       expect(grep.query?.get("ignore_case")).toBe("true");
       expect(grep.query?.get("before_context")).toBe("1");
@@ -3963,6 +4129,19 @@ describe("code tools", () => {
       expect(grep.query?.get("word_regexp")).toBe("true");
       expect(grep.query?.get("multiline")).toBe("true");
       expect(grep.query?.get("multiline_dotall")).toBe("true");
+      for (const flag of ["only_matching", "invert_match"])
+        expect(grep.query?.get(flag)).toBeNull();
+
+      const target = { repo: "koajs/koa", pattern: "x" };
+      const only = await sent(client, "grep-code", { ...target, "-o": true });
+      expect(only.query?.get("only_matching")).toBe("true");
+      const inverted = await sent(client, "grep-code", { ...target, invert_match: "true" });
+      expect(inverted.query?.get("invert_match")).toBe("true");
+      for (const key of ["path", "paths"]) {
+        const paths = await sent(client, "grep-code", { ...target, [key]: ["lib", "docs/"] });
+        expect(paths.query?.get("path")).toBeNull();
+        expect(paths.query?.getAll("glob")).toEqual(["{lib,lib/**}", "{docs,docs/**}"]);
+      }
 
       const glob = await sent(client, "glob-code", {
         libraryId: "/vercel/next.js",
@@ -4256,6 +4435,80 @@ describe("code tools", () => {
     }
   });
 
+  test("reads the arguments of other agents' grep tools", async () => {
+    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
+    const grep = { repo: "koajs/koa", pattern: "x" };
+    try {
+      for (const [args, want] of [
+        [
+          { "-i": "true", "-w": "True", multiline: "true" },
+          { ignore_case: "true", word_regexp: "true", multiline: "true" },
+        ],
+        [
+          { include: "*.js", dir_path: "lib" },
+          { glob: "*.js", path: "lib" },
+        ],
+        [
+          { include_pattern: "*.js", before: 1, after: "2" },
+          { glob: "*.js", before_context: "1", after_context: "2" },
+        ],
+        [
+          { includePattern: "*.js", isRegexp: false },
+          { glob: "*.js", fixed_strings: "true" },
+        ],
+        [{ case_sensitive: false }, { ignore_case: "true" }],
+        [{ caseSensitive: "false" }, { ignore_case: "true" }],
+        [{ names_only: true }, { output_mode: "files_with_matches" }],
+        [{ "-l": true }, { output_mode: "files_with_matches" }],
+        [{ "-c": true, "-l": false }, { output_mode: "count" }],
+        [{ files_with_matches: true, no_ignore: true }, { output_mode: "files_with_matches" }],
+        [
+          { includeIgnoredFiles: false, caseInsensitive: true, "-C": null },
+          { ignore_case: "true" },
+        ],
+        // A list of globs: with its comma in one glob, an exclusion would exclude nothing.
+        [{ glob: "!*.ts, !*.md" }, { glob: "!*.ts\n!*.md" }],
+        [{ include: "*.ts *.md" }, { glob: "*.ts\n*.md" }],
+        [{ file_pattern: ["*.{ts,{js,jsx}}", "[a,b].md"] }, { glob: "*.{ts,{js,jsx}}\n[a,b].md" }],
+        // An array has its own boundaries: a space or a comma belongs to the glob.
+        [{ glob: ["src/* copy*.ts"] }, { glob: "src/* copy*.ts" }],
+        [{ glob: ["docs/a,b.md", "*.ts"] }, { glob: "docs/a,b.md\n*.ts" }],
+        [{ include: "src/**/*.ts lib/**" }, { glob: "src/**/*.ts\nlib/**" }],
+        [{ glob: "docs/My File.md" }, { glob: "docs/My File.md" }],
+        [{ glob: "**/My App/*.ts" }, { glob: "**/My App/*.ts" }],
+        [{ glob: "{*.ts, *.js}" }, { glob: "{*.ts,*.js}" }],
+        [{ glob: "{ *.ts, *.js } *.md" }, { glob: "{*.ts,*.js}\n*.md" }],
+        [{ glob: ["{*.ts, *.js}"] }, { glob: "{*.ts,*.js}" }],
+        [{ glob: "{My App,src}/*.ts lib/*.js" }, { glob: "{My App,src}/*.ts\nlib/*.js" }],
+        [{ include: [], glob: "*.ts" }, { glob: "*.ts" }],
+      ] as const) {
+        const { result, query } = await sent(client, "grep-code", { ...grep, ...args });
+        expect(result.isError, JSON.stringify(args)).toBeFalsy();
+        expect(Object.fromEntries(query!), JSON.stringify(args)).toMatchObject(want);
+      }
+      const asQuery = { repo: "koajs/koa", query: "import .* from", isRegexp: true };
+      const { query: request } = await sent(client, "grep-code", asQuery);
+      expect(request?.get("pattern")).toBe("import .* from");
+      for (const args of [
+        { caseSensitive: true, "-i": true },
+        { "-l": true, output_mode: "content" },
+        // A mode is no flag value, so neither may select the other's output.
+        { "-l": "count" },
+        { "-c": "files_with_matches" },
+        { names_only: "content" },
+        { include: "*.js", glob: "*.ts" },
+        { "-i": "yes" },
+        { glob: ["*.ts", 1] },
+      ]) {
+        const { result, query } = await sent(client, "grep-code", { ...grep, ...args });
+        expect(result.isError, JSON.stringify(args)).toBe(true);
+        expect(query, JSON.stringify(args)).toBeUndefined();
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
   test("preserves code scope and stops conflicting requests before lookup", async () => {
     const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
     const target = { repo: "koajs/koa", commit: "77cbf2e47ea7", file_path: "lib/context.js" };
@@ -4286,15 +4539,15 @@ describe("code tools", () => {
         file_path: "README.md",
       });
       expect(scoped.query?.get("version")).toBe("@biomejs/biome@2.6.10");
-      const hit = await sent(client, "grep-code", { ...grep, context: 30, pcre2: false });
+      const hit = await sent(client, "grep-code", { ...grep, context: 300, pcre2: false });
       expect(Object.fromEntries(hit.query!)).toMatchObject({
         version: target.commit,
         path: target.file_path,
         fixed_strings: "true",
         word_regexp: "true",
-        context: "10",
+        context: "100",
       });
-      expect(JSON.stringify(hit.result.content)).toContain("Maximum context for -C is 10 lines");
+      expect(JSON.stringify(hit.result.content)).toContain("Maximum context for -C is 100 lines");
       const read = await sent(client, "read-code", {
         ...target,
         file_path: "lib/context.js:119",
@@ -4310,6 +4563,13 @@ describe("code tools", () => {
       });
       expect(pasted.query?.get("path")).toBe("lib/context.js#L10-L309");
       expect(JSON.stringify(pasted.result.content)).toContain("200 lines");
+      const shorter = await sent(client, "read-code", {
+        ...target,
+        file_path: "lib/context.js#L10-L20",
+        limit: 5,
+      });
+      expect(shorter.query?.get("path")).toBe("lib/context.js#L10-L14");
+      expect(JSON.stringify(shorter.result.content)).toContain("lines 10-14");
 
       for (const extra of [
         { tag: "v2" },
@@ -4320,7 +4580,7 @@ describe("code tools", () => {
         { file_path: "#L10" },
         { file_path: "src/abc.ts#L12-L" },
         { pcre2: true },
-        { include: "*.ts" },
+        { exclude: "*.ts" },
         { file_path: "./#L119" },
         { file_path: "/:119" },
         { "-F": false },
@@ -4332,12 +4592,10 @@ describe("code tools", () => {
       }
       for (const extra of [
         { offset: 20 },
-        { limit: 5 },
         { path: "other.js" },
         { version: "v1" },
         { file_path: "lib/context.js:12-9" },
         { file_path: "lib/context.js#L10-L" },
-        { file_path: "lib/context.js:10-209", limit: 300 },
       ]) {
         const invalid = await sent(client, "read-code", {
           ...target,
@@ -4361,7 +4619,7 @@ describe("code tools", () => {
         fixed_strings: true,
         version: "/vercel/next.js/v15.5.0",
         limit: 900,
-        context: 25,
+        context: 250,
         offset: "20",
       });
       expect(alias.query?.get("libraryId")).toBe("/vercel/next.js");
@@ -4369,7 +4627,7 @@ describe("code tools", () => {
       expect(alias.query?.get("pattern")).toBe("Request failed");
       expect(alias.query?.get("fixed_strings")).toBe("true");
       expect(alias.query?.get("head_limit")).toBe("500");
-      expect(alias.query?.get("context")).toBe("10");
+      expect(alias.query?.get("context")).toBe("100");
       expect(alias.query?.get("offset")).toBe("20");
 
       // A one-word query is a pattern; several words are not grepped but corrected.

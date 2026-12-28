@@ -97,6 +97,17 @@ describe("detectInstallMethod", () => {
     ).toBe("bunx");
   });
 
+  test.each([
+    ["/Users/bunny/.nvm/versions/node/v22.20.0/lib/node_modules/npm/bin/npm-cli.js", "npx"],
+    ["/home/pnpm-user/lib/node_modules/npm/bin/npm-cli.js", "npx"],
+    ["C:\\Users\\bunny\\AppData\\Roaming\\npm\\node_modules\\npm\\bin\\npm-cli.js", "npx"],
+    ["/Users/bunny/.npm/_npx/dd5d/node_modules/.bin/pnpm", "pnpm-global"],
+    ["/Users/bunny/.cache/node/corepack/v1/pnpm/9.15.9/bin/pnpm.cjs", "pnpm-global"],
+    ["C:\\Users\\pnpm\\.bun\\bin\\bun.exe", "bun-global"],
+  ])("reads only the launcher name of %s", (npm_execpath, expected) => {
+    expect(detectInstallMethod({ npm_execpath, npm_command: "exec" })).toBe(expected);
+  });
+
   test("falls back to npm-global for npm user agents", () => {
     expect(detectInstallMethod({ npm_config_user_agent: "npm/10.0.0 node/v22.0.0" })).toBe(
       "npm-global"

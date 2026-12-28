@@ -878,7 +878,7 @@ export const TOOLS = [
     console: "read",
     title: "Get library benchmarks",
     description:
-      "Get the benchmark of a library the teamspace owns: score statistics and the graded answers, each with its date, score and the grader's points per criterion. The questions are Context7 users' queries and are not returned. Lowest scores first by default; `newest` gives the latest graded answers first. get_library_suggestions gives the gaps to fix.",
+      "Get the benchmark of a library the teamspace owns: score statistics and the graded answers, each with its date, score and the grader's points per criterion. The questions are Context7 users' queries and are not returned. Lowest scores first by default; `newest` gives the latest graded answers first. list_library_issues gives the issues to fix; mark each fixed one with resolve_library_issue once the user agrees.",
     kind: "read",
     untrusted: true,
     args: {
@@ -908,7 +908,7 @@ export const TOOLS = [
     name: "get_library_insights",
     title: "Get library insights",
     description:
-      "Get the Insights of a library the teamspace owns, as its Library Owners Insights tab shows them. Agent feedback: count and average score over `feedback.days`; responses per score, per agent and per issue type, counted over the most recent responses only (`feedback.summary.value.storedResponses`, about a day of all feedback, so they can be empty while the count is not; do not report them as the whole window); and the doc problems agents report (in Context7's words). How agents use the library over a week: the libraries the same clients ask about (most shared, and most specific with `lift` against the average client), products named in the same request, and the topics agents look up. Aggregates only, never a query or a comment. Each list has a `status`: `ok` is every row; `partial` is the first rows, with `hiddenRows` more on `requiredPlan`; `locked` is no row until `requiredPlan`; `pending` is not computed yet (usage needs 20 clients a week). The two summary figures have `ok`, `locked` (no value until `requiredPlan`) or `pending`, and no `hiddenRows`. get_library_suggestions gives the gaps to fix.",
+      "Get the Insights of a library the teamspace owns, as its Library Owners Insights tab shows them. Agent feedback: count and average score over `feedback.days`; responses per score, per agent and per issue type, counted over the most recent responses only (`feedback.summary.value.storedResponses`, about a day of all feedback, so they can be empty while the count is not; do not report them as the whole window); and the doc problems agents report (in Context7's words). How agents use the library over a week: the libraries the same clients ask about (most shared, and most specific with `lift` against the average client), products named in the same request, and the topics agents look up. Aggregates only, never a query or a comment. Each list has a `status`: `ok` is every row; `partial` is the first rows, with `hiddenRows` more on `requiredPlan`; `locked` is no row until `requiredPlan`; `pending` is not computed yet (usage needs 20 clients a week). The two summary figures have `ok`, `locked` (no value until `requiredPlan`) or `pending`, and no `hiddenRows`. list_library_issues gives the issues to fix; mark each fixed one with resolve_library_issue once the user agrees.",
     kind: "read",
     untrusted: true,
     args: { library_id: libraryId },
@@ -1554,7 +1554,7 @@ export const TOOLS = [
     name: "docs7_get_agent_runs",
     title: "Get agent runs",
     description:
-      "Get the Context7 Agent runs of a Docs7 site, newest first. Each run has its state (running, completed, failed or superseded) and its pull request. The Context7 Agent runs when an owner presses Fix in Library Owners; this server does not start it.",
+      "Get the Context7 Agent runs of a Docs7 site, newest first. Each run has its state (running, completed, failed or superseded) and its pull request, if any. The Context7 Agent fixes benchmark issues only on a schedule the site already has; setup runs started in the Docs7 dashboard and older Fix runs are listed too. This server does not start runs.",
     kind: "read",
     untrusted: true,
     args: {
@@ -1594,7 +1594,7 @@ export const TOOLS = [
     name: "docs7_connect_repository",
     title: "Connect repository",
     description:
-      "Connect a Docs7 site deployed from the CLI to a GitHub repository, keeping its id and address: from then on it builds from the repository and gets the Context7 Agent. The Docs7 GitHub app must be installed on the repository (the user does this in the dashboard).",
+      "Connect a Docs7 site deployed from the CLI to a GitHub repository, keeping its id and address: from then on it builds from the repository. The Docs7 GitHub app must be installed on the repository (the user does this in the dashboard).",
     kind: "write",
     args: {
       site_id: siteId,

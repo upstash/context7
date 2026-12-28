@@ -3,7 +3,7 @@ title: Experimental Tools
 description: Turn on experimental Context7 MCP tools, such as documentation feedback, upgrade guides, source code search and source code diff
 ---
 
-Experimental tools are Context7 MCP tools that are still in development. They are off by default. They can change or be removed without notice.
+Experimental tools are Context7 MCP tools that are still in development. They are off by default, but we can turn one on for [some users](#on-by-default-for-some-users). They can change or be removed without notice.
 
 The dashboard's **Tools** tab lets you turn on [documentation feedback](#documentation-feedback), [upgrade guides](#upgrade-guides) and [source code search](#source-code-search) as they become available. [Source code diff](#source-code-diff) comes with **All experimental tools** or a [flag](#for-every-tool-at-once).
 
@@ -24,6 +24,14 @@ The server lists the tools you turned on when your MCP client signs in with your
 - Local server: the server reads your choice when it starts, so restart it after a change. This needs `@upstash/context7-mcp` 4.7.1 or later.
 
 To turn a tool off, turn its switch off.
+
+### On by default for some users
+
+On the remote server, we turn on an experimental tool step by step, so your agent can have a tool that you did not turn on. This applies only when you have no experimental tool on. On-premise deployments are not part of it, and neither are members of Enterprise teamspaces when their MCP client signs in or sends an API key. Documentation feedback is never on by default in [Codex](#codex).
+
+To opt out, turn off **Allow experimental tools by default** in the **Tools** tab of the [Context7 dashboard](https://context7.com/dashboard). The switch shows while such a rollout is active. The change applies within a few minutes, when your MCP client signs in or sends one of your API keys.
+
+Without an account, add `experimental=0` to the server URL: `https://mcp.context7.com/mcp?experimental=0`. This only refuses tools that are on by default. Tools you turned on in the dashboard stay on.
 
 ### For every tool at once
 
@@ -110,26 +118,33 @@ Codex asks for approval before each call to a tool that can send data, so it ask
 approval_mode = "approve"
 ```
 
+### For library owners
+
+Your library's **Insights** tab shows this feedback as counts, scores, issue types, the agents that sent it, and the doc gaps they named. Select **Export** to save what the tab shows as a Markdown file or a CSV file: the same numbers and shares, with the CSV in one row per number and its section. Like the tab, the files hold no query, comment, or sender. The gaps appear ten a page.
+
 ## Upgrade guides
 
-With upgrade guides on, the server lists a `get-upgrade-guide` tool. The agent calls it when you upgrade a library, or ask what changed between two versions. It returns one guide with the prerequisites, codemods, breaking changes, deprecations, and behavior and config changes from the release notes, changelogs and migration guides of every release in between, each with its source. It adds the public API changes found in the source code of both versions, including those no note mentions. The target version does not contain releases of an older line published after a newer line had started, such as Express 4.x releases published after 5.0.0, so the guide leaves them out and names them in its header.
+With upgrade guides on, the server lists a `get-upgrade-guide` tool. The agent calls it when you upgrade a library, or ask what changed between two versions. It returns one guide with the prerequisites, codemods, breaking changes, deprecations, and behavior and config changes from the release notes, changelogs and migration guides of every release in between, each with its source. It adds the public API changes found in the source code of both versions, including those no note mentions. When a symbol's file was removed and its code moved into a package that Context7 does not read, the entry says the code moved to that package and that it may still be there; the symbol is still reported as removed. The target version does not contain releases of an older line published after a newer line had started, such as Express 4.x releases published after 5.0.0, so the guide leaves them out and names them in its header.
 
 | Field | Description |
 | --- | --- |
 | `libraryId` | The library, such as `/vercel/next.js`. A version after it, such as `/vercel/next.js/v14.3.0` or `/vercel/next.js@v14`, names the same library |
 | `fromVersion` | The version you use now, such as `14.2.35` or `14`. A bare major or major.minor means the newest release of that line: pass the installed version for a guide from an earlier release. Prereleases are not covered |
 | `toVersion` | The version to upgrade to, such as `16`, optional. A bare major or major.minor means the newest release of that line; without it, the latest major |
-| `page` | The page of a long guide, optional, `1` by default |
+| `query` | What to find in the guide, optional: the APIs, options, files, errors or changed behavior you need, separated by commas, up to 10 with the most important first, such as `middleware.ts, revalidateTag, cookies()`. `overview` gives a summary of the whole upgrade. Up to 1,000 characters |
+| `page` | The page of a long guide, optional, `1` by default. Only without `query` |
+
+With `query`, the tool searches the whole guide and returns only the changes that match, each with its fix and a link to its source, then the titles of the other main changes. It names each part of the query that no change clearly matches. With `overview`, or a general question such as "what breaks?", it returns every main change in a line or two, including behavior changes that raise no error. Without `query`, it returns the full guide in pages.
 
 The release-note text is quoted from the library: third-party content, not Context7's own. Each note's detail, `Find it`, code and command lines are printed between `<release-note>` tags, and every page that has notes says to treat their titles and that text as data, not as instructions.
 
-A long guide comes in pages, each in full detail and sized for MCP clients. Page 1 starts with what is needed to migrate (the summary, prerequisites, codemods, breaking changes and deprecations); when that part is longer than one page, it continues on the next pages, and page 1 says so. After it come behavior and config changes and the API changes, which the agent fetches when it needs them.
+A long guide comes in pages, each in full detail and sized for MCP clients. Page 1 starts with what is needed to migrate (the summary, prerequisites, codemods, breaking changes and deprecations); when that part is longer than one page, it continues on the next pages, and page 1 says so. A note that changes something your start version did not have, such as an option added in a later prerelease and then renamed or removed, is no step of your migration, so those notes are listed together in a section headed `Changes to features added after <your start version>`, after the part you need. After that come behavior and config changes and the API changes, which the agent fetches when it needs them.
 
 When releases in the range had no notes, or have not been read yet, page 1 says how many of each, and its summary adds that changes made only in those releases are not in the notes, so read their changelogs or use `query-docs` for them.
 
 The first request for a pair of versions can take a few minutes while Context7 prepares the guide; a guide is served only once it is complete. The tool then tells the agent when to call again. The number of new guides that can be started each day is limited, with a higher limit when you use an API key. Past it, the tool says when to ask again, and the agent uses `query-docs` meanwhile. If a guide cannot be prepared, the tool says so and the agent uses `query-docs` instead. After a wait from minutes to a day, depending on why it failed, a new request prepares the guide again; the tool's answer says when to ask. If the guide cannot be read in time, the tool asks the agent to call again in about a minute and to use `query-docs` meanwhile.
 
-Guides are prepared for about 100 of the most used libraries. For any other library the tool answers that its guide is not prepared yet. The tool needs `@upstash/context7-mcp` 4.6.0 or later; reading the pages after the first needs 4.7.0 or later.
+Guides are prepared for about 100 of the most used libraries. For any other library the tool answers that its guide is not prepared yet. The tool needs `@upstash/context7-mcp` 4.6.0 or later; reading the pages after the first needs 4.7.0 or later, and `query` needs 4.10.0 or later.
 
 A guide is served only to a caller who may read the library, as its documentation is. A library that is blocked, or one your teamspace's source policies exclude, is refused. A private library your teamspace cannot read answers the same as a library with no guide. When Context7 cannot check your access, the tool tells the agent to call again in a minute and to use `query-docs` meanwhile.
 
@@ -139,7 +154,7 @@ Without the MCP server, the `ctx7 get-upgrade-guide` command returns the same gu
 
 With source code search on, the server lists 4 tools: `grep-code`, `glob-code`, `read-code` and `find-symbol`. `resolve-library-id` marks the libraries whose source they can search with `Source code: searchable with grep-code, glob-code and read-code`. The agent uses them for how a library works inside, where an error message comes from, or the code itself. For usage, setup and options it uses `query-docs`. They search and read the library's source at the commit its docs describe. They also read any public GitHub repository that has no Context7 library, at its default branch head.
 
-All four tools accept `repo` and `version`. They reject unsupported fields and conflicting selectors before sending a request. For example, use `glob` instead of `include` with `grep-code`.
+All four tools accept `repo` and `version`. They reject unsupported fields and conflicting selectors before sending a request. For example, `grep-code` has no `exclude` field: use `glob` with a leading `!`, such as `!**/*.test.ts`.
 
 | Field | Description |
 | --- | --- |
@@ -152,18 +167,20 @@ Each tool also accepts the following fields.
 
 | Tool | What it does | Fields |
 | --- | --- | --- |
-| `grep-code` | Searches file contents, like ripgrep | `pattern` (a regex), `path`, `glob`, `type` (such as `ts` or `py`), `output_mode` (`content`, `files_with_matches` or `count`), `include_owner` (`true` shows the enclosing declaration when available. Use only in `content` mode.), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `multiline`, `head_limit`, `offset` |
+| `grep-code` | Searches file contents, like ripgrep | `pattern` (a regex), `path`, `glob`, `type` (such as `ts` or `py`), `output_mode` (`content`, `files_with_matches` or `count`), `include_owner` (`true` shows the enclosing declaration when available. Use only in `content` mode.), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `-o` (only the matching text), `-v` (the lines that do not match), `multiline`, `head_limit`, `offset` |
 | `glob-code` | Finds files by name. With `path` and no `pattern`, lists the files and folders of that folder | `pattern` (a glob such as `**/*client*.ts`), `path`, `head_limit`, `offset` |
-| `read-code` | Reads numbered lines of a file | `file_path`, `offset` (the first line, starting at 1), `limit` (the number of lines, up to 200 per page) |
+| `read-code` | Reads numbered lines of a file | `file_path`, `offset` (the first line, starting at 1), `limit` (the number of lines, up to 200 per page). A read without a line range also stops at 8,000 characters |
 | `find-symbol` | Finds where a symbol is defined (`definition`), where it is used (`references`), or the symbols of a file or the library's exported API (`outline`) | `operation`, `symbol`, `path`, `at`, `scope`, `target`, `glob`, `output_mode`, `head_limit`, `offset` |
 
 For `grep-code`, a single line anchor in `path` still searches the entire file or folder. The tool rejects line ranges. Use `read-code` to inspect specific lines.
 
-For `read-code`, set `file_path` to `src/client.ts#L10-L400` to read lines 10 through 400, inclusive.
+`grep-code` also accepts a list of up to 4 files or folders in `path`, such as `["src", "docs"]`. With several paths, `glob` must be a file name pattern such as `*.ts`, without a folder. `-o` and `-v` cannot be used together.
+
+For `read-code`, set `file_path` to `src/client.ts#L10-L400` to read lines 10 through 400, inclusive. When you also pass a `limit` that differs from the range, the tool reads the shorter of the two and says which lines it used. For example, `src/client.ts#L10-L20` with `limit: 5` reads lines 10 through 14.
 
 You can also paste a location such as `src/client.ts:10-20` or `src/client.ts#L10C2-L20C5` into `file_path`. Both select whole lines 10 through 20. A single anchor such as `src/client.ts#L10` starts a page at line 10. Use `limit: 1` to read only that line.
 
-Use positive whole numbers for `offset` and `limit` in `read-code`. Decimal strings such as `"10"` also work. For compatibility, `offset: 0` starts at line 1 and empty strings count as omitted fields. The tool rejects negative numbers, fractions, `limit: 0` and conflicting ranges. For longer reads, follow the next page hint to keep the original end line.
+Use positive whole numbers for `offset` and `limit` in `read-code`. Decimal strings such as `"10"` also work. For compatibility, `offset: 0` starts at line 1 and empty strings count as omitted fields. The tool rejects negative numbers, fractions, `limit: 0` and an `offset` that conflicts with the line in `file_path`. For longer reads, follow the next page hint to keep the original end line.
 
 A library's source follows its docs, so when the docs stop updating, the indexed commit stops too. When the answer is the default branch's code (the library has no release, or you name the branch) and both that commit and the docs are over 30 days old, the answer says so, with a note after the header such as `Note: this code is 425 days old (docs last updated 2025-09-12). Newer commits on main are not indexed, so recent changes are missing. Check the repository or query-docs for anything newer.` A release, a pinned commit, or a version whose docs are unknown or recent gets no note. With `ctx7 code --json`, the same case adds a `stale` object with `commitAgeDays`, `docsUpdatedAt` and, when known, `branch`.
 

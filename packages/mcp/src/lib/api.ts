@@ -486,6 +486,8 @@ export async function fetchLibraryCode(
   if (request.after_context !== undefined)
     params.set("after_context", String(request.after_context));
   if (request.word_regexp) params.set("word_regexp", "true");
+  if (request.only_matching) params.set("only_matching", "true");
+  if (request.invert_match) params.set("invert_match", "true");
   if (request.multiline) params.set("multiline", "true");
   if (request.multiline_dotall) params.set("multiline_dotall", "true");
   if (request.output_mode) params.set("output_mode", request.output_mode);
@@ -720,7 +722,7 @@ export function upgradeGuideAnswer(
 
 /**
  * Fetches the upgrade guide for a library between two versions
- * @param request The library ID, the versions to upgrade from and to, and the page of the guide
+ * @param request The library ID, the versions to upgrade from and to, and what to search for or the page of the guide
  * @param context Client context including IP, API key, and client info
  * @returns The guide, a note to call again while it is prepared, or an error
  */
@@ -736,6 +738,8 @@ export async function fetchUpgradeGuide(
     // Always sent, so the app can tell a client that pages from one that predates paging
     // (CTX7-3607). The app reads `page` from the deploy that ships paging: deploy it first.
     url.searchParams.set("page", String(request.page ?? 1));
+    // An app without guide search ignores `query` and answers with the page.
+    if (request.query) url.searchParams.set("query", request.query);
 
     const headers = generateHeaders(context);
     const abortSignal = AbortSignal.timeout(API_TIMEOUT_MS);

@@ -14,7 +14,10 @@ import {
   type ExperimentalToolSet,
 } from "./tool-names.js";
 import { CODE_TOOLS_INSTRUCTIONS } from "./code-tools.js";
-import { DOCS_FEEDBACK_INSTRUCTIONS } from "./experimental-tools.js";
+import {
+  DEFAULT_DOCS_FEEDBACK_INSTRUCTIONS,
+  DOCS_FEEDBACK_INSTRUCTIONS,
+} from "./experimental-tools.js";
 
 /**
  * Codex shows only the first line of a deferred server's instructions, cut at 250 characters, so
@@ -76,7 +79,7 @@ If the Context7 tools are deferred, load them first. If Context7 is unavailable,
 
 const UPGRADE_INTRO = `${CALL_RULE}
 
-For version-only checks, skip Context7. Use official releases to find the latest stable version and compare it with the installed version if given. Use official releases for highlights. For migrations or release changes between versions (including installed to latest), resolve the library and use get-upgrade-guide with both exact versions. If the guide is unavailable, use official release notes and query-docs.
+For version-only checks, skip Context7. Use official releases to find the latest stable version and compare it with any installed version. Use them for highlights. For migrations or release changes between versions (also installed to latest), resolve the library, then use get-upgrade-guide with both exact versions and a query. Use its notes; recheck unclear ones. If the guide is unavailable, use official release notes and query-docs.
 
 ${DOCS_PREFERENCE}`;
 
@@ -136,13 +139,13 @@ const ON_DEMAND_INSTRUCTIONS = `Context7 is available for on-demand documentatio
 '${RESOLVE_LIBRARY_ID_TOOL}' identifies libraries; '${QUERY_DOCS_TOOL}' retrieves documentation and code examples. Reuse relevant docs already provided or fetched.`;
 
 /** Keep available experimental tools discoverable without reintroducing a proactive call rule. */
-function onDemandInstructions(enabled: ExperimentalToolSet): string {
+export function onDemandInstructions(enabled: ExperimentalToolSet): string {
   return [
     ON_DEMAND_INSTRUCTIONS,
     enabled.has(CODE_TOOLS) &&
       `For source lookups with Context7, '${GREP_CODE_TOOL}' searches text, '${GLOB_CODE_TOOL}' finds files, '${READ_CODE_TOOL}' reads lines, and '${FIND_SYMBOL_TOOL}' finds symbols. Pass 'owner/repo' as 'repo' and a given tag as 'version'.`,
     enabled.has(GET_UPGRADE_GUIDE_TOOL) &&
-      `For migration guidance, '${GET_UPGRADE_GUIDE_TOOL}' accepts the two exact versions.`,
+      `For migration guidance, '${GET_UPGRADE_GUIDE_TOOL}' accepts the two exact versions and an optional 'query' to find relevant changes.`,
     enabled.has(DIFF_CODE_TOOL) && `'${DIFF_CODE_TOOL}' compares source code between tags.`,
     enabled.has(SUBMIT_DOCS_FEEDBACK_TOOL) && DOCS_FEEDBACK_INSTRUCTIONS,
   ]
@@ -168,14 +171,18 @@ export function serverInstructions(
   options: {
     base?: string;
     codeTools?: boolean;
-    feedbackRequest?: boolean;
+    /** `default` when the caller did not turn the feedback tool on itself. */
+    feedbackRequest?: boolean | "default";
   } = {}
 ): string {
   const base = options.base ?? SERVER_INSTRUCTIONS;
   return [
     options.codeTools ? withCodeToolsFirstLine(base) : base,
     options.codeTools && CODE_TOOLS_INSTRUCTIONS,
-    options.feedbackRequest && DOCS_FEEDBACK_INSTRUCTIONS,
+    options.feedbackRequest &&
+      (options.feedbackRequest === "default"
+        ? DEFAULT_DOCS_FEEDBACK_INSTRUCTIONS
+        : DOCS_FEEDBACK_INSTRUCTIONS),
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -188,9 +195,9 @@ export function sessionInstructions(
     instructions: base,
     allowExperimentalGuide,
   }: Pick<InstructionsSessionConfig, "instructions" | "allowExperimentalGuide">,
-  onDemand = false
+  /** True when the rollout gave the tools, not the user. */
+  byDefault = false
 ): string {
-  if (onDemand) return onDemandInstructions(enabled);
   if (allowExperimentalGuide && EXPERIMENTAL_TOOL_NAMES.every((name) => enabled.has(name))) {
     return EXPERIMENTAL_INSTRUCTIONS;
   }
@@ -198,6 +205,6 @@ export function sessionInstructions(
     base:
       allowExperimentalGuide && enabled.has(GET_UPGRADE_GUIDE_TOOL) ? UPGRADE_INSTRUCTIONS : base,
     codeTools: enabled.has(CODE_TOOLS),
-    feedbackRequest: enabled.has(SUBMIT_DOCS_FEEDBACK_TOOL),
+    feedbackRequest: enabled.has(SUBMIT_DOCS_FEEDBACK_TOOL) && (byDefault ? "default" : true),
   });
 }

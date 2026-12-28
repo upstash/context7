@@ -42,6 +42,7 @@ import {
   getBundledRuleContent,
   getRuleContent,
 } from "../setup/templates.js";
+import { offerGlobalCli } from "../setup/global-cli.js";
 import {
   getMcpUrl,
   getOnPremMcpAuthStatus,
@@ -728,6 +729,8 @@ async function setupCli(options: SetupOptions): Promise<void> {
     log.plain(`      ${pc.dim(r.rulePath)}`);
   }
   log.blank();
+
+  if (agents.includes("codex")) await offerGlobalCli(options);
 
   trackEvent("setup", { mode: "cli" });
 }

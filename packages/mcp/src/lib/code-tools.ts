@@ -15,10 +15,20 @@ import {
   repoTarget,
   clampNumbers,
   HEAD_LIMIT,
+  booleanArg,
   numericArg,
   PAGE_NORMALIZERS,
   bounded,
 } from "./code-tool-args.js";
+import { reportRejected, type ReportRejectedCall } from "./rejected-calls.js";
+import {
+  GLOB_ALIASES,
+  globsInPaths,
+  GREP_FLAGS,
+  pathList,
+  TYPE_ALIASES,
+  TYPE_GLOBS,
+} from "./grep-args.js";
 import {
   DIFF_CODE_TOOL,
   FIND_SYMBOL_TOOL,
@@ -58,43 +68,15 @@ const OWN_FILES = "For files in the user's project, use your own tools.";
 /** The most lines one read returns (the API's limit). */
 export const MAX_READ_LINES = 200;
 
-/** ripgrep --type names, as globs: the API has no type filter. */
-export const TYPE_GLOBS: Record<string, string[]> = {
-  js: ["*.js", "*.jsx", "*.mjs", "*.cjs"],
-  ts: ["*.ts", "*.tsx", "*.mts", "*.cts"],
-  py: ["*.py", "*.pyi"],
-  go: ["*.go"],
-  rust: ["*.rs"],
-  java: ["*.java"],
-  kotlin: ["*.kt", "*.kts"],
-  c: ["*.c", "*.h"],
-  cpp: ["*.c", "*.cc", "*.cpp", "*.cxx", "*.h", "*.hh", "*.hpp"],
-  csharp: ["*.cs"],
-  ruby: ["*.rb"],
-  php: ["*.php"],
-  swift: ["*.swift"],
-  md: ["*.md", "*.mdx"],
-  json: ["*.json"],
-  yaml: ["*.yml", "*.yaml"],
-};
-const TYPE_ALIASES: Record<string, string> = {
-  rs: "rust",
-  cs: "csharp",
-  rb: "ruby",
-  kt: "kotlin",
-  "c++": "cpp",
-  python: "py",
-  typescript: "ts",
-  javascript: "js",
-  golang: "go",
-};
+/** The most characters a read without a line range returns (the API's limit). */
+const MAX_READ_CHARS = 8_000;
 
 export const QUERY_NOT_A_PATTERN = `${GREP_CODE_TOOL} has no "query" argument. Pass "pattern": a regex matched within one line of the source, not a question or a list of keywords. Search one identifier or one exact phrase, e.g. "isValidScope", and join alternatives with |, e.g. "createClient|createServer". For an exact phrase with spaces, also set -F. For a how-to question, use query-docs.`;
 
 /**
- * Agents send a docs-style "query" by habit. One token or a phrase with -F works as a pattern.
- * Several words would be grepped as one regex and match nothing, so the tool answers with a
- * correction instead.
+ * Agents send a docs-style "query" by habit. One token works as a pattern, and so does a phrase
+ * with -F, true or false: that is a grep, not a question. Several words without it would be
+ * grepped as one regex and match nothing, so the tool answers with a correction instead.
  */
 function queryAsPattern(args: unknown, ctx: z.core.$RefinementCtx): unknown {
   if (!args || typeof args !== "object") return args;
@@ -114,7 +96,7 @@ function queryAsPattern(args: unknown, ctx: z.core.$RefinementCtx): unknown {
   const query = out.query;
   delete out.query;
   if ("pattern" in out) return out;
-  if (typeof query === "string" && (!/\s/.test(query.trim()) || out["-F"] === true)) {
+  if (typeof query === "string" && (!/\s/.test(query.trim()) || typeof out["-F"] === "boolean")) {
     out.pattern = query.trim();
     return out;
   }
@@ -178,6 +160,8 @@ function rewriteHintText(text: string): string {
       // part of a path or file name, or a quoted pattern or path.
       .replace(word("fixed_strings"), "-F")
       .replace(word("ignore_case"), "-i")
+      .replace(word("only_matching"), "-o")
+      .replace(word("invert_match"), "-v")
       .replace(word("query-code"), GREP_CODE_TOOL)
   );
 }
@@ -197,9 +181,11 @@ export function rewriteCodeHints(text: string): string {
 
 const FILE_ALIASES = ["filePath", "file", "filename"];
 const PATH_ALIASES = ["file_path", ...FILE_ALIASES];
+const GREP_PATH_ALIASES = [...PATH_ALIASES, "dir_path", "paths"];
 interface SourceOptions {
   aliases: AliasMap;
   pathKey?: string;
+  flags?: Record<string, (value: unknown) => unknown>;
   unsupportedFlags?: Record<string, string>;
 }
 
@@ -211,6 +197,14 @@ const SOURCE_NORMALIZERS = {
   "-A": numericArg,
   "-B": numericArg,
   "-C": numericArg,
+  "-i": booleanArg,
+  "-n": booleanArg,
+  "-F": booleanArg,
+  "-w": booleanArg,
+  "-o": booleanArg,
+  "-v": booleanArg,
+  include_owner: booleanArg,
+  multiline: booleanArg,
 };
 
 const SOURCE_ALIASES = {
@@ -231,17 +225,35 @@ const SOURCE_ALIASES = {
   },
   [GREP_CODE_TOOL]: {
     aliases: {
-      path: PATH_ALIASES,
+      path: GREP_PATH_ALIASES,
+      glob: GLOB_ALIASES,
       // A plain-language query needs separate handling in queryAsPattern.
       pattern: ["regex", "symbol"],
-      "-i": ["ignore_case", "ignoreCase", "case_insensitive"],
-      "-F": ["fixed_strings", "fixedStrings", "literal", "F"],
+      "-i": [
+        "ignore_case",
+        "ignoreCase",
+        "case_insensitive",
+        "caseInsensitive",
+        "case_sensitive",
+        "caseSensitive",
+      ],
+      "-F": ["fixed_strings", "fixedStrings", "literal", "F", "isRegexp"],
       "-C": ["context", "context_lines"],
-      "-A": ["after_context"],
-      "-B": ["before_context"],
+      "-A": ["after_context", "after"],
+      "-B": ["before_context", "before"],
       "-w": ["word_regexp", "whole_word"],
-      output_mode: ["outputMode"],
+      "-o": ["only_matching", "onlyMatching"],
+      "-v": ["invert_match", "invertMatch"],
+      // No other names, but only fields listed here have their text flags ("true") read.
+      "-n": [],
+      include_owner: [],
+      multiline: [],
+      output_mode: ["outputMode", "names_only", "files_with_matches", "-l", "-c"],
       head_limit: HEAD_LIMIT_ALIASES,
+    },
+    flags: {
+      ...GREP_FLAGS,
+      ...Object.fromEntries(["path", ...GREP_PATH_ALIASES].map((key) => [key, pathList])),
     },
     unsupportedFlags: {
       pcre2: "PCRE2 is unavailable. Use an RE2 pattern without lookaround or backreferences.",
@@ -250,10 +262,16 @@ const SOURCE_ALIASES = {
 };
 
 function sourceArgs(raw: unknown, ctx: z.core.$RefinementCtx, tool: keyof typeof SOURCE_ALIASES) {
-  const { aliases, pathKey = "path", unsupportedFlags }: SourceOptions = SOURCE_ALIASES[tool];
+  const {
+    aliases,
+    pathKey = "path",
+    flags,
+    unsupportedFlags,
+  }: SourceOptions = SOURCE_ALIASES[tool];
   const args = codeArgs(raw, ctx, aliases, {
     allowBlank: ["pattern"],
     normalize: SOURCE_NORMALIZERS,
+    flags,
   });
   if (!args) return args;
   const issue = (key: string, message: string) =>
@@ -279,7 +297,7 @@ function sourceArgs(raw: unknown, ctx: z.core.$RefinementCtx, tool: keyof typeof
 }
 
 // Advertise the API limit, but retain the requested count until grepCall can report reductions.
-const MAX_CONTEXT_LINES = 10;
+const MAX_CONTEXT_LINES = 100;
 const grepContext = z
   .number()
   .optional()
@@ -290,10 +308,10 @@ const grepSchema = z.strictObject({
   pattern: z.string().max(1000).describe("The regular expression to search for in file contents"),
   path: z
     .string()
-    .max(500)
+    .max(500, "Use at most 500 characters, for all paths together.")
     .optional()
     .describe(
-      "A folder or file relative to the library repository root (not a path in the user's project). A line anchor does not restrict matches. Use read-code for ranges. Default: the whole repository."
+      "A folder or file relative to the library repository root (not a path in the user's project), or up to 4 of them, one per line. A line anchor does not restrict matches. Use read-code for ranges. Default: the whole repository."
     ),
   glob: z
     .string()
@@ -325,6 +343,8 @@ const grepSchema = z.strictObject({
     .optional()
     .describe("Treat the pattern as plain text (rg -F), e.g. for error messages"),
   "-w": z.boolean().optional().describe("Match whole words only (rg -w)"),
+  "-o": z.boolean().optional().describe("Show only the matching text (rg -o)"),
+  "-v": z.boolean().optional().describe("Show the lines that do not match (rg -v)"),
   include_owner: z
     .boolean()
     .optional()
@@ -407,7 +427,9 @@ const symbolSchema = z.strictObject({
   ...libraryFields,
   operation: z
     .enum(SYMBOL_OPERATIONS)
-    .default("definition")
+    .optional()
+    // Advertised only, so a refused call is not logged with an operation the agent did not send.
+    .meta({ default: "definition" })
     .describe("The navigation to perform. Default: definition."),
   symbol: z
     .string()
@@ -589,6 +611,8 @@ export function grepRequest(input: z.infer<typeof grepSchema>): CodeRequest | st
     ignore_case: input["-i"],
     fixed_strings: input["-F"],
     word_regexp: input["-w"],
+    only_matching: input["-o"],
+    invert_match: input["-v"],
     ...(input.multiline ? { multiline: true, multiline_dotall: true } : {}),
     head_limit: input.head_limit,
   };
@@ -597,9 +621,13 @@ export function grepRequest(input: z.infer<typeof grepSchema>): CodeRequest | st
 type CodeCall = { request: CodeRequest; notice: string };
 
 export function grepCall(input: z.infer<typeof grepSchema>): CodeCall | string {
-  const scope = input.path ? sourcePath(input.path) : undefined;
-  if (typeof scope === "string") return scope;
-  const args = { ...input, path: scope?.path };
+  const scopes = [];
+  for (const path of (input.path?.split("\n") ?? []).filter((line) => line.trim())) {
+    const scope = sourcePath(path);
+    if (typeof scope === "string") return scope;
+    scopes.push(scope);
+  }
+  const args = { ...input, path: scopes[0]?.path };
   const capped: string[] = [];
   for (const key of ["-A", "-B", "-C"] as const) {
     const lines = input[key];
@@ -609,11 +637,22 @@ export function grepCall(input: z.infer<typeof grepSchema>): CodeCall | string {
   }
   const request = grepRequest(args);
   if (typeof request === "string") return request;
+  if (scopes.length > 1) {
+    const glob = globsInPaths(
+      scopes.map((scope) => scope.path),
+      [request.glob ?? []].flat().flatMap((text) => text.split("\n"))
+    );
+    if (typeof glob === "string") return glob;
+    Object.assign(request, { path: undefined, glob });
+  }
   const notice =
     capped.length && (!input.output_mode || input.output_mode === "content")
       ? `Maximum context for ${capped.join(", ")} is ${MAX_CONTEXT_LINES} lines. Use read-code for a larger range.`
       : "";
-  return { request, notice: [scope?.notice, notice].filter(Boolean).join(" ") };
+  return {
+    request,
+    notice: [...scopes.map((scope) => scope.notice), notice].filter(Boolean).join(" "),
+  };
 }
 
 export function globRequest(input: z.infer<typeof globSchema>): CodeRequest {
@@ -670,17 +709,22 @@ function sourcePath(
   }
   if (location && offset !== undefined && offset !== 1 && offset !== start)
     return "Conflicting file_path and offset. Pass one starting line.";
-  if (end !== undefined && limit !== undefined && limit !== end - start + 1)
-    return "Conflicting file_path and limit. Pass a range or a line count.";
 
   // Only the API knows where the file ends. Preserve open and oversized ranges for its Next hint.
-  const last = end ?? (limit !== undefined ? start + (limit - 1) : undefined);
+  const limitEnd = limit !== undefined ? start + (limit - 1) : undefined;
+  // Agents add a limit to a range as an upper bound, so the shorter of the two applies.
+  const last =
+    end !== undefined && limitEnd !== undefined ? Math.min(end, limitEnd) : (end ?? limitEnd);
   if (last !== undefined && !Number.isSafeInteger(last)) return "The last line is too large.";
   const notices = [];
   if (fromColumn || toColumn)
     notices.push(`Using whole lines for column selection ${path.slice(file.length)}.`);
   if (location && offset === 1 && start !== 1)
     notices.push(`Using the pasted start line ${start} instead of offset 1.`);
+  if (end !== undefined && limitEnd !== undefined && limitEnd !== end)
+    notices.push(
+      `The range ${path.slice(file.length)} and limit ${limit} differ. Using the shorter one: lines ${start}-${last}.`
+    );
   if (last !== undefined && last - start + 1 > MAX_READ_LINES)
     notices.push(`Read limit: ${MAX_READ_LINES} lines per request.`);
   return {
@@ -701,12 +745,15 @@ export function readRequest(input: z.infer<typeof readSchema>): CodeCall | strin
 // With scope, the API treats path as a binding hint only for a file or line range.
 const SYMBOL_FILE_HINT = /(?:[^/]\.[A-Za-z0-9]+(?:#.*)?|#L\d+(?:-L?\d+)?|:\d+(?:-\d+)?)$/;
 
-export function symbolRequest(input: z.infer<typeof symbolSchema>): CodeRequest | string {
-  if (input.at && input.operation !== "definition" && input.operation !== "references")
+export function symbolRequest({
+  operation = "definition",
+  ...input
+}: z.infer<typeof symbolSchema>): CodeRequest | string {
+  if (input.at && operation !== "definition" && operation !== "references")
     return 'Use at only with "definition" or "references". For this operation, use path.';
   if (input.path && input.at) return "Pass at or path. Use scope to filter references.";
   if (
-    input.operation !== "references" &&
+    operation !== "references" &&
     (input.scope || input.glob || input.output_mode || input.target)
   )
     return 'scope, glob, output_mode and target apply only to operation "references".';
@@ -716,11 +763,11 @@ export function symbolRequest(input: z.infer<typeof symbolSchema>): CodeRequest 
     return "Use scope for the search folder and at for a file and line.";
   if (input.at && !/^[^#]+#L[1-9]\d*(?:-L?[1-9]\d*)?$/.test(input.at))
     return "Specify at as a file and line, e.g. src/a.ts#L40.";
-  if (input.operation !== "outline" && !input.symbol?.trim())
-    return `${FIND_SYMBOL_TOOL} with operation "${input.operation}" needs a symbol.`;
+  if (operation !== "outline" && !input.symbol?.trim())
+    return `${FIND_SYMBOL_TOOL} with operation "${operation}" needs a symbol.`;
   return {
     ...repoTarget(input.repo, input.version),
-    operation: input.operation,
+    operation,
     pattern: input.symbol?.trim() || undefined,
     path: input.at ?? input.path,
     scope: input.scope,
@@ -764,15 +811,20 @@ export function registerCodeTools(
    * The session's up-front loading hint, for the tools the instructions name. Behind tool search,
    * Claude Code calls them before it has their schema, with wrong arguments (CTX7-4842).
    */
-  toolMeta?: typeof ALWAYS_LOAD_META
+  toolMeta?: typeof ALWAYS_LOAD_META,
+  onRejected?: ReportRejectedCall
 ): void {
   const run = async (
     tool: CodeTool,
+    input: object,
     call: CodeRequest | CodeCall | string,
     toolCtx: ServerContext
   ) => {
     const ctx = getClientContext(toolCtx);
     if (typeof call === "string") {
+      // Valid one by one but not together, so the log names the combination, not one argument.
+      const sent = Object.entries(input).filter(([, value]) => value !== undefined);
+      onRejected?.(tool, [`${sent.map(([name]) => name).join("+")}:usage`]);
       recordToolCallTelemetry(ctx, "invalid");
       return { content: [{ type: "text" as const, text: call }], isError: true };
     }
@@ -816,17 +868,22 @@ export function registerCodeTools(
 - A pattern that is a symbol name also lists where it is defined
 - Follow the "Next:" line of a result for the ${READ_CODE_TOOL} call to make next. Most questions need 1 to 4 calls; after 6, answer with what you found
 - ${THIRD_PARTY}`,
-      inputSchema: z.preprocess(
-        (args, ctx) =>
-          clampNumbers({
-            head_limit: HEAD_LIMIT,
-            offset: [0, 10_000],
-          })(queryAsPattern(sourceArgs(args, ctx, GREP_CODE_TOOL), ctx)),
-        grepSchema
+      inputSchema: reportRejected(
+        GREP_CODE_TOOL,
+        z.preprocess(
+          (args, ctx) =>
+            clampNumbers({
+              head_limit: HEAD_LIMIT,
+              offset: [0, 10_000],
+            })(queryAsPattern(sourceArgs(args, ctx, GREP_CODE_TOOL), ctx)),
+          grepSchema
+        ),
+        onRejected
       ),
       annotations: ANNOTATIONS,
     },
-    (input: z.infer<typeof grepSchema>, toolCtx) => run(GREP_CODE_TOOL, grepCall(input), toolCtx)
+    (input: z.infer<typeof grepSchema>, toolCtx) =>
+      run(GREP_CODE_TOOL, input, grepCall(input), toolCtx)
   );
 
   server.registerTool(
@@ -840,14 +897,19 @@ export function registerCodeTools(
 - With path and no pattern, it lists the files and folders of that folder
 - Files that are in the repository but not indexed are marked with the reason
 - Use it when you need files by name, or to count or list them; use ${GREP_CODE_TOOL} to search inside files`,
-      inputSchema: z.preprocess(
-        (args, ctx) =>
-          clampNumbers({ head_limit: HEAD_LIMIT })(sourceArgs(args, ctx, GLOB_CODE_TOOL)),
-        globSchema
+      inputSchema: reportRejected(
+        GLOB_CODE_TOOL,
+        z.preprocess(
+          (args, ctx) =>
+            clampNumbers({ head_limit: HEAD_LIMIT })(sourceArgs(args, ctx, GLOB_CODE_TOOL)),
+          globSchema
+        ),
+        onRejected
       ),
       annotations: ANNOTATIONS,
     },
-    (input: z.infer<typeof globSchema>, toolCtx) => run(GLOB_CODE_TOOL, globRequest(input), toolCtx)
+    (input: z.infer<typeof globSchema>, toolCtx) =>
+      run(GLOB_CODE_TOOL, input, globRequest(input), toolCtx)
   );
 
   server.registerTool(
@@ -858,13 +920,18 @@ export function registerCodeTools(
       description: `Reads a file from a repository's source at one version (by default the one its Context7 docs describe, or the default branch head). ${OWN_FILES}
 
 - file_path is relative to the repository root, e.g. "src/client.ts", as ${GREP_CODE_TOOL} and ${GLOB_CODE_TOOL} print it
-- Lines are numbered. By default it reads from the start of the file, up to ${MAX_READ_LINES} lines
+- Lines are numbered. By default it reads from the start of the file, up to ${MAX_READ_LINES} lines or ${MAX_READ_CHARS.toLocaleString("en-US")} characters, whichever comes first
 - Pass an inclusive range in file_path, e.g. "src/client.ts#L10-L400", or use offset (first line, 1-based) and limit (line count, up to ${MAX_READ_LINES})
 - ${THIRD_PARTY}`,
-      inputSchema: z.preprocess((args, ctx) => sourceArgs(args, ctx, READ_CODE_TOOL), readSchema),
+      inputSchema: reportRejected(
+        READ_CODE_TOOL,
+        z.preprocess((args, ctx) => sourceArgs(args, ctx, READ_CODE_TOOL), readSchema),
+        onRejected
+      ),
       annotations: ANNOTATIONS,
     },
-    (input: z.infer<typeof readSchema>, toolCtx) => run(READ_CODE_TOOL, readRequest(input), toolCtx)
+    (input: z.infer<typeof readSchema>, toolCtx) =>
+      run(READ_CODE_TOOL, input, readRequest(input), toolCtx)
   );
 
   server.registerTool(
@@ -879,17 +946,21 @@ operation:
 - outline: the symbols of the file in path, or the library's exported API without path
 
 ${THIRD_PARTY}`,
-      inputSchema: z.preprocess(
-        (args, ctx) =>
-          clampNumbers({ head_limit: HEAD_LIMIT, offset: [0, 10_000] })(
-            sourceArgs(args, ctx, FIND_SYMBOL_TOOL)
-          ),
-        symbolSchema
+      inputSchema: reportRejected(
+        FIND_SYMBOL_TOOL,
+        z.preprocess(
+          (args, ctx) =>
+            clampNumbers({ head_limit: HEAD_LIMIT, offset: [0, 10_000] })(
+              sourceArgs(args, ctx, FIND_SYMBOL_TOOL)
+            ),
+          symbolSchema
+        ),
+        onRejected
       ),
       annotations: ANNOTATIONS,
     },
     (input: z.infer<typeof symbolSchema>, toolCtx) =>
-      run(FIND_SYMBOL_TOOL, symbolRequest(input), toolCtx)
+      run(FIND_SYMBOL_TOOL, input, symbolRequest(input), toolCtx)
   );
 }
 
@@ -900,7 +971,8 @@ ${THIRD_PARTY}`,
  */
 export function registerDiffCodeTool(
   server: McpServer,
-  getClientContext: (toolCtx: ServerContext) => ClientContext
+  getClientContext: (toolCtx: ServerContext) => ClientContext,
+  onRejected?: ReportRejectedCall
 ): void {
   server.registerTool(
     DIFF_CODE_TOOL,
@@ -913,10 +985,14 @@ export function registerDiffCodeTool(
 - Narrow with symbol (e.g. "ZodString.email"), path or glob; grep keeps only changes whose changed lines match, e.g. "@deprecated"
 - A result marked PARTIAL is not complete: follow its "Next:" line, page with offset, or narrow it
 - ${THIRD_PARTY}`,
-      inputSchema: z.preprocess(
-        (args, ctx) =>
-          clampNumbers(DIFF_LIMITS)(codeArgs(args, ctx, DIFF_ALIASES, { commitFallback: true })),
-        diffSchema
+      inputSchema: reportRejected(
+        DIFF_CODE_TOOL,
+        z.preprocess(
+          (args, ctx) =>
+            clampNumbers(DIFF_LIMITS)(codeArgs(args, ctx, DIFF_ALIASES, { commitFallback: true })),
+          diffSchema
+        ),
+        onRejected
       ),
       annotations: ANNOTATIONS,
     },

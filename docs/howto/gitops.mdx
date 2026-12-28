@@ -121,7 +121,7 @@ Parses past a limit wait for the next sync or the next day. On Pro, an entry who
 
 ## What it costs
 
-Each parse and re-parse bills its parse tokens to the teamspace at $5 per 1M tokens, as when you add or refresh a library yourself. See [Plans & Pricing](/plans-pricing). The preview shows an estimate before you confirm: a new library's first parse reads every page, while a re-parse reuses unchanged pages from the cache.
+Each parse and re-parse is billed to the teamspace at $1 per 100 pages, as when you add or refresh a library yourself. See [Plans & Pricing](/plans-pricing). The preview shows an estimate before you confirm: a new library's first parse reads every page, while a re-parse reuses unchanged pages from the cache.
 
 ## Use the API
 
@@ -144,6 +144,10 @@ curl -X POST "https://context7.com/api/v2/teamspaces/<teamspaceId>/gitops/sync" 
 ```
 
 The first sync, and a sync that would remove libraries, answer `409 confirmation_required` until you send the `confirmation` token from a preview of the same manifest.
+
+<Note>
+  Private repositories are priced per page, so the estimates no longer return token counts. `totalTokens`, `tokens` and `usdPerMillionTokens` are removed: read the US dollar amounts and `usdPer100Pages` instead. `firstParseTokens` and `reparseTokens` are now `firstParseUsd` and `reparseUsd`.
+</Note>
 
 ## Related
 
