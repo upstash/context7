@@ -722,7 +722,7 @@ export function upgradeGuideAnswer(
 
 /**
  * Fetches the upgrade guide for a library between two versions
- * @param request The library ID, the versions to upgrade from and to, and the page of the guide
+ * @param request The library ID, the versions to upgrade from and to, and what to search for or the page of the guide
  * @param context Client context including IP, API key, and client info
  * @returns The guide, a note to call again while it is prepared, or an error
  */
@@ -738,6 +738,8 @@ export async function fetchUpgradeGuide(
     // Always sent, so the app can tell a client that pages from one that predates paging
     // (CTX7-3607). The app reads `page` from the deploy that ships paging: deploy it first.
     url.searchParams.set("page", String(request.page ?? 1));
+    // An app without guide search ignores `query` and answers with the page.
+    if (request.query) url.searchParams.set("query", request.query);
 
     const headers = generateHeaders(context);
     const abortSignal = AbortSignal.timeout(API_TIMEOUT_MS);

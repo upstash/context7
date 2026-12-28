@@ -49,12 +49,14 @@ describe("sessionInstructions", () => {
         docsPreference,
       ]);
       expect(visible).toContain("get-upgrade-guide with both exact versions");
+      expect(visible).toContain("Use its notes; recheck unclear ones.");
       expect(visible).toContain("migrations or release changes between versions");
       expect(visible).toContain("Use official releases to find the latest stable version");
       expect(visible).toContain(
         "If the guide is unavailable, use official release notes and query-docs."
       );
       expect(visible).toContain("User and project instructions take priority.");
+      expect(text.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
       if (enabled !== full) expect(text).not.toContain("diff-code");
       if (enabled !== guide) expect(visible).toContain("read-code");
     }
