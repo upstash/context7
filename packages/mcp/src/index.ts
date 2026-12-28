@@ -679,7 +679,7 @@ async function main() {
         // A caller without a choice of its own can get tools from the rollout.
         const byDefault =
           req.method === "POST" && choice.length === 0 && !rolloutRefused(req.query)
-            ? rolloutTools(context)
+            ? rolloutTools(context, filteredBody.body)
             : [];
         context.experimentalTools = new Set([...choice, ...byDefault]);
         context.toolsByDefault = byDefault.length > 0;

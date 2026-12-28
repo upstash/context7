@@ -3,6 +3,7 @@ import { isIP } from "node:net";
 import { clientKind } from "./auth/client.js";
 import { capAddress } from "./auth/quota-discovery.js";
 import { credentialOwner } from "./credential-owner.js";
+import { findJsonRpcMessage } from "./json-rpc.js";
 import { createSnapshotPoller, POLL_MS } from "./snapshot-poller.js";
 import {
   EXPERIMENTAL_TOOL_NAMES,
@@ -11,6 +12,9 @@ import {
   type ExperimentalTool,
 } from "./tool-names.js";
 import type { ClientContext } from "./types.js";
+import { messageClientName } from "./utils.js";
+
+const CLIENT_METHODS = ["initialize", "server/discover", "tools/list", "tools/call"];
 
 /**
  * The share of the hosted server's callers that get an experimental tool without turning it on.
@@ -117,18 +121,23 @@ export const toolRolloutActive = () => currentRollout() !== undefined;
 const unsuitable = (tool: ExperimentalTool, client?: string) =>
   tool === SUBMIT_DOCS_FEEDBACK_TOOL && clientKind(client) === "codex";
 
-/** The experimental tools the caller gets by default, with the tools they need. */
+/**
+ * The experimental tools the caller gets by default, with the tools they need. The client is the
+ * one that the JSON-RPC `body` names, else the one of the User-Agent.
+ */
 export function rolloutTools(
-  caller: Pick<ClientContext, "apiKey" | "clientIp" | "clientInfo">
+  caller: Pick<ClientContext, "apiKey" | "clientIp" | "clientInfo">,
+  body?: unknown
 ): ExperimentalTool[] {
   const rollout = currentRollout();
   const identity = rollout && identityOf(caller);
   if (!identity || rollout.excluded.has(rolloutUnitId(identity))) return [];
+  const client =
+    messageClientName(findJsonRpcMessage(body, CLIENT_METHODS)?.params) ?? caller.clientInfo?.ide;
   return experimentalToolsFrom(
     [...rollout.percents]
       .filter(
-        ([tool, percent]) =>
-          rolloutBucket(tool, identity) < percent && !unsuitable(tool, caller.clientInfo?.ide)
+        ([tool, percent]) => rolloutBucket(tool, identity) < percent && !unsuitable(tool, client)
       )
       .map(([tool]) => tool)
   );

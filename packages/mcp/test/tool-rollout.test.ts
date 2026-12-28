@@ -1,3 +1,4 @@
+import { CLIENT_INFO_META_KEY } from "@modelcontextprotocol/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { apiKeyHash } from "../src/lib/credential-owner.js";
 import { POLL_MS } from "../src/lib/snapshot-poller.js";
@@ -77,7 +78,7 @@ test("a percentage takes the callers in the buckets below it, an IPv6 /64 as one
 test("each tool has its own buckets and percentage", async () => {
   const keys = Array.from({ length: 2000 }, (_, i) => ({ apiKey: `ctx7sk-${i}` }));
   await poll({ [FEEDBACK]: 50, "get-upgrade-guide": 20 });
-  const lists = keys.map(rolloutTools);
+  const lists = keys.map((key) => rolloutTools(key));
   const share = (...tools: string[]) =>
     lists.filter((list) => tools.every((tool) => (list as string[]).includes(tool))).length / 2000;
   expect(share(FEEDBACK)).toBeCloseTo(0.5, 1);
@@ -95,6 +96,16 @@ test("never gives Codex the feedback tool, only the others", async () => {
   const tools = (ide: string) => rolloutTools({ apiKey: "ctx7sk-one", clientInfo: { ide } });
   expect(tools("codex-mcp-client")).toEqual(["get-upgrade-guide"]);
   expect(tools("claude-code")).toContain(FEEDBACK);
+
+  // The name in the message wins over the User-Agent.
+  const codex = { name: "codex-mcp-client", version: "1.0.0" };
+  const caller = { apiKey: "ctx7sk-one", clientInfo: { ide: "claude-code" } };
+  for (const message of [
+    { method: "initialize", params: { clientInfo: codex } },
+    { method: "tools/list", params: { _meta: { [CLIENT_INFO_META_KEY]: codex } } },
+  ]) {
+    expect(rolloutTools(caller, message)).toEqual(["get-upgrade-guide"]);
+  }
 });
 
 test("leaves out the callers the app excludes", async () => {

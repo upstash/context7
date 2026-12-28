@@ -121,6 +121,12 @@ export function envelopeClientInfo(
   return info ? { ide: info.name, version: info.version } : undefined;
 }
 
+/** The client a message names: legacy `initialize` in `clientInfo`, modern requests in the envelope. */
+export function messageClientName(params: Record<string, unknown> | undefined): string | undefined {
+  const name = (params?.clientInfo as { name?: unknown } | undefined)?.name;
+  return typeof name === "string" ? name : envelopeClientInfo(params?._meta)?.ide;
+}
+
 /**
  * `_meta` keys under which clients name the conversation a tool call belongs to: Claude,
  * ChatGPT, Cursor (OpenTelemetry's name), VS Code and Codex. Key list from PostHog's MIT
