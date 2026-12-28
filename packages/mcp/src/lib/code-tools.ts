@@ -21,14 +21,7 @@ import {
   bounded,
 } from "./code-tool-args.js";
 import { reportRejected, type ReportRejectedCall } from "./rejected-calls.js";
-import {
-  GLOB_ALIASES,
-  globsInPaths,
-  GREP_FLAGS,
-  pathList,
-  TYPE_ALIASES,
-  TYPE_GLOBS,
-} from "./grep-args.js";
+import { GLOB_ALIASES, GREP_FLAGS, pathList, TYPE_ALIASES, TYPE_GLOBS } from "./grep-args.js";
 import {
   DIFF_CODE_TOOL,
   FIND_SYMBOL_TOOL,
@@ -637,14 +630,7 @@ export function grepCall(input: z.infer<typeof grepSchema>): CodeCall | string {
   }
   const request = grepRequest(args);
   if (typeof request === "string") return request;
-  if (scopes.length > 1) {
-    const glob = globsInPaths(
-      scopes.map((scope) => scope.path),
-      [request.glob ?? []].flat().flatMap((text) => text.split("\n"))
-    );
-    if (typeof glob === "string") return glob;
-    Object.assign(request, { path: undefined, glob });
-  }
+  if (scopes.length > 1) request.path = scopes.map((scope) => scope.path);
   const notice =
     capped.length && (!input.output_mode || input.output_mode === "content")
       ? `Maximum context for ${capped.join(", ")} is ${MAX_CONTEXT_LINES} lines. Use read-code for a larger range.`

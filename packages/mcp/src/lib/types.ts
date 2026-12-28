@@ -76,7 +76,8 @@ export type CodeRequest = {
   fixed_strings?: boolean;
   ignore_case?: boolean;
   glob?: string | string[];
-  path?: string;
+  /** Several paths only for grep: the API searches each and names the missing ones. */
+  path?: string | string[];
   context?: number;
   before_context?: number;
   after_context?: number;

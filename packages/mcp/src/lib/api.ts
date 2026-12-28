@@ -479,7 +479,7 @@ export async function fetchLibraryCode(
   if (request.fixed_strings) params.set("fixed_strings", "true");
   if (request.ignore_case) params.set("ignore_case", "true");
   for (const glob of [request.glob ?? []].flat()) params.append("glob", glob);
-  if (request.path) params.set("path", request.path);
+  for (const path of [request.path ?? []].flat()) if (path) params.append("path", path);
   if (request.context !== undefined) params.set("context", String(request.context));
   if (request.before_context !== undefined)
     params.set("before_context", String(request.before_context));
