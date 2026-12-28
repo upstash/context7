@@ -1,13 +1,10 @@
 # @upstash/context7-mcp
 
-## 4.10.0
-
-### Minor Changes
-
-- 0140d29: Add `query` to `get-upgrade-guide`: the tool returns only the changes that match it, or a short overview of the whole upgrade, instead of long pages.
+## 4.9.21
 
 ### Patch Changes
 
+- 0140d29: Add `query` to `get-upgrade-guide`: the tool returns only the changes that match it, or a short overview of the whole upgrade, instead of long pages.
 - 0787f1a: The hosted instructions A/B test leaves out callers with experimental tools: they keep the instructions of those tools.
 - b7915d6: The hosted server can give an experimental tool to a percentage of the callers who did not turn on any. Each tool's percentage starts at 0.
 
