@@ -1855,6 +1855,11 @@ describe("experimental tools", () => {
       expect(sent?.headers["x-context7-default-tools"]).toBe("submit-docs-feedback");
       expect(sent?.headers["x-context7-experimental"]).toBeUndefined();
 
+      // The URL refuses the rollout, for callers without an account too.
+      expect(await toolNames(`${rollout.url}?experimental=0`)).not.toContain(
+        "submit-docs-feedback"
+      );
+
       // A choice of the user's own wins, and its calls stay experimental.
       requests.length = 0;
       await withClient(

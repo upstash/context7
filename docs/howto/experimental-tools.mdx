@@ -31,6 +31,8 @@ On the remote server, we turn on an experimental tool step by step, so your agen
 
 To opt out, turn off **Allow experimental tools by default** in the **Tools** tab of the [Context7 dashboard](https://context7.com/dashboard). The switch shows while such a rollout is active. The change applies within a few minutes, when your MCP client signs in or sends one of your API keys.
 
+Without an account, add `experimental=0` to the server URL: `https://mcp.context7.com/mcp?experimental=0`. This only refuses tools that are on by default. Tools you turned on in the dashboard stay on.
+
 ### For every tool at once
 
 A flag turns on every available experimental tool, even without a sign-in. It takes precedence over your dashboard choice.

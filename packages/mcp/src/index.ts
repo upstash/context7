@@ -112,6 +112,11 @@ function experimentalFromQuery(query: express.Request["query"]): boolean {
   return isEnabledFlag(query.experimental) || isEnabledFlag(query.research_preview);
 }
 
+/** `?experimental=0` keeps the caller out of tool rollouts, also without an account. */
+function rolloutRefused(query: express.Request["query"]): boolean {
+  return query.experimental === "0" || query.experimental === "false";
+}
+
 // Parse CLI arguments using commander
 const program = new Command()
   .version(SERVER_VERSION, "-v, --version", "output the current version")
@@ -673,7 +678,7 @@ async function main() {
               : await fetchExperimentalTools(context);
         context.experimentalTools = new Set(choice);
         // A caller without a choice of its own can get tools from the rollout.
-        if (req.method === "POST" && choice.length === 0) {
+        if (req.method === "POST" && choice.length === 0 && !rolloutRefused(req.query)) {
           const byDefault = rolloutTools(context);
           context.experimentalTools = new Set(byDefault);
           context.toolsByDefault = byDefault.length > 0;

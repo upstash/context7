@@ -96,6 +96,16 @@ test("leaves out the callers the app excludes", async () => {
   expect(rolloutTools({ apiKey: "ctx7sk-in" })).toEqual([FEEDBACK]);
 });
 
+test("an app without the route counts as 0%, polled at the normal interval", async () => {
+  const fetchMock = vi.fn(async () => new Response(null, { status: 404 }));
+  vi.stubGlobal("fetch", fetchMock);
+  await startToolRollout();
+  expect(toolRolloutActive()).toBe(false);
+  await vi.advanceTimersByTimeAsync(POLL_MS - 1);
+  expect(fetchMock).toHaveBeenCalledOnce();
+  expect(console.error).not.toHaveBeenCalled();
+});
+
 test("a short outage keeps the percentages, a long one turns the rollout off", async () => {
   await poll({ [FEEDBACK]: 100 });
   answer = () => new Response(null, { status: 500 });

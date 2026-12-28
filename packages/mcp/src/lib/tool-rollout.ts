@@ -19,6 +19,11 @@ interface Rollout {
   version: string;
   /** The tools above 0%. */
   percents: ReadonlyMap<ExperimentalTool, number>;
+  /**
+   * Every user and API key that must get no tool: Enterprise and on-premise callers, and opt-outs.
+   * This server cannot tell a caller's plan, so the app must list them all, and it answers an
+   * error rather than a list without them.
+   */
   excluded: ReadonlySet<string>;
 }
 
@@ -29,6 +34,7 @@ const poller = createSnapshotPoller<Rollout>({
   label: "tool rollout",
   path: "/internal/mcp/tool-rollout",
   subject: "tool-rollout",
+  missing: { version: "0", percents: new Map(), excluded: new Set() },
   parse(body) {
     const { version, percents, excluded } = (body ?? {}) as Record<string, unknown>;
     if (
