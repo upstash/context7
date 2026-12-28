@@ -85,6 +85,7 @@ import {
 } from "./lib/team-skills-snapshot.js";
 import { flushTeamSkillsUsage } from "./lib/team-skills-usage.js";
 import { startAppSync } from "./lib/app-sync.js";
+import { rolloutTools, toolRolloutActive } from "./lib/tool-rollout.js";
 import { parseOAuthAudienceEnforcement } from "./lib/oauth-audience.js";
 
 /** Default HTTP server port */
@@ -311,6 +312,7 @@ function createMcpServer(
     context?.offerAccountLinking !== undefined ||
     signedIn ||
     enabled.size > 0 ||
+    toolRolloutActive() ||
     session.privateLists
       ? PRIVATE_CACHE_HINT
       : STATIC_CACHE_HINT;
@@ -349,7 +351,7 @@ function createMcpServer(
       "resources/templates/list": STATIC_CACHE_HINT,
       "server/discover": callerHint,
     },
-    instructions: sessionInstructions(enabled, session),
+    instructions: sessionInstructions(enabled, session, context?.toolsByDefault),
   };
   const server = mcpInstrumentation
     ? mcpInstrumentation.createServer(serverInfo, serverOptions, mcpContext)
@@ -670,6 +672,12 @@ async function main() {
               ? snapshotExperimentalTools(apiKey)
               : await fetchExperimentalTools(context);
         context.experimentalTools = new Set(choice);
+        // A caller without a choice of its own can get tools from the rollout.
+        if (req.method === "POST" && choice.length === 0) {
+          const byDefault = rolloutTools(context);
+          context.experimentalTools = new Set(byDefault);
+          context.toolsByDefault = byDefault.length > 0;
+        }
         // Experimental tools come with instructions of their own, so their users are not in the test.
         if (context.experimentalTools.size === 0) {
           context.instructionsArm = instructionsExperiment.assign({ apiKey });

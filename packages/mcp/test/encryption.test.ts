@@ -59,6 +59,15 @@ describe("generateHeaders", () => {
     expect(code["X-Context7-Code-Tools"]).toBe("1");
   });
 
+  test("marks a caller with tools from the rollout apart from experimental use", () => {
+    const headers = generateHeaders({
+      experimentalTools: new Set(["code-tools", "submit-docs-feedback"] as const),
+      toolsByDefault: true,
+    });
+    expect(headers["X-Context7-Default-Tools"]).toBe("code-tools,submit-docs-feedback");
+    expect(headers["X-Context7-Experimental"]).toBeUndefined();
+  });
+
   test("sends the client's conversation ID only when there is one", () => {
     expect(generateHeaders({})["X-Context7-Conversation-Id"]).toBeUndefined();
     expect(generateHeaders({ conversationId: "conv_1" })["X-Context7-Conversation-Id"]).toBe(

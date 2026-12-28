@@ -152,7 +152,11 @@ export function generateHeaders(context: ClientContext): Record<string, string> 
     headers["X-Context7-Transport"] = context.transport;
   }
   if (context.experimentalTools?.size) {
-    headers["X-Context7-Experimental"] = "1";
+    if (context.toolsByDefault) {
+      headers["X-Context7-Default-Tools"] = [...context.experimentalTools].join(",");
+    } else {
+      headers["X-Context7-Experimental"] = "1";
+    }
   }
   // Tells the app the agent has the code tools, so a query-docs answer can point at them.
   if (context.experimentalTools?.has(CODE_TOOLS)) {

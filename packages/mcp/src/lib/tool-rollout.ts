@@ -1,0 +1,111 @@
+import { createHash } from "node:crypto";
+import { isIP } from "node:net";
+import { capAddress } from "./auth/quota-discovery.js";
+import { credentialOwner } from "./credential-owner.js";
+import { createSnapshotPoller, POLL_MS } from "./snapshot-poller.js";
+import {
+  EXPERIMENTAL_TOOL_NAMES,
+  experimentalToolsFrom,
+  type ExperimentalTool,
+} from "./tool-names.js";
+
+/**
+ * The share of the hosted server's callers that get an experimental tool without turning it on.
+ * An admin sets a percentage per tool in context7app, and each process polls them with the callers
+ * to leave out (`app/api/internal/mcp/tool-rollout/route.ts`). 0 turns a tool's rollout off at the
+ * next poll.
+ */
+interface Rollout {
+  version: string;
+  /** The tools above 0%. */
+  percents: ReadonlyMap<ExperimentalTool, number>;
+  excluded: ReadonlySet<string>;
+}
+
+/** Percentages this old may have been turned off since, so they no longer apply. */
+const MAX_SNAPSHOT_AGE_MS = 20 * POLL_MS;
+
+const poller = createSnapshotPoller<Rollout>({
+  label: "tool rollout",
+  path: "/internal/mcp/tool-rollout",
+  subject: "tool-rollout",
+  parse(body) {
+    const { version, percents, excluded } = (body ?? {}) as Record<string, unknown>;
+    if (
+      typeof version !== "string" ||
+      !percents ||
+      typeof percents !== "object" ||
+      !Array.isArray(excluded)
+    ) {
+      throw new Error("Invalid tool rollout");
+    }
+    const active = new Map<ExperimentalTool, number>();
+    // A tool this server does not know is skipped: the app can be ahead of it.
+    for (const tool of EXPERIMENTAL_TOOL_NAMES) {
+      const percent = (percents as Record<string, unknown>)[tool] ?? 0;
+      if (
+        typeof percent !== "number" ||
+        !Number.isInteger(percent) ||
+        percent < 0 ||
+        percent > 100
+      ) {
+        throw new Error(`Invalid rollout percentage of ${tool}`);
+      }
+      if (percent > 0) active.set(tool, percent);
+    }
+    return { version, percents: active, excluded: new Set(excluded) };
+  },
+});
+
+export const startToolRollout = poller.start;
+export const stopToolRollout = poller.stop;
+export const refreshToolRollout = poller.refresh;
+
+const digestOf = (text: string) => createHash("sha256").update(`tool-rollout-v1:${text}`).digest();
+
+/** A caller's bucket (0 to 99) for a tool. Each tool has its own, so rollouts are independent. */
+export const rolloutBucket = (tool: ExperimentalTool, identity: string) =>
+  digestOf(`${tool}:${identity}`).readUInt32BE() % 100;
+
+/**
+ * A caller's name in the app's exclusion list. The app makes the same names (context7app
+ * `lib/mcp/toolRollout.ts`), so change both together.
+ */
+export const rolloutUnitId = (identity: string) => digestOf(identity).toString("hex", 0, 8);
+
+/**
+ * A stable identity: the user or the API key, else the address of an anonymous caller. A
+ * credential that names no Context7 user (Entra, Vercel Marketplace) has none.
+ */
+function identityOf({ apiKey, clientIp }: { apiKey?: string; clientIp?: string }) {
+  if (apiKey) {
+    const owner = credentialOwner(apiKey);
+    if (!owner) return undefined;
+    return "userId" in owner ? `user:${owner.userId}` : `key:${owner.apiKeyHash}`;
+  }
+  return clientIp && isIP(clientIp) ? `ip:${capAddress(clientIp)}` : undefined;
+}
+
+/** The rollout that applies now: none before the first read and after a long outage of the app. */
+function currentRollout(): Rollout | undefined {
+  const { current } = poller;
+  if (!current?.percents.size || Date.now() - poller.lastReadAt >= MAX_SNAPSHOT_AGE_MS) {
+    return undefined;
+  }
+  return current;
+}
+
+/** Whether callers get different tool lists because of a rollout, so no list may be shared. */
+export const toolRolloutActive = () => currentRollout() !== undefined;
+
+/** The experimental tools the caller gets by default, with the tools they need. */
+export function rolloutTools(caller: { apiKey?: string; clientIp?: string }): ExperimentalTool[] {
+  const rollout = currentRollout();
+  const identity = rollout && identityOf(caller);
+  if (!identity || rollout.excluded.has(rolloutUnitId(identity))) return [];
+  return experimentalToolsFrom(
+    [...rollout.percents]
+      .filter(([tool, percent]) => rolloutBucket(tool, identity) < percent)
+      .map(([tool]) => tool)
+  );
+}

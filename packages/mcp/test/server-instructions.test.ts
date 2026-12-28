@@ -1,6 +1,9 @@
 import { describe, expect, test } from "vitest";
 import { CODE_TOOLS_INSTRUCTIONS } from "../src/lib/code-tools.js";
-import { DOCS_FEEDBACK_INSTRUCTIONS } from "../src/lib/experimental-tools.js";
+import {
+  DEFAULT_DOCS_FEEDBACK_INSTRUCTIONS,
+  DOCS_FEEDBACK_INSTRUCTIONS,
+} from "../src/lib/experimental-tools.js";
 import {
   CLAUDE_CODE_INSTRUCTIONS_LIMIT,
   CODEX_FIRST_LINE,
@@ -71,6 +74,19 @@ describe("sessionInstructions", () => {
     expect(
       sessionInstructions(full, { instructions: "Custom prompt", allowExperimentalGuide: false })
     ).toMatch(/^Custom prompt/);
+  });
+});
+
+describe("tools from the rollout", () => {
+  test("does not tell the agent that the user turned the tool on", () => {
+    const text = sessionInstructions(
+      new Set(["submit-docs-feedback"] as const),
+      { instructions: SERVER_INSTRUCTIONS, allowExperimentalGuide: true },
+      true
+    );
+    expect(text).toBe(`${SERVER_INSTRUCTIONS}\n\n${DEFAULT_DOCS_FEEDBACK_INSTRUCTIONS}`);
+    expect(text).not.toContain("turned on");
+    expect(text.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
   });
 });
 
