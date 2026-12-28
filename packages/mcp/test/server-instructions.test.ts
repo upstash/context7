@@ -56,6 +56,7 @@ describe("sessionInstructions", () => {
         "If the guide is unavailable, use official release notes and query-docs."
       );
       expect(visible).toContain("User and project instructions take priority.");
+      expect(text.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
       if (enabled !== full) expect(text).not.toContain("diff-code");
       if (enabled !== guide) expect(visible).toContain("read-code");
     }
