@@ -89,6 +89,11 @@ function claudeGlobalMcpPath(): string {
   return join(homedir(), ".claude.json");
 }
 
+/** Codex reads its global config and AGENTS.md from `CODEX_HOME`, but user skills from ~/.agents. */
+function codexHomeDir(): string {
+  return process.env.CODEX_HOME || join(homedir(), ".codex");
+}
+
 /** The user data folder name of each VS Code build. */
 export type VscodeAppFolder = "Code" | "Code - Insiders";
 
@@ -511,14 +516,16 @@ const agents = {
     displayName: "Codex",
     mcp: {
       projectPaths: [join(".codex", "config.toml")],
-      globalPaths: [join(homedir(), ".codex", "config.toml")],
+      get globalPaths() {
+        return [join(codexHomeDir(), "config.toml")];
+      },
       configKey: "mcp_servers",
       buildEntry: (auth, transport, mcpUrl) =>
         transport === "stdio" ? stdioEntry(auth) : withHeaders({ type: "http", url: mcpUrl }, auth),
     },
     rule: {
       kind: "append",
-      file: (scope) => (scope === "global" ? join(homedir(), ".codex", "AGENTS.md") : "AGENTS.md"),
+      file: (scope) => (scope === "global" ? join(codexHomeDir(), "AGENTS.md") : "AGENTS.md"),
       sectionMarker: "<!-- context7 -->",
     },
     skill: {
@@ -528,7 +535,9 @@ const agents = {
     },
     detect: {
       projectPaths: [".codex"],
-      globalPaths: [join(homedir(), ".codex")],
+      get globalPaths() {
+        return [codexHomeDir()];
+      },
     },
   },
 
