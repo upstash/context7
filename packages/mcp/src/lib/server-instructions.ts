@@ -183,6 +183,10 @@ export function serverInstructions(
     .join("\n\n");
 }
 
+/** Only sessions with the upgrade guide tool get a guide, and never while they are in an A/B arm. */
+const usesUpgradeGuide = (enabled: ExperimentalToolSet, allowExperimentalGuide: boolean) =>
+  allowExperimentalGuide && enabled.has(GET_UPGRADE_GUIDE_TOOL);
+
 /** The full catalog gets its own guide. Other sessions get the sections of their tools only. */
 export function sessionInstructions(
   enabled: ExperimentalToolSet,
@@ -197,8 +201,7 @@ export function sessionInstructions(
     return EXPERIMENTAL_INSTRUCTIONS;
   }
   return serverInstructions({
-    base:
-      allowExperimentalGuide && enabled.has(GET_UPGRADE_GUIDE_TOOL) ? UPGRADE_INSTRUCTIONS : base,
+    base: usesUpgradeGuide(enabled, allowExperimentalGuide) ? UPGRADE_INSTRUCTIONS : base,
     codeTools: enabled.has(CODE_TOOLS),
     feedbackRequest: enabled.has(SUBMIT_DOCS_FEEDBACK_TOOL) && (byDefault ? "default" : true),
   });
@@ -212,7 +215,5 @@ export function sessionToolSummaries(
     allowExperimentalGuide,
   }: Pick<InstructionsSessionConfig, "toolSummaries" | "allowExperimentalGuide">
 ): ToolSummaries {
-  return allowExperimentalGuide && enabled.has(GET_UPGRADE_GUIDE_TOOL)
-    ? GUIDE_TOOL_SUMMARIES
-    : toolSummaries;
+  return usesUpgradeGuide(enabled, allowExperimentalGuide) ? GUIDE_TOOL_SUMMARIES : toolSummaries;
 }
