@@ -48,10 +48,13 @@ export function resolveLibraryId(config: Context7ToolsConfig = {}) {
           "Library name to search for and retrieve a Context7-compatible library ID. Use the official library name with proper punctuation — e.g., 'Next.js' instead of 'nextjs', 'Customer.io' instead of 'customerio', 'Three.js' instead of 'threejs'."
         ),
     }),
-    execute: async ({ query, libraryName }: { query: string; libraryName: string }) => {
+    execute: async ({ query, libraryName }, options) => {
       try {
         const client = getClient();
-        return await client.searchLibrary(query, libraryName, { type: "txt" });
+        return await client.searchLibrary(query, libraryName, {
+          type: "txt",
+          signal: options?.abortSignal,
+        });
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : "Failed to search libraries";
         return `Error searching for libraries: ${errorMessage}`;
