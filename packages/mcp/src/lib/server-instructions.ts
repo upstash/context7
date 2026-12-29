@@ -140,6 +140,14 @@ export const TOOL_SUMMARIES: ToolSummaries = {
     "Use this whenever you write code that uses a library, framework, SDK, API, CLI tool, app, server, or cloud service, or answer a question about one, and before you search the web or open a docs site or repository: your training data can be out of date. Skip it for everyday use of a well-known library that you would not look up anywhere, general concepts, edits that use only the library APIs already in the user's code, and docs the user pasted. Retrieves up-to-date documentation and code examples for code libraries, and also for apps, self-hosted servers, developer tools, AI agents, REST APIs, and small or new projects.",
 };
 
+/** The summaries of the experimental guides, which have no exception for everyday use. */
+export const GUIDE_TOOL_SUMMARIES: ToolSummaries = {
+  resolveLibraryId:
+    "Call this first for a question about a library, SDK, API, or CLI tool, unless the user pasted its docs. Returns library IDs.",
+  queryDocs:
+    "Use this whenever you write code that uses a library, framework, SDK, API, CLI tool, or cloud service, or answer a question about one, even when you are confident: your training data can be out of date. Skip it for general concepts, edits that use only the library APIs already in the user's code, and docs the user pasted. Retrieves up-to-date documentation and code examples from Context7.",
+};
+
 /**
  * Claude Code 2.1.84 to 2.1.295 cuts server instructions after this many characters. Later versions
  * keep 4096 (CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH), but shorter texts still work better.
@@ -194,4 +202,17 @@ export function sessionInstructions(
     codeTools: enabled.has(CODE_TOOLS),
     feedbackRequest: enabled.has(SUBMIT_DOCS_FEEDBACK_TOOL) && (byDefault ? "default" : true),
   });
+}
+
+/** A session with an experimental guide gets the tool summaries that agree with it. */
+export function sessionToolSummaries(
+  enabled: ExperimentalToolSet,
+  {
+    toolSummaries,
+    allowExperimentalGuide,
+  }: Pick<InstructionsSessionConfig, "toolSummaries" | "allowExperimentalGuide">
+): ToolSummaries {
+  return allowExperimentalGuide && enabled.has(GET_UPGRADE_GUIDE_TOOL)
+    ? GUIDE_TOOL_SUMMARIES
+    : toolSummaries;
 }

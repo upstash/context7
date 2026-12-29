@@ -11,8 +11,10 @@ import {
   CODE_TOOLS_FIRST_LINE,
   EXPERIMENTAL_INSTRUCTIONS,
   sessionInstructions,
+  sessionToolSummaries,
   SERVER_INSTRUCTIONS,
   serverInstructions,
+  TOOL_SUMMARIES,
 } from "../src/lib/server-instructions.js";
 
 import { EXPERIMENTAL_TOOL_NAMES, MCP_TOOL_NAMES } from "../src/lib/tool-names.js";
@@ -76,6 +78,27 @@ describe("sessionInstructions", () => {
     expect(
       sessionInstructions(full, { instructions: "Custom prompt", allowExperimentalGuide: false })
     ).toMatch(/^Custom prompt/);
+  });
+});
+
+describe("sessionToolSummaries", () => {
+  const production = { toolSummaries: TOOL_SUMMARIES, allowExperimentalGuide: true };
+  const guide = new Set(["get-upgrade-guide"] as const);
+
+  test("does not add the everyday-use exception to an experimental guide", () => {
+    expect(TOOL_SUMMARIES.queryDocs).toContain("Skip it for everyday use");
+    for (const enabled of [guide, new Set(EXPERIMENTAL_TOOL_NAMES)]) {
+      const { queryDocs } = sessionToolSummaries(enabled, production);
+      expect(queryDocs).toContain("even when you are confident");
+      expect(queryDocs).not.toContain("everyday use");
+    }
+  });
+
+  test("keeps the session's own summaries without a guide", () => {
+    expect(sessionToolSummaries(new Set(["code-tools"] as const), production)).toBe(TOOL_SUMMARIES);
+    expect(sessionToolSummaries(guide, { ...production, allowExperimentalGuide: false })).toBe(
+      TOOL_SUMMARIES
+    );
   });
 });
 
