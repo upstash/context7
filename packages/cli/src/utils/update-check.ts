@@ -75,9 +75,13 @@ async function readUpdateState(stateFile?: string): Promise<UpdateState> {
 }
 
 async function writeUpdateState(state: UpdateState, stateFile?: string): Promise<void> {
-  const path = await writeStateFilePath(stateFile);
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify(state, null, 2) + "\n", "utf-8");
+  try {
+    const path = await writeStateFilePath(stateFile);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, JSON.stringify(state, null, 2) + "\n", "utf-8");
+  } catch {
+    // The update notice runs before interactive commands. A cache write must not block them.
+  }
 }
 
 export function compareVersions(a: string, b: string): number {
