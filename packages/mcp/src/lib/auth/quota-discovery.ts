@@ -25,7 +25,7 @@ const discovery = createSnapshotPoller({
 export const startQuotaDiscovery = discovery.start;
 
 /** An IPv6 address by its /64, since a host can rotate addresses within it; else as it is. */
-function capAddress(ip: string) {
+export function capAddress(ip: string) {
   if (isIP(ip) !== 6) return ip;
   const address = new SocketAddress({ address: ip, family: "ipv6" }).address.replace(
     /^::ffff:(?=\d+\.)/,

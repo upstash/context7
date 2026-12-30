@@ -49,13 +49,17 @@ function telemetryHeaders(tool: string, ctx: ServerContext): Record<string, stri
     Record<string, { name?: string; version?: string } | undefined> | undefined;
   let { name, version } = envelope?.[CLIENT_INFO_META_KEY] ?? {};
   if (!name) {
-    const match = ctx.http?.req?.headers.get("user-agent")?.match(/^([^/\s]+)\/([^\s(]+)/);
+    // Same pattern as extractClientInfoFromUserAgent in packages/mcp/src/lib/utils.ts; change both.
+    const match = ctx.http?.req?.headers
+      .get("user-agent")
+      ?.match(/^([^/\s(][^/\r\n(]*?)\s*\/([^\s(;]+)/);
     [name, version] = [match?.[1], match?.[2]];
   }
   return {
     "X-Context7-Tool": tool,
-    ...(name ? { "X-Context7-Client-IDE": name } : {}),
-    ...(version ? { "X-Context7-Client-Version": version } : {}),
+    // The app keeps 64 characters of a metric field; a longer name is not forwarded whole.
+    ...(name ? { "X-Context7-Client-IDE": name.slice(0, 64) } : {}),
+    ...(version ? { "X-Context7-Client-Version": version.slice(0, 64) } : {}),
   };
 }
 
@@ -203,8 +207,8 @@ function errorText(error: unknown, untrusted: boolean): string {
 
 const INSTRUCTIONS = [
   "Manage Context7 teamspaces, libraries, Docs7 sites and Ask sites. Tools take `teamspace` as an id or a name; leave it out when the user has one teamspace. list_teamspaces gives them all.",
-  "Long jobs (library parse, Docs7 build, Ask crawl) take minutes: call the get_ tool with `wait: true` and repeat until the state is final. A gap is what get_library_suggestions returns: the Context7 Agent runs when an owner presses Fix on one in Library Owners. This server does not start it.",
-  "Common flows: claim a library (claim_library gives context7.json; commit it, then claim_library with verify: true). Set up Ask (ask_create_site gives a meta tag; add it to the site head, deploy, then ask_verify_site). Fix a failed docs build (docs7_get_deployment with include health and logs). Traffic of one page or of every page (docs7_query_logs, dataset page-views or ai-requests, group_by path; docs7_get_analytics has top lists only). Find doc gaps (get_library_benchmarks for the weakest grading criteria, get_library_suggestions for the gaps to fix, get_library_insights for the doc problems agents report and what they look up, docs7_get_analytics report queries, or ask_get_analytics) and fix them in the repository.",
+  "Long jobs (library parse, Docs7 build, Ask crawl) take minutes: call the get_ tool with `wait: true` and repeat until the state is final. When the user asks to fix a library's docs, read its open issues with list_library_issues (the Improve tab in Library Owners), change the docs in the repository, then resolve each fixed issue with resolve_library_issue once the user agrees. The Context7 Agent fixes benchmark issues only on a schedule a site already has; this server does not start it.",
+  "Common flows: claim a library (claim_library gives context7.json; commit it, then claim_library with verify: true). Set up Ask (ask_create_site gives a meta tag; add it to the site head, deploy, then ask_verify_site). Fix a failed docs build (docs7_get_deployment with include health and logs). Traffic of one page or of every page (docs7_query_logs, dataset page-views or ai-requests, group_by path; docs7_get_analytics has top lists only). Find doc gaps (list_library_issues for the open issues to fix, get_library_benchmarks for the weakest grading criteria, get_library_insights for the doc problems agents report and what they look up, docs7_get_analytics report queries, or ask_get_analytics) and, when the user asks, fix them in the repository.",
   "When no tool can do what the user asks, or a tool fails or confuses you, tell the Context7 team once per task with submit_feedback_to_context7_team.",
   "Remove and delete actions need the user's confirmation first: where the client can show a form, the server asks the user itself. Deleting a whole Docs7 site, billing, plans, API keys and SSO are not in this server: send the user to https://context7.com/dashboard.",
 ].join("\n");

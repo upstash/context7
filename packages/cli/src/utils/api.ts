@@ -214,6 +214,7 @@ export type CodeOperation = (typeof CODE_OPERATIONS)[number];
  */
 export const CODE_LIMITS = {
   context: { min: 0, max: 10 },
+  grepContext: { min: 0, max: 100 },
   headLimit: { min: 1, max: 500 },
   behaviorHeadLimit: { min: 1, max: 5 },
   implementationsHeadLimit: { min: 1, max: 50 },

@@ -1,5 +1,47 @@
 # @upstash/context7-mcp
 
+## 4.9.21
+
+### Patch Changes
+
+- 0140d29: Add `query` to `get-upgrade-guide`: the tool returns only the changes that match it, or a short overview of the whole upgrade, instead of long pages.
+- 0787f1a: The hosted instructions A/B test leaves out callers with experimental tools: they keep the instructions of those tools.
+- b7915d6: The hosted server can give an experimental tool to a percentage of the callers who did not turn on any. Each tool's percentage starts at 0.
+
+## 4.9.20
+
+### Patch Changes
+
+- bcba361: Show the native sign-in prompt in the Claude Code CLI (2.1.349 and later) when an anonymous caller reaches the hosted monthly limit.
+- 6bbb0fa: Start sign-in in GitHub Copilot CLI when an anonymous caller reaches the hosted monthly limit.
+- abd1e4b: The experimental `grep-code` tool accepts up to 100 lines for `-A`, `-B` and `-C`, and `ctx7 code -C` accepts up to 100 for a grep, instead of 10. The API must accept more than 10 lines first: Context7 Cloud and any custom `CONTEXT7_API_URL`.
+- 767eb78: The experimental `grep-code` tool takes `-o` (only the matching text) and `-v` (the lines that do not match), and accepts a list of up to 4 paths, as ripgrep does.
+- f7c1049: Match the file lists of ripgrep 15.1 for every `type` of `grep-code`, add the types `sh`, `toml`, `html`, `css` and `vue`, and accept the argument names of other agents' grep tools, flags sent as text, and lists of globs.
+- c8bbefa: The hosted server logs the argument names, never the values, of an experimental code tool call that it refuses.
+- 3408924: The experimental `read-code` tool accepts a line range in `file_path` together with a different `limit`. It reads the shorter of the two and says so, instead of refusing the call. Its description now states the 8,000-character limit of a read without a line range.
+- 65169f9: Read client names with spaces from the user agent, so hosted VS Code requests carry their client name.
+
+## 4.9.19
+
+### Patch Changes
+
+- abb51f9: Show the native sign-in button in Claude Code Desktop when an anonymous caller reaches the monthly limit.
+- 1fbc427: The experimental `submit-docs-feedback` tool now asks agents to describe the result in their own words and avoid quoting the user.
+- 4dd5c28: Start native sign-in in OpenCode 2 and Oh My Pi when an anonymous caller reaches the monthly limit.
+
+## 4.9.18
+
+### Patch Changes
+
+- aa8e2fc: With the experimental source code tools on, `grep-code`, `glob-code` and `read-code` load up front in Claude Code, and the server instructions and tool descriptions say more clearly when to read source, when to use the docs, and when to use the agent's own tools. Sessions without experimental tools do not change.
+- 74e0f83: Keep the full Context7 lookup rule before upgrade guidance and clarify when to compare version numbers alone.
+
+## 4.9.17
+
+### Patch Changes
+
+- 6b5d6f7: Clients that support MCP Tasks get the result of a first source index sooner. The first call waits up to 25 seconds, as it does for other clients, and each task poll waits for the index at the API for up to 30 seconds instead of returning at once.
+
 ## 4.9.16
 
 ### Patch Changes

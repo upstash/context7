@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.13.9
+
+### Patch Changes
+
+- d7181a5: The find-docs and context7-cli skills and the CLI rule run a `ctx7` installed outside the project first, then the project's package manager (`pnpm dlx`, `bunx` or `npx`), so lookups also work in projects that do not allow npm.
+
+  In Codex, only a `ctx7` installed outside the project runs outside the sandbox, because the default sandbox blocks the network for `pnpm dlx`, `bunx` and `npx`. `ctx7 setup --cli --codex` offers to install or update it. With `--yes` or without a terminal, it prints the command instead.
+
+- abd1e4b: The experimental `grep-code` tool accepts up to 100 lines for `-A`, `-B` and `-C`, and `ctx7 code -C` accepts up to 100 for a grep, instead of 10. The API must accept more than 10 lines first: Context7 Cloud and any custom `CONTEXT7_API_URL`.
+
+## 0.13.8
+
+### Patch Changes
+
+- 1af9775: Rebuild Context7 stdio entries during setup so existing commands, arguments, and environment settings cannot redirect API keys. Preserve pinned package versions. Thanks to CrimsonLock for reporting this issue.
+
 ## 0.13.7
 
 ### Patch Changes
