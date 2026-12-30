@@ -338,7 +338,7 @@ export const DIFF_LIMITS = {
 
 /** Options of `ctx7 diff`, as sent to /api/v2/code/diff. */
 export interface DiffOptions {
-  /** The newer version. Without it, the version the latest docs describe. */
+  /** The newer version. Without it, the newest release or the default branch head. */
   version?: string;
   view?: DiffView;
   symbol?: string;

@@ -99,7 +99,7 @@ export type DiffRequest = {
   libraryId: string;
   /** The older version: a git tag, or a commit from a result header. */
   base: string;
-  /** The newer version. Default: the version the latest docs describe. */
+  /** The newer version. Default: the newest release or the default branch head. */
   version?: string;
   view?: (typeof DIFF_VIEWS)[number];
   symbol?: string;

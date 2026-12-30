@@ -20,7 +20,7 @@ export const libraryFields = {
     .max(200)
     .optional()
     .describe(
-      "A git tag of the repository, e.g. 'v3.24.2', or a commit from a result header. Default: the version the latest docs describe, or the default branch head for a repository without Context7 docs. A tag is indexed on first use."
+      "A git tag of the repository, e.g. 'v3.24.2', or a commit from a result header. Default: the newest release or the default branch head; the result names it. A tag is indexed on first use."
     ),
 };
 
