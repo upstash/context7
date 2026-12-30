@@ -33,12 +33,14 @@ OAuth is only available for remote HTTP connections. For local MCP connections u
 
 ## MCP Tools
 
-The Context7 MCP server exposes two tools. Clients list them under these exact names:
+The Context7 MCP server always exposes two core tools. Clients list them under these exact names:
 
 | Tool | Description |
 |------|-------------|
 | `resolve-library-id` | Resolve a library name to a Context7-compatible library ID |
 | `query-docs` | Fetch up-to-date documentation and code examples for a library |
+
+Context7 also has [experimental tools](/howto/experimental-tools) that search a library's source code, compare two versions, and prepare upgrade guides. If your client uses a tool allowlist, add the ones you turn on: `grep-code`, `glob-code`, `read-code`, `find-symbol`, `diff-code`, `get-upgrade-guide` and `submit-docs-feedback`.
 
 ### `resolve-library-id`
 

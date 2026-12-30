@@ -227,6 +227,8 @@ Git repositories and websites have a **Version detection** field. By default, ou
 
 Private repositories also have a **Generate docs** field. An AI agent writes documentation from the source code on each refresh with new commits, and each run is billed at a fixed price by the size of the source code, plus the pages it writes. See [Plans & Pricing](/plans-pricing#private-repository-indexing). When disabled, the next refresh removes the generated pages.
 
+Private Git repositories also have a **Let agents search the source code** field, off by default. When it is on, members with read access can use the experimental [source code tools](/howto/experimental-tools#private-repositories) on the repository. When you turn it off, Context7 deletes the indexed source within a day.
+
 These cards are available for all library types, below the configuration editor:
 
 | Card               | Description                                                                                                 |

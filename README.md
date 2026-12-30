@@ -102,6 +102,8 @@ Always use Context7 when I need library/API documentation, code generation, setu
 
 - `ctx7 library <name> <query>`: Searches the Context7 index by library name and returns matching libraries with their IDs.
 - `ctx7 docs <libraryId> <query>`: Retrieves documentation for a library using a Context7-compatible library ID (e.g., `/mongodb/docs`, `/vercel/next.js`).
+- `ctx7 code <libraryId> [pattern]` (experimental): Searches and reads a library's source code.
+- `ctx7 get-upgrade-guide <libraryId> <fromVersion> [toVersion]` (experimental): Lists what changes between two versions of a library.
 
 ### MCP Tools
 
@@ -113,6 +115,8 @@ Always use Context7 when I need library/API documentation, code generation, setu
   - `query` (required): The question or task to get relevant documentation for
   - `language` (optional): The programming language you write in, used to rank code examples in that language first
   - `version` (optional): The library version your project uses (e.g., `15.4.3`, `^15.4.3`, or `14`). Context7 returns docs for that version or the closest available match. Omit for the latest docs.
+
+[Experimental tools](https://context7.com/docs/howto/experimental-tools) search and read a library's source code (`grep-code`, `glob-code`, `read-code`, `find-symbol`), compare two versions (`diff-code`), prepare upgrade guides (`get-upgrade-guide`), and rate the docs (`submit-docs-feedback`). Turn them on in the [dashboard](https://context7.com/dashboard?tab=tools).
 
 ## More Documentation
 

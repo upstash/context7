@@ -133,6 +133,40 @@ ctx7 docs /reactjs/react.dev "How to use hooks for state management" | head -50
 ctx7 docs /vercel/next.js "How to add a proxy for route protection" | grep -A 10 "proxy"
 ```
 
+### Search a library's source code
+
+`ctx7 code` searches and reads the source code of a Git library, like ripgrep. This command is experimental, like the [source code tools](/howto/experimental-tools#source-code-search) of the MCP server.
+
+```bash
+# Search with a regex, or with -F for plain text
+ctx7 code /tanstack/query "invalidateQueries\\(" -g "packages/query-core/**"
+ctx7 code /pydantic/pydantic "Input should be a valid integer" -F
+
+# Find where a symbol is defined or used
+ctx7 code /colinhacks/zod safeExtend --op definition
+ctx7 code /honojs/hono compose --op references
+
+# List a folder, then read lines of a file
+ctx7 code /tanstack/query --op list --path packages/query-core/src
+ctx7 code /honojs/hono --op read --path "src/compose.ts#L1-L40"
+
+# Read one release
+ctx7 code /colinhacks/zod ZodEffects --op definition --tag v3.24.2
+```
+
+`--op` is `grep` (default), `definition`, `references`, `outline`, `read` or `list`. Without `--tag`, the command reads [the same version as the MCP tools](/howto/experimental-tools#which-version-it-reads). Run `ctx7 code --help` for every flag.
+
+### Upgrade a library
+
+`ctx7 get-upgrade-guide` returns the breaking changes, codemods, deprecations, and behavior changes between two versions. `ctx7 diff` compares the source code of two versions. Both are experimental.
+
+```bash
+ctx7 get-upgrade-guide /vercel/next.js 14 16
+ctx7 diff /colinhacks/zod v3.22.0 v3.23.0 --only-breaking
+```
+
+The first request for a pair of versions can take a few minutes while Context7 prepares the guide. The command then exits with code 75 and says when to run it again. See [Upgrade guides](/howto/experimental-tools#upgrade-guides) and [Source code diff](/howto/experimental-tools#source-code-diff).
+
 ### On-premise deployments
 
 `ctx7 library` and `ctx7 docs` also query an on-premise deployment. Set the deployment's root URL in `CONTEXT7_BASE_URL` once, or pass `--base-url` on each command. When MCP authentication is enabled on the deployment, set `CONTEXT7_API_KEY` to a personal API key from the dashboard:
@@ -145,7 +179,7 @@ ctx7 library react "How to clean up useEffect"
 ctx7 docs /your-org/your-repo "How to configure the client"
 ```
 
-`--base-url` wins when both are set. A custom deployment authenticates with `CONTEXT7_API_KEY` only: the CLI does not send your `ctx7 login` session to it. `ctx7 search`, `ctx7 code` and `ctx7 get-upgrade-guide` are available only on hosted Context7.
+`--base-url` wins when both are set. A custom deployment authenticates with `CONTEXT7_API_KEY` only: the CLI does not send your `ctx7 login` session to it. `ctx7 search`, `ctx7 code`, `ctx7 diff` and `ctx7 get-upgrade-guide` are available only on hosted Context7.
 
 <Note>
   `CONTEXT7_BASE_URL` is the deployment's root URL, without `/api`. The MCP server reads a different variable, `CONTEXT7_API_URL`, which ends in `/api`.
