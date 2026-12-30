@@ -10,7 +10,7 @@ Experimental tools are Context7 MCP tools that are still in development. They ar
 | **Source search tools** | `grep-code`, `glob-code`, `read-code`, `find-symbol` | [Search and read a library's source code](#source-code-search) | 4.7.3 or later | `ctx7 code` |
 | **Compare source versions** | `diff-code`, and the source search tools | [See what changed in the source between two versions](#source-code-diff) | 4.9.10 or later | `ctx7 diff` |
 | **Upgrade guides** | `get-upgrade-guide` | [Upgrade a library from one version to another](#upgrade-guides) | 4.6.0 or later | `ctx7 get-upgrade-guide` |
-| **Docs feedback** | `submit-docs-feedback` | [Let your agent rate the docs it used](#documentation-feedback) | 4.6.0 or later | None |
+| **Docs feedback** | `submit-docs-feedback` | [Let your agent rate the docs it used](#documentation-feedback) | 4.5.0 or later | None |
 
 These tools work with hosted Context7 only. On-premise deployments do not have them.
 
@@ -179,7 +179,7 @@ How does Hono's compose function handle a second call to next()? Check the sourc
 
 Without a `version`, the tools read:
 
-- **Public library**: the newest release when Context7 keeps the docs of that release as their own version. Otherwise, the head of the default branch when Context7 last indexed it.
+- **Public library**: usually the head of the default branch when Context7 last indexed it. For some libraries, the newest release.
 - **Private library**: the commit its docs were built from.
 - **Public GitHub repository with no Context7 library**: the head of the default branch when Context7 last indexed it.
 
@@ -264,7 +264,7 @@ With source code diff on, the server lists a `diff-code` tool, and also the [sou
 | --- | --- |
 | `repo` | The repository, as for the [source code search](#source-code-search) tools |
 | `base` | The older version: a git tag, such as `v3.22.0`. A tag is indexed on first use |
-| `version` | The newer version, such as `v3.23.0`. An explicit target takes precedence over a copied `commit`. If you omit both, the tool uses the version the latest docs describe |
+| `version` | The newer version, such as `v3.23.0`. An explicit target takes precedence over a copied `commit`. If you omit both, the tool uses the [default version](#which-version-it-reads) |
 | `view` | `api` lists the changed symbols (default). `name-status` and `stat` list the changed files, like `git diff --name-status` and `--stat`. `patch` shows the unified diff |
 | `only_breaking` | With `api`, only the possibly breaking changes. "Possibly breaking" comes from signatures only, so it does not prove compatibility |
 | `symbol` | Only this symbol and its members, such as `ZodString.email`, with `api` or `patch` |
