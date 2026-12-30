@@ -4083,8 +4083,8 @@ describe("code tools", () => {
       expect(inverted.query?.get("invert_match")).toBe("true");
       for (const key of ["path", "paths"]) {
         const paths = await sent(client, "grep-code", { ...target, [key]: ["lib", "docs/"] });
-        expect(paths.query?.get("path")).toBeNull();
-        expect(paths.query?.getAll("glob")).toEqual(["{lib,lib/**}", "{docs,docs/**}"]);
+        expect(paths.query?.getAll("path")).toEqual(["lib", "docs/"]);
+        expect(paths.query?.getAll("glob")).toEqual([]);
       }
 
       const glob = await sent(client, "glob-code", {
