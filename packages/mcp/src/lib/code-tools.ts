@@ -16,6 +16,7 @@ import {
   THIRD_PARTY,
   codeArgs,
   HEAD_LIMIT_ALIASES,
+  DEFAULT_VERSION,
   libraryFields,
   repoTarget,
   clampNumbers,
@@ -522,9 +523,7 @@ const diffSchema = z.object({
     .string()
     .max(200)
     .optional()
-    .describe(
-      "The newer version, as a git tag, e.g. 'v3.23.0'. Default: the newest release or the default branch head (a private library: its docs commit); the result names it."
-    ),
+    .describe(`The newer version, as a git tag, e.g. 'v3.23.0'. Default: ${DEFAULT_VERSION}.`),
   view: z
     .enum(DIFF_VIEWS)
     .optional()
@@ -876,7 +875,7 @@ export function registerCodeTools(
       title: "Grep Repository Source Code",
       ...(toolMeta && { _meta: toolMeta }),
       description:
-        wording(`Searches the contents of a repository's source files at one version (by default the newest release or the default branch head; the result names it), like ripgrep on a checkout of that version. Use it first for how a library works inside, where an error message comes from, or the code itself. Use ${QUERY_DOCS_TOOL} for usage, setup, options and their defaults, and your own tools for files in the user's project.
+        wording(`Searches the contents of a repository's source files at one version (by default ${DEFAULT_VERSION}), like ripgrep on a checkout of that version. Use it first for how a library works inside, where an error message comes from, or the code itself. Use ${QUERY_DOCS_TOOL} for usage, setup, options and their defaults, and your own tools for files in the user's project.
 
 - Full regex syntax (RE2: no lookaround or backreferences), e.g. "log.*Error" or "function\\\\s+\\\\w+". Escape literal braces and parentheses, or set -F
 - Search one identifier or one exact phrase, not several keywords; join alternatives with |
@@ -909,7 +908,7 @@ export function registerCodeTools(
     {
       title: "Glob Repository Source Files",
       ...(toolMeta && { _meta: toolMeta }),
-      description: `Finds files in a repository's source by name at one version (by default the newest release or the default branch head; the result names it), like rg --files -g on a checkout of that version. ${OWN_FILES}
+      description: `Finds files in a repository's source by name at one version (by default ${DEFAULT_VERSION}), like rg --files -g on a checkout of that version. ${OWN_FILES}
 
 - Glob patterns like "**/*.js" or "src/**/*.ts"
 - With path and no pattern, it lists the files and folders of that folder
@@ -935,7 +934,7 @@ export function registerCodeTools(
     {
       title: "Read Repository Source File",
       ...(toolMeta && { _meta: toolMeta }),
-      description: `Reads a file from a repository's source at one version (by default the newest release or the default branch head; the result names it). ${OWN_FILES}
+      description: `Reads a file from a repository's source at one version (by default ${DEFAULT_VERSION}). ${OWN_FILES}
 
 - file_path is relative to the repository root, e.g. "src/client.ts", as ${GREP_CODE_TOOL} and ${GLOB_CODE_TOOL} print it
 - Lines are numbered. By default it reads from the start of the file, up to ${MAX_READ_LINES} lines or ${MAX_READ_CHARS.toLocaleString("en-US")} characters, whichever comes first
@@ -956,7 +955,7 @@ export function registerCodeTools(
     FIND_SYMBOL_TOOL,
     {
       title: "Find Repository Symbol",
-      description: `Code navigation by symbol name in a repository's source at one version (by default the newest release or the default branch head; the result names it), like an editor's go-to-definition on a checkout of that version.
+      description: `Code navigation by symbol name in a repository's source at one version (by default ${DEFAULT_VERSION}), like an editor's go-to-definition on a checkout of that version.
 
 operation:
 - definition: where a symbol is defined, e.g. "createClient", "Client.send" or "tokio::time::timeout". Optional path: a library file that uses the symbol, to pick the right definition
