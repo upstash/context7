@@ -42,7 +42,7 @@ export const EXPERIMENTAL_TOOL_NAMES = [
 
 export type ExperimentalTool = (typeof EXPERIMENTAL_TOOL_NAMES)[number];
 
-/** The tools a user can turn off. resolve-library-id always stays: the others need its IDs. */
+/** The tools a user can turn off in the dashboard. resolve-library-id always stays: the others need its IDs. */
 export const OPTIONAL_TOOL_NAMES = [QUERY_DOCS_TOOL, ...EXPERIMENTAL_TOOL_NAMES] as const;
 export type OptionalTool = (typeof OPTIONAL_TOOL_NAMES)[number];
 
@@ -105,20 +105,9 @@ export function experimentalToolsFromChoice(choice: unknown): ExperimentalTool[]
 /** A stored dashboard choice `{ all, tools, off }`. An app without `off` sends none. */
 export function toolChoiceFrom(choice: unknown): ToolChoice {
   const off = choice && typeof choice === "object" && "off" in choice ? choice.off : undefined;
-  return { on: experimentalToolsFromChoice(choice), off: parseToolNames(off).known };
-}
-
-/** Tool names to turn off, from a list or a comma-separated text (`disable=query-docs`). */
-export function parseToolNames(value: unknown): { known: OptionalTool[]; unknown: string[] } {
-  const names = [value]
-    .flat()
-    .flatMap((entry) => (typeof entry === "string" ? entry.split(",") : []))
-    .map((name) => name.trim())
-    .filter(Boolean);
-  const isKnown = (name: string) => (OPTIONAL_TOOL_NAMES as readonly string[]).includes(name);
   return {
-    known: OPTIONAL_TOOL_NAMES.filter((name) => names.includes(name)),
-    unknown: names.filter((name) => !isKnown(name)),
+    on: experimentalToolsFromChoice(choice),
+    off: Array.isArray(off) ? OPTIONAL_TOOL_NAMES.filter((name) => off.includes(name)) : [],
   };
 }
 

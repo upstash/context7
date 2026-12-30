@@ -3,7 +3,7 @@ title: Experimental Tools
 description: Turn on experimental Context7 MCP tools, such as documentation feedback, upgrade guides, source code search and source code diff
 ---
 
-Experimental tools are Context7 MCP tools that are still in development. They are off by default, but we can turn one on for [some users](#on-by-default-for-some-users). You can always [turn a tool off](#turn-a-tool-off). They can change or be removed without notice.
+Experimental tools are Context7 MCP tools that are still in development. They are off by default, but we can turn one on for [some users](#on-by-default-for-some-users). You can [turn a tool off](#turn-a-tool-off) in the dashboard. They can change or be removed without notice.
 
 The dashboard's **Tools** tab lets you turn on [documentation feedback](#documentation-feedback), [upgrade guides](#upgrade-guides) and [source code search](#source-code-search) as they become available. [Source code diff](#source-code-diff) comes with **All experimental tools** or a [flag](#for-every-tool-at-once).
 
@@ -81,21 +81,12 @@ Start a new session after you change the configuration, so that your client load
 
 ## Turn a tool off
 
-You can turn off documentation search (`query-docs`) or source code search (`grep-code`, `glob-code`, `read-code` and `find-symbol`). Off always wins: over **All experimental tools**, over tools that are [on by default](#on-by-default-for-some-users), and over `experimental=1`.
+You can turn off documentation search (`query-docs`) or source code search (`grep-code`, `glob-code`, `read-code` and `find-symbol`). You need a Context7 account, and your MCP client must sign in or send one of your API keys. Off always wins: over **All experimental tools**, over tools that are [on by default](#on-by-default-for-some-users), and over `experimental=1`.
 
 In the **Tools** tab of the [Context7 dashboard](https://context7.com/dashboard), turn off the **query-docs** switch, or set **Source code search** to **Off**. The local server needs `@upstash/context7-mcp` 4.9.22 or later for this.
 
-Without an account, or for one client only, name the tools in the client configuration:
-
-| Server | Setting |
-| --- | --- |
-| Remote | `disable=query-docs` in the server URL: `https://mcp.context7.com/mcp?disable=query-docs` |
-| Local | `--disable query-docs`, or `CONTEXT7_DISABLE=query-docs` |
-
-Separate several names with commas. The names are `query-docs`, `code-tools` (source code search), `diff-code`, `get-upgrade-guide` and `submit-docs-feedback`.
-
 - **query-docs** is off only while your client has source code search. Otherwise the server still lists `query-docs`, because your agent would have nothing to read a library with. For this reason, you cannot turn off both.
-- **code-tools** also turns off [source code diff](#source-code-diff), which needs source code search. Upgrade guides and documentation feedback stay.
+- Turning off source code search also turns off [source code diff](#source-code-diff), which needs it. Upgrade guides and documentation feedback stay.
 
 ## When Context7 turns them off
 

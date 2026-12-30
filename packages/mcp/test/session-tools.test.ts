@@ -7,7 +7,6 @@ import {
 } from "../src/lib/server-instructions.js";
 import {
   EXPERIMENTAL_TOOL_NAMES,
-  parseToolNames,
   sessionTools,
   toolChoiceFrom,
   type ExperimentalTool,
@@ -37,13 +36,11 @@ describe("sessionTools", () => {
   });
 });
 
-test("reads names to turn off from a list or a comma-separated text", () => {
-  expect(parseToolNames(["query-docs, nope", undefined, "code-tools"])).toEqual({
-    known: ["query-docs", "code-tools"],
-    unknown: ["nope"],
-  });
-  expect(parseToolNames({ a: "query-docs" }).known).toEqual([]);
-  expect(parseToolNames("resolve-library-id").known).toEqual([]);
+test("reads the tools turned off from a dashboard choice", () => {
+  const off = (value: unknown) => toolChoiceFrom({ all: true, tools: [], off: value }).off;
+  expect(off(["code-tools", "nope", "query-docs"])).toEqual(["query-docs", "code-tools"]);
+  expect(off(["resolve-library-id"])).toEqual([]);
+  expect(off("query-docs")).toEqual([]);
   expect(toolChoiceFrom({ all: false, tools: ["code-tools"] }).off).toEqual([]);
   expect(toolChoiceFrom(null)).toEqual({ on: [], off: [] });
 });

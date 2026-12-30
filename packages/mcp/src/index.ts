@@ -40,8 +40,6 @@ import {
   EXPERIMENTAL_TOOL_NAMES,
   CODE_TOOLS,
   NO_TOOL_CHOICE,
-  OPTIONAL_TOOL_NAMES,
-  parseToolNames,
   RESOLVE_LIBRARY_ID_TOOL,
   sessionTools,
 } from "./lib/tool-names.js";
@@ -139,10 +137,6 @@ const program = new Command()
     "--experimental",
     "show every experimental tool, stdio only (or set CONTEXT7_EXPERIMENTAL=1 env var). Without it, a signed-in API key lists the tools turned on at context7.com/dashboard?tab=settings"
   )
-  .option(
-    "--disable <tools>",
-    `comma-separated tools to turn off, stdio only (or set CONTEXT7_DISABLE env var): ${OPTIONAL_TOOL_NAMES.join(", ")}. query-docs stays on while the code tools are off`
-  )
   .addOption(new Option("--research-preview", "old name of --experimental").hideHelp())
   .allowUnknownOption() // let MCP Inspector / other wrappers pass through extra flags
   .parse(process.argv);
@@ -152,7 +146,6 @@ const cliOptions = program.opts<{
   port: number;
   apiKey?: string;
   experimental?: boolean;
-  disable?: string;
   researchPreview?: boolean;
 }>();
 const experimentalFlag = cliOptions.experimental === true || cliOptions.researchPreview === true;
@@ -183,13 +176,6 @@ if (TRANSPORT_TYPE === "http" && passedApiKeyFlag) {
 if (TRANSPORT_TYPE === "http" && experimentalFlag) {
   console.error(
     "The --experimental flag is not allowed when using --transport http. Clients add ?experimental=1 to the MCP URL instead."
-  );
-  process.exit(1);
-}
-
-if (TRANSPORT_TYPE === "http" && cliOptions.disable !== undefined) {
-  console.error(
-    "The --disable flag is not allowed when using --transport http. Clients add ?disable=query-docs to the MCP URL instead."
   );
   process.exit(1);
 }
@@ -658,7 +644,7 @@ async function main() {
             : [];
         const tools = sessionTools({
           on: [...on, ...byDefault],
-          off: [...choice.off, ...parseToolNames(req.query.disable).known],
+          off: choice.off,
         });
         context.experimentalTools = tools.experimental;
         context.queryDocsOff = !tools.queryDocs;
@@ -902,15 +888,9 @@ async function main() {
           `Could not read your experimental tools choice: ${cause}.${stdioExperimental ? "" : " The server lists no experimental tools until it restarts."}`
         )
     );
-    const disabled = parseToolNames([cliOptions.disable, process.env.CONTEXT7_DISABLE]);
-    if (disabled.unknown.length > 0) {
-      console.error(
-        `Cannot disable ${disabled.unknown.join(", ")}. The tools you can disable are: ${OPTIONAL_TOOL_NAMES.join(", ")}.`
-      );
-    }
     stdioTools = sessionTools({
       on: stdioExperimental ? EXPERIMENTAL_TOOL_NAMES : choice.on,
-      off: [...choice.off, ...disabled.known],
+      off: choice.off,
     });
     const rawStdioTransport = new Context7StdioTransport();
     const stdioTransport = mcpInstrumentation
