@@ -1192,6 +1192,33 @@ describe("experimental tools", () => {
       }
     });
 
+    test("gives the production texts to a caller without query-docs at a 100% share", async () => {
+      const { controlPercent } = stubExperimentConfig;
+      // The server reads the config at startup, so only this one gets the full share.
+      stubExperimentConfig.controlPercent = 0;
+      const { child, url } = await startHttpChild({
+        port: 0,
+        environment: {
+          ...childEnv,
+          OTEL_EXPORTER_PROMETHEUS_PORT: String(await getFreePort()),
+          ...experimentEnv,
+        },
+      }).finally(() => {
+        stubExperimentConfig.controlPercent = controlPercent;
+      });
+      const texts = (query: string) =>
+        withTransport(httpTransport(`${url}?${query}`), async (client) =>
+          JSON.stringify([client.getInstructions(), await client.listTools()])
+        );
+      try {
+        const treatment = /Remote (treatment|resolve summary)/;
+        expect(await texts("experimental=1")).toMatch(treatment);
+        expect(await texts("experimental=1&disable=query-docs")).not.toMatch(treatment);
+      } finally {
+        child.kill();
+      }
+    });
+
     test("gives submit-docs-feedback and the source tools the up-front loading hint", async () => {
       // Behind tool search, agents often skip loading the feedback tool after query-docs, and
       // call the source tools before the schema is there.
