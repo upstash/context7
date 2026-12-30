@@ -283,6 +283,7 @@ function startStubApi(): Promise<string> {
         apiKeys[sha(`ctx7sk-exp-code-${n}`)] = "user_code";
         apiKeys[sha(`ctx7sk-exp-all-${n}`)] = "user_all";
         apiKeys[sha(`ctx7sk-exp-nav-${n}`)] = "user_nav";
+        apiKeys[sha(`ctx7sk-exp-off-${n}`)] = "user_off";
       }
       res.setHeader("Content-Type", "application/json");
       res.setHeader("ETag", '"1"');
@@ -293,6 +294,7 @@ function startStubApi(): Promise<string> {
             user_code: { all: false, tools: ["query-code", "not-a-tool"] },
             user_all: { all: true, tools: [] },
             user_nav: { all: false, tools: ["code-navigation"] },
+            user_off: { all: true, tools: [], off: ["query-docs"] },
           },
           apiKeys,
         })
@@ -1659,6 +1661,42 @@ describe("experimental tools", () => {
       ).toEqual([expect.stringMatching(/ 1$/)]);
     }
     expect(counts.join("\n")).not.toMatch(/force-empty-code|example\/retry-kit|ctx7sk-/);
+  });
+
+  test("lists no query-docs, and never names it, for a caller that turned it off", async () => {
+    const withoutDocs = EXPERIMENTAL_CATALOG.filter((name) => name !== "query-docs").sort();
+    for (const transport of [
+      httpTransport(httpUrl, "ctx7sk-exp-off-1"),
+      httpTransport(`${httpUrl}?experimental=1&disable=query-docs`),
+      stdioTransport({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1", CONTEXT7_DISABLE: "query-docs" }),
+    ]) {
+      await withTransport(transport, async (client) => {
+        const { tools } = await client.listTools();
+        expect(tools.map((tool) => tool.name).sort()).toEqual(withoutDocs);
+        const answers = [
+          await client.callTool({
+            name: "grep-code",
+            arguments: { repo: "vercel/next.js", pattern: CODE_GATEWAY_QUERY },
+          }),
+          await client.callTool({
+            name: "grep-code",
+            arguments: { repo: "vercel/next.js", query: "how do I set up auth" },
+          }),
+        ];
+        const text = JSON.stringify([client.getInstructions(), tools, answers]);
+        expect(text).not.toMatch(/query-docs|Query Documentation/);
+        expect(client.getInstructions()!.length).toBeLessThanOrEqual(
+          CLAUDE_CODE_INSTRUCTIONS_LIMIT
+        );
+        await expect(client.callTool({ name: "query-docs", arguments: {} })).rejects.toThrow(
+          "Tool query-docs not found"
+        );
+      });
+    }
+    // Without the code tools there would be nothing to read a library with.
+    for (const query of ["disable=query-docs", "experimental=1&disable=query-docs,code-tools"]) {
+      expect(await toolNames(`${httpUrl}?${query}`)).toContain("query-docs");
+    }
   });
 
   test("exports the wait for a completed code task only once across a stored replay", async () => {

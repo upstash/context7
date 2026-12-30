@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { fetchExperimentalTools } from "../src/lib/api.js";
-import { experimentalToolsFromChoice } from "../src/lib/tool-names.js";
+import { fetchToolChoice } from "../src/lib/api.js";
+import { experimentalToolsFromChoice, NO_TOOL_CHOICE } from "../src/lib/tool-names.js";
 import { isOAuthTokenRememberedInvalid } from "../src/lib/oauth-token-validation.js";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -19,7 +19,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("fetchExperimentalTools", () => {
+describe("fetchToolChoice", () => {
   test("keeps the last known choice when a later lookup fails", async () => {
     const start = Date.now();
     const now = vi.spyOn(Date, "now").mockReturnValue(start);
@@ -27,21 +27,21 @@ describe("fetchExperimentalTools", () => {
     const onFailure = vi.fn();
 
     fetchMock.mockResolvedValueOnce(choice(["query-code"]));
-    expect(await fetchExperimentalTools(context, onFailure)).toEqual(["code-tools"]);
+    expect((await fetchToolChoice(context, onFailure)).on).toEqual(["code-tools"]);
 
     // The choice expired (5 minutes) and the app is down: keep it, and ask again after 2 minutes.
     now.mockReturnValue(start + 301_000);
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 500 }));
-    expect(await fetchExperimentalTools(context, onFailure)).toEqual(["code-tools"]);
+    expect((await fetchToolChoice(context, onFailure)).on).toEqual(["code-tools"]);
     expect(onFailure).toHaveBeenCalledWith(expect.stringContaining("HTTP 500"));
 
     now.mockReturnValue(start + 400_000);
-    expect(await fetchExperimentalTools(context, onFailure)).toEqual(["code-tools"]);
+    expect((await fetchToolChoice(context, onFailure)).on).toEqual(["code-tools"]);
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
     now.mockReturnValue(start + 422_000);
     fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
-    expect(await fetchExperimentalTools(context, onFailure)).toEqual(["code-tools"]);
+    expect((await fetchToolChoice(context, onFailure)).on).toEqual(["code-tools"]);
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
@@ -52,14 +52,14 @@ describe("fetchExperimentalTools", () => {
     });
     fetchMock.mockReturnValue(pending);
     const lookups = Array.from({ length: 40 }, (_, i) =>
-      fetchExperimentalTools({ apiKey: `ctx7sk-burst-${i}` })
+      fetchToolChoice({ apiKey: `ctx7sk-burst-${i}` })
     );
     try {
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(32));
     } finally {
       release();
     }
-    expect(await Promise.all(lookups)).toEqual(Array.from({ length: 40 }, () => []));
+    expect(await Promise.all(lookups)).toEqual(Array.from({ length: 40 }, () => NO_TOOL_CHOICE));
     expect(fetchMock).toHaveBeenCalledTimes(32);
   });
 
@@ -67,20 +67,20 @@ describe("fetchExperimentalTools", () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
     const onFailure = vi.fn();
     const context = { apiKey: "ctx7sk-shared-failure" };
-    await Promise.all([1, 2, 3].map(() => fetchExperimentalTools(context, onFailure)));
+    await Promise.all([1, 2, 3].map(() => fetchToolChoice(context, onFailure)));
     expect(onFailure).toHaveBeenCalledTimes(1);
   });
 
   test("lists none when a credential's first lookup fails", async () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
-    expect(await fetchExperimentalTools({ apiKey: "ctx7sk-new" }, () => {})).toEqual([]);
+    expect((await fetchToolChoice({ apiKey: "ctx7sk-new" }, () => {})).on).toEqual([]);
   });
 
   test("makes one call for parallel requests of one credential", async () => {
     fetchMock.mockResolvedValueOnce(choice(["code-tools"]));
     const context = { apiKey: "ctx7sk-parallel" };
-    const lists = await Promise.all([1, 2, 3].map(() => fetchExperimentalTools(context)));
-    expect(lists).toEqual([["code-tools"], ["code-tools"], ["code-tools"]]);
+    const lists = await Promise.all([1, 2, 3].map(() => fetchToolChoice(context)));
+    expect(lists.map((list) => list.on)).toEqual([["code-tools"], ["code-tools"], ["code-tools"]]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -91,7 +91,7 @@ describe("fetchExperimentalTools", () => {
         headers: { "content-type": "application/json" },
       })
     );
-    await fetchExperimentalTools({ apiKey: "oat_expired-settings", transport: "http" }, () => {});
+    await fetchToolChoice({ apiKey: "oat_expired-settings", transport: "http" }, () => {});
     expect(isOAuthTokenRememberedInvalid("oat_expired-settings")).toBe(true);
   });
 });

@@ -1500,6 +1500,7 @@ bun run dist/index.js
 - `--port <number>` – Port to listen on when using `http` transport (default `3000`).
 - `--api-key <key>` – API key for authentication (or set `CONTEXT7_API_KEY` env var). You can get your API key by creating an account at [context7.com/dashboard](https://context7.com/dashboard?tab=settings).
 - `--experimental` – List every experimental tool, stdio only (or set `CONTEXT7_EXPERIMENTAL=1`). Without it, a server with an API key lists the experimental tools you turned on at [Dashboard > Settings > MCP Tools](https://context7.com/dashboard?tab=settings), read when it starts. The old names `--research-preview` and `CONTEXT7_RESEARCH_PREVIEW=1` still work. See [Experimental Tools](https://context7.com/docs/howto/experimental-tools).
+- `--disable <tools>` – Turn off tools by name, separated by commas, stdio only (or set `CONTEXT7_DISABLE`), such as `--disable code-tools`. `query-docs` turns off only while the server lists the source code tools. Clients of an HTTP server add `?disable=` to its URL. See [Turn a tool off](https://context7.com/docs/howto/experimental-tools#turn-a-tool-off).
 
 Example with HTTP transport and port 8080:
 
@@ -1511,7 +1512,7 @@ HTTP transport requires a credential on every request by default. Clients send `
 
 Opaque OAuth access tokens (`oat_…`) are checked against the Context7 API before each request is served (one check per token per minute on each replica; the cache is in memory, and a rejected token stays rejected for ten minutes). An expired or revoked token gets an HTTP 401 with a `WWW-Authenticate` challenge so MCP clients refresh it. Set `MCP_OAUTH_TOKEN_VALIDATION=off` to skip that check and forward the token unchecked.
 
-For a signed-in caller, the server reads the experimental tools turned on in the Context7 dashboard.
+For a signed-in caller, the server reads the tools turned on or off in the Context7 dashboard.
 
 The hosted server holds `MCP_CLIENT_IP_ASSERTION_KEY`, the key it shares with the Context7 app. With it, each process keeps every user's choice in memory: it polls the app's internal snapshot endpoint every 15 seconds, which answers `304 Not Modified` unless something changed, and `tools/list` asks clients to cache the list for one minute, so a dashboard change shows within about a minute. API keys, Clerk OAuth JWTs and opaque OAuth tokens (through the user id the auth check returns) are answered from memory, with no call per request; other credentials get no experimental tools from the dashboard. Opaque tokens need an app that returns `X-Context7-User-Id` from `/api/v2/auth/check` and `MCP_OAUTH_TOKEN_VALIDATION` left on; without them those users get none either. While the app is unreachable the last copy stays in use.
 

@@ -314,6 +314,15 @@ describe("skill source", () => {
     expect(await skillSource(member("team_a")).get(GUIDE.uri, CTX)).toEqual(GUIDE);
   });
 
+  test("leaves context7-mcp out for a session without query-docs, and keeps the team's skills", async () => {
+    await started();
+    const source = skillSource(member("team_a"), false);
+    expect(uris((await source.list({}, CTX)).skills)).toEqual([REVIEW.uri, GUIDE.uri]);
+    expect(await source.get("skill://context7-mcp/SKILL.md", CTX)).toBeUndefined();
+    expect(await source.read("skill://context7-mcp/SKILL.md", CTX)).toBeUndefined();
+    expect(await source.listResources!(CTX)).toEqual([]);
+  });
+
   test("names only context7-mcp in resources/list, which is cached publicly", async () => {
     await started();
     const resources = await skillSource(member("team_a")).listResources!(CTX);

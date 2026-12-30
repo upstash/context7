@@ -29,6 +29,7 @@ import {
   pollSeconds,
 } from "../src/lib/code-task.js";
 import { codeToolResult, registerCodeTools } from "../src/lib/code-tools.js";
+import { asWritten, withoutQueryDocs } from "../src/lib/without-query-docs.js";
 import type { ClientContext } from "../src/lib/types.js";
 
 const API_TASK = "AbCdEfGhIjKlMnOpQrStUv";
@@ -558,13 +559,17 @@ describe("cancelCodeTask", () => {
 });
 
 describe("over MCP", () => {
+  let wording = asWritten;
+  afterEach(() => {
+    wording = asWritten;
+  });
   const handler = createMcpHandler(
     () => {
       const server = new McpServer(
         { name: "test", version: "1.0.0" },
         { capabilities: { tools: {}, extensions: { [TASKS_EXTENSION]: {} } } }
       );
-      registerCodeTools(server, () => CALLER);
+      registerCodeTools(server, () => CALLER, undefined, undefined, wording);
       return server;
     },
     { keepAliveMs: 0, onerror: () => undefined }
@@ -628,6 +633,24 @@ describe("over MCP", () => {
     });
     return upstream;
   }
+
+  test("names query-docs in a task only when the session lists it", async () => {
+    const indexing = () =>
+      Response.json(
+        { error: "indexing", message: "Being indexed. Use query-docs for now.", taskId: API_TASK },
+        { status: 202 }
+      );
+    fetchMock.mockImplementation(async () => indexing());
+    expect((await grep(true)).result?.statusMessage).toContain("Continue with query-docs");
+    wording = withoutQueryDocs;
+    const created = (await grep(true)).result;
+    const polled = (await rpc("tasks/get", { taskId: TASK }, { name: TASK, tasks: true })).result;
+    for (const task of [created, polled]) {
+      expect(task?.taskId).toBeDefined();
+      expect(task?.statusMessage).toContain("the official docs");
+      expect(task?.statusMessage).not.toContain("query-docs");
+    }
+  });
 
   test("ends a held poll at the API when the client drops its request", async () => {
     const upstream = holdPoll();

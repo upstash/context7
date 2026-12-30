@@ -4,7 +4,7 @@ import { apiKeyHash } from "../src/lib/credential-owner.js";
 import {
   isSnapshotEnabled,
   refreshSnapshot,
-  snapshotExperimentalTools,
+  snapshotToolChoice,
   startExperimentalToolsSnapshot,
   stopExperimentalToolsSnapshot,
   SNAPSHOT_PATH,
@@ -53,6 +53,7 @@ function fakeApp() {
       user_a: { all: false, tools: ["query-code", "unknown-tool"] },
       user_all: { all: true, tools: [] },
       user_bad: "not a choice",
+      user_off: { all: false, tools: [], off: ["query-docs", "a-newer-tool"] },
     } as Record<string, unknown>,
     apiKeys: { [apiKeyHash(KEY)]: "user_a" } as Record<string, string>,
     down: false,
@@ -117,18 +118,21 @@ describe("experimental tools snapshot", () => {
     expect(isSnapshotEnabled()).toBe(true);
     const calls = fetchMock.mock.calls.length;
 
-    expect(snapshotExperimentalTools(KEY)).toEqual(["code-tools"]);
-    expect(snapshotExperimentalTools(clerkJwt("user_all"))).toEqual([
+    expect(snapshotToolChoice(KEY).on).toEqual(["code-tools"]);
+    expect(snapshotToolChoice(clerkJwt("user_all")).on).toEqual([
       "code-tools",
       "diff-code",
       "get-upgrade-guide",
       "submit-docs-feedback",
     ]);
-    expect(snapshotExperimentalTools(clerkJwt("user_bad"))).toEqual([]);
-    expect(snapshotExperimentalTools(clerkJwt("nobody"))).toEqual([]);
-    expect(snapshotExperimentalTools(otherJwt("user_all"))).toEqual([]);
-    expect(snapshotExperimentalTools("ctx7sk-unknown")).toEqual([]);
-    expect(snapshotExperimentalTools(undefined)).toEqual([]);
+    expect(snapshotToolChoice(clerkJwt("user_bad")).on).toEqual([]);
+    expect(snapshotToolChoice(clerkJwt("nobody")).on).toEqual([]);
+    // An app without `off` sends none. A user with only a tool off is kept.
+    expect(snapshotToolChoice(KEY).off).toEqual([]);
+    expect(snapshotToolChoice(clerkJwt("user_off"))).toEqual({ on: [], off: ["query-docs"] });
+    expect(snapshotToolChoice(otherJwt("user_all")).on).toEqual([]);
+    expect(snapshotToolChoice("ctx7sk-unknown").on).toEqual([]);
+    expect(snapshotToolChoice(undefined).on).toEqual([]);
     // Reading the snapshot never calls out.
     expect(fetchMock.mock.calls.length).toBe(calls);
   });
@@ -146,7 +150,7 @@ describe("experimental tools snapshot", () => {
     state.version = "2";
     await refreshSnapshot();
     expect(state.full).toBe(2);
-    expect(snapshotExperimentalTools(KEY)).toHaveLength(4);
+    expect(snapshotToolChoice(KEY).on).toHaveLength(4);
   });
 
   test("still takes a 304 from an app that knows only If-None-Match", async () => {
@@ -155,11 +159,11 @@ describe("experimental tools snapshot", () => {
     state.knowsVersionHeader = false;
     vi.stubGlobal("fetch", fetchMock);
     await startExperimentalToolsSnapshot();
-    const tools = snapshotExperimentalTools(KEY);
+    const tools = snapshotToolChoice(KEY).on;
     await refreshSnapshot();
     expect(state.full).toBe(1);
     expect(state.notModified).toBe(1);
-    expect(snapshotExperimentalTools(KEY)).toEqual(tools);
+    expect(snapshotToolChoice(KEY).on).toEqual(tools);
   });
 
   test("keeps serving the last snapshot while the app is down", async () => {
@@ -168,7 +172,7 @@ describe("experimental tools snapshot", () => {
     await startExperimentalToolsSnapshot();
     state.down = true;
     for (let i = 0; i < 5; i++) await refreshSnapshot();
-    expect(snapshotExperimentalTools(KEY)).toEqual(["code-tools"]);
+    expect(snapshotToolChoice(KEY).on).toEqual(["code-tools"]);
     // Only the first failures of a streak are logged.
     expect(vi.mocked(console.error).mock.calls).toHaveLength(3);
     state.down = false;
@@ -183,10 +187,10 @@ describe("experimental tools snapshot", () => {
     state.down = true;
     vi.stubGlobal("fetch", fetchMock);
     await startExperimentalToolsSnapshot();
-    expect(snapshotExperimentalTools(KEY)).toEqual([]);
+    expect(snapshotToolChoice(KEY).on).toEqual([]);
     state.down = false;
     await refreshSnapshot();
-    expect(snapshotExperimentalTools(KEY)).toEqual(["code-tools"]);
+    expect(snapshotToolChoice(KEY).on).toEqual(["code-tools"]);
   });
 });
 
@@ -208,7 +212,7 @@ describe("opaque OAuth token user", () => {
     const { fetchMock } = fakeApp();
     vi.stubGlobal("fetch", fetchMock);
     await startExperimentalToolsSnapshot();
-    expect(snapshotExperimentalTools("oat_z")).toEqual([]);
+    expect(snapshotToolChoice("oat_z").on).toEqual([]);
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -216,7 +220,7 @@ describe("opaque OAuth token user", () => {
       )
     );
     await validateOpaqueOAuthToken("oat_z");
-    expect(snapshotExperimentalTools("oat_z")).toEqual(["code-tools"]);
+    expect(snapshotToolChoice("oat_z").on).toEqual(["code-tools"]);
   });
 
   test("is unknown when the app does not name it", async () => {

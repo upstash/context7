@@ -10,12 +10,13 @@ import {
 import type { DocsFeedback, UpgradeGuideRequest } from "./experimental-tools.js";
 import {
   DIFF_CODE_TOOL,
-  experimentalToolsFromChoice,
   GET_UPGRADE_GUIDE_TOOL,
+  NO_TOOL_CHOICE,
+  toolChoiceFrom,
   type CodeTool,
-  type ExperimentalTool,
   type McpTool,
   type ToolCallOutcome,
+  type ToolChoice,
 } from "./tool-names.js";
 import { createHash } from "node:crypto";
 import { generateHeaders } from "./encryption.js";
@@ -864,21 +865,21 @@ const EXPERIMENTAL_TOOLS_CACHE_LIMIT = 10_000;
  */
 const EXPERIMENTAL_TOOLS_MAX_IN_FLIGHT = 32;
 
-type ExperimentalToolsEntry = { tools: ExperimentalTool[]; expiresAt: number };
-type ExperimentalToolsResult = { tools: ExperimentalTool[]; failure?: string };
+type ExperimentalToolsEntry = { choice: ToolChoice; expiresAt: number };
+type ExperimentalToolsResult = { choice: ToolChoice; failure?: string };
 
 const experimentalToolsCache = new Map<string, ExperimentalToolsEntry>();
 /** One lookup per credential at a time: parallel requests share it. */
 const experimentalToolsInFlight = new Map<string, Promise<ExperimentalToolsResult>>();
 
-function rememberExperimentalTools(cacheKey: string, tools: ExperimentalTool[], ttlMs: number) {
+function rememberExperimentalTools(cacheKey: string, choice: ToolChoice, ttlMs: number) {
   experimentalToolsCache.delete(cacheKey);
   if (experimentalToolsCache.size >= EXPERIMENTAL_TOOLS_CACHE_LIMIT) {
     // Maps keep insertion order: drop the oldest entry.
     const oldest = experimentalToolsCache.keys().next().value;
     if (oldest !== undefined) experimentalToolsCache.delete(oldest);
   }
-  experimentalToolsCache.set(cacheKey, { tools, expiresAt: Date.now() + ttlMs });
+  experimentalToolsCache.set(cacheKey, { choice, expiresAt: Date.now() + ttlMs });
 }
 
 async function lookUpExperimentalTools(
@@ -888,9 +889,9 @@ async function lookUpExperimentalTools(
   // On failure keep the last known choice, even an expired one, so an outage of the app does
   // not take tools away from a session; only a credential never read lists none.
   const fail = (failure: string): ExperimentalToolsResult => {
-    const tools = experimentalToolsCache.get(cacheKey)?.tools ?? [];
-    rememberExperimentalTools(cacheKey, tools, EXPERIMENTAL_TOOLS_FAILURE_TTL_MS);
-    return { tools, failure };
+    const choice = experimentalToolsCache.get(cacheKey)?.choice ?? NO_TOOL_CHOICE;
+    rememberExperimentalTools(cacheKey, choice, EXPERIMENTAL_TOOLS_FAILURE_TTL_MS);
+    return { choice, failure };
   };
   try {
     const url = new URL(`${CONTEXT7_API_BASE_URL}/v2/mcp/experimental-tools`);
@@ -914,9 +915,9 @@ async function lookUpExperimentalTools(
           }
           return fail(`the Context7 API answered HTTP ${response.status}`);
         }
-        const tools = experimentalToolsFromChoice(await readJson<unknown>(response));
-        rememberExperimentalTools(cacheKey, tools, EXPERIMENTAL_TOOLS_TTL_MS);
-        return { tools };
+        const choice = toolChoiceFrom(await readJson<unknown>(response));
+        rememberExperimentalTools(cacheKey, choice, EXPERIMENTAL_TOOLS_TTL_MS);
+        return { choice };
       },
       { abortSignal }
     );
@@ -926,34 +927,34 @@ async function lookUpExperimentalTools(
 }
 
 /**
- * The experimental tools the credential's user turned on in the dashboard
+ * The tools the credential's user turned on or off in the dashboard
  * (`GET /v2/mcp/experimental-tools`), for the stdio server and an HTTP server without the
  * snapshot (`experimental-tools-snapshot.ts`). Without a credential none: the server then lists
  * only the stable tools. When the lookup fails, the last known choice (or none), and `onFailure`
  * gets the cause once per lookup. Cached per credential (a hash, never the token).
  */
-export async function fetchExperimentalTools(
+export async function fetchToolChoice(
   context: ClientContext,
   onFailure: (cause: string) => void = (cause) =>
     console.error(`Error reading experimental tools: ${cause}`)
-): Promise<ExperimentalTool[]> {
+): Promise<ToolChoice> {
   const { apiKey } = context;
-  if (!apiKey) return [];
+  if (!apiKey) return NO_TOOL_CHOICE;
 
   const cacheKey = createHash("sha256").update(apiKey).digest("hex");
   const cached = experimentalToolsCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) return cached.tools;
+  if (cached && cached.expiresAt > Date.now()) return cached.choice;
 
   let lookup = experimentalToolsInFlight.get(cacheKey);
-  if (lookup) return (await lookup).tools;
+  if (lookup) return (await lookup).choice;
   if (experimentalToolsInFlight.size >= EXPERIMENTAL_TOOLS_MAX_IN_FLIGHT) {
-    return cached?.tools ?? [];
+    return cached?.choice ?? NO_TOOL_CHOICE;
   }
   lookup = lookUpExperimentalTools(context, cacheKey).finally(() =>
     experimentalToolsInFlight.delete(cacheKey)
   );
   experimentalToolsInFlight.set(cacheKey, lookup);
-  const { tools, failure } = await lookup;
+  const { choice, failure } = await lookup;
   if (failure) onFailure(failure);
-  return tools;
+  return choice;
 }

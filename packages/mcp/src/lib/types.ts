@@ -157,6 +157,8 @@ export interface ClientContext {
    * `X-Context7-Code-Tools: 1` too.
    */
   experimentalTools?: ExperimentalToolSet;
+  /** True when the session lists the code tools without query-docs (`sessionTools`). */
+  queryDocsOff?: boolean;
   /**
    * True when `experimentalTools` comes from the rollout (tool-rollout.ts), not from a choice.
    * Sent sealed as `X-Context7-Default-Tools` with the tool names, in place of `X-Context7-Experimental`,

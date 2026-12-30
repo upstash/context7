@@ -17,6 +17,7 @@ import {
 import { recordCodeRequest, recordToolCallOutcome } from "./telemetry-runtime.js";
 import { CODE_TOOL_NAMES, type CodeTool } from "./tool-names.js";
 import type { ClientContext, ContextResponse } from "./types.js";
+import type { Wording } from "./without-query-docs.js";
 
 // MCP tasks for the code tools (the Tasks extension, SEP-2663). When a code tool call finds the
 // source still being indexed and the client declared the extension, the call answers with a task.
@@ -63,6 +64,10 @@ export type CodeTaskView = {
 
 /** Turns a /v2/code answer into the tool result (code-tools.ts). */
 type ToolResult = (response: ContextResponse) => CallToolResult;
+
+/** The task with its status message in the session's wording. */
+export const reworded = (task: CodeTaskView, wording: Wording): CodeTaskView =>
+  task.statusMessage ? { ...task, statusMessage: wording(task.statusMessage) } : task;
 
 /**
  * True when the request may get a task: a 2026-07-28 request whose `_meta` declares the Tasks
@@ -258,7 +263,8 @@ const taskParams = z.object({ taskId: z.string().min(1).max(MAX_TASK_ID_LENGTH) 
 export function registerCodeTaskHandlers(
   server: McpServer,
   getClientContext: (toolCtx: ServerContext) => ClientContext,
-  toResult: ToolResult
+  toResult: ToolResult,
+  wording: Wording
 ): void {
   const task = (toolCtx: ServerContext, taskId: string) => {
     if (!clientDeclaresTasks(toolCtx.mcpReq.envelope))
@@ -267,10 +273,17 @@ export function registerCodeTaskHandlers(
       });
     return parseCodeTaskId(taskId);
   };
-  server.server.setRequestHandler("tasks/get", { params: taskParams }, ({ taskId }, toolCtx) =>
-    getCodeTask(task(toolCtx, taskId), getClientContext(toolCtx), toResult, {
-      signal: toolCtx.mcpReq.signal,
-    })
+  server.server.setRequestHandler(
+    "tasks/get",
+    { params: taskParams },
+    async ({ taskId }, toolCtx) => {
+      const signal = toolCtx.mcpReq.signal;
+      const id = task(toolCtx, taskId);
+      return reworded(
+        await getCodeTask(id, getClientContext(toolCtx), toResult, { signal }),
+        wording
+      );
+    }
   );
   server.server.setRequestHandler(
     "tasks/cancel",

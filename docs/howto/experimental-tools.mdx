@@ -3,7 +3,7 @@ title: Experimental Tools
 description: Turn on experimental Context7 MCP tools, such as documentation feedback, upgrade guides, source code search and source code diff
 ---
 
-Experimental tools are Context7 MCP tools that are still in development. They are off by default, but we can turn one on for [some users](#on-by-default-for-some-users). They can change or be removed without notice.
+Experimental tools are Context7 MCP tools that are still in development. They are off by default, but we can turn one on for [some users](#on-by-default-for-some-users). You can always [turn a tool off](#turn-a-tool-off). They can change or be removed without notice.
 
 The dashboard's **Tools** tab lets you turn on [documentation feedback](#documentation-feedback), [upgrade guides](#upgrade-guides) and [source code search](#source-code-search) as they become available. [Source code diff](#source-code-diff) comes with **All experimental tools** or a [flag](#for-every-tool-at-once).
 
@@ -16,20 +16,19 @@ The dashboard's **Tools** tab lets you turn on [documentation feedback](#documen
 
 ![Tools tab of the dashboard, with the core tools always on, the All experimental tools switch and one switch per experimental tool](/images/howto/experimental-tools/mcp-tools-card.png)
 
-**All experimental tools** also turns on the experimental tools that we add later. The core tools, `resolve-library-id` and `query-docs`, are always on.
+**All experimental tools** also turns on the experimental tools that we add later. The core tools, `resolve-library-id` and `query-docs`, are on by default.
 
 The server lists the tools you turned on when your MCP client signs in with your Context7 account (OAuth) or sends one of your API keys. You do not need to change the client configuration.
 
 - Remote server: a change shows within about a minute. To see it at once, reconnect the server or start a new session.
 - Local server: the server reads your choice when it starts, so restart it after a change. This needs `@upstash/context7-mcp` 4.7.1 or later.
 
-To turn a tool off, turn its switch off.
 
 ### On by default for some users
 
-On the remote server, we turn on an experimental tool step by step, so your agent can have a tool that you did not turn on. This applies only when you have no experimental tool on. On-premise deployments are not part of it, and neither are members of Enterprise teamspaces when their MCP client signs in or sends an API key. Documentation feedback is never on by default in [Codex](#codex).
+On the remote server, we turn on an experimental tool step by step, so your agent can have a tool that you did not turn on. This applies only when you turned no experimental tool on. On-premise deployments are not part of it, and neither are members of Enterprise teamspaces when their MCP client signs in or sends an API key. Documentation feedback is never on by default in [Codex](#codex).
 
-To opt out, turn off **Allow experimental tools by default** in the **Tools** tab of the [Context7 dashboard](https://context7.com/dashboard). The switch shows while such a rollout is active. The change applies within a few minutes, when your MCP client signs in or sends one of your API keys.
+To refuse source code search only, [turn it off](#turn-a-tool-off). To opt out of every tool, turn off **Allow experimental tools by default** in the **Tools** tab of the [Context7 dashboard](https://context7.com/dashboard). The switch shows while such a rollout is active. The change applies within a few minutes, when your MCP client signs in or sends one of your API keys.
 
 Without an account, add `experimental=0` to the server URL: `https://mcp.context7.com/mcp?experimental=0`. This only refuses tools that are on by default. Tools you turned on in the dashboard stay on.
 
@@ -80,6 +79,24 @@ To choose single tools instead, remove the old name from your configuration and 
 
 Start a new session after you change the configuration, so that your client loads the new tools.
 
+## Turn a tool off
+
+You can turn off documentation search (`query-docs`) or source code search (`grep-code`, `glob-code`, `read-code` and `find-symbol`). Off always wins: over **All experimental tools**, over tools that are [on by default](#on-by-default-for-some-users), and over `experimental=1`.
+
+In the **Tools** tab of the [Context7 dashboard](https://context7.com/dashboard), turn off the **query-docs** switch, or set **Source code search** to **Off**. The local server needs `@upstash/context7-mcp` 4.9.22 or later for this.
+
+Without an account, or for one client only, name the tools in the client configuration:
+
+| Server | Setting |
+| --- | --- |
+| Remote | `disable=query-docs` in the server URL: `https://mcp.context7.com/mcp?disable=query-docs` |
+| Local | `--disable query-docs`, or `CONTEXT7_DISABLE=query-docs` |
+
+Separate several names with commas. The names are `query-docs`, `code-tools` (source code search), `diff-code`, `get-upgrade-guide` and `submit-docs-feedback`.
+
+- **query-docs** is off only while your client has source code search. Otherwise the server still lists `query-docs`, because your agent would have nothing to read a library with. For this reason, you cannot turn off both.
+- **code-tools** also turns off [source code diff](#source-code-diff), which needs source code search. Upgrade guides and documentation feedback stay.
+
 ## When Context7 turns them off
 
 Context7 can turn every experimental tool off for all users, without a new server version. While they are off:
@@ -87,6 +104,7 @@ Context7 can turn every experimental tool off for all users, without a new serve
 - The dashboard's Tools tab does not offer them, so there is nothing to turn on.
 - An MCP server signed in with your account or sending one of your API keys lists no experimental tool: the remote server within about a minute (reconnect or start a new session to see it), a local server after a restart.
 - The flags above still turn on every available experimental tool for your client. They cannot enable an operation the API does not support.
+- The server lists `query-docs`, also when you turned it off in the dashboard.
 
 Your saved choice is kept and comes back when the tools do.
 
