@@ -39,7 +39,8 @@ export function formatLibrary(r: {
     name: r.title,
     description: r.description,
     totalSnippets: r.totalSnippets ?? 0,
-    trustScore: r.trustScore ?? 0,
+    // A missing score is not a score of zero, which reads as "Low".
+    trustScore: r.trustScore ?? -1,
     benchmarkScore: r.benchmarkScore ?? 0,
     versions: r.versions,
   };
