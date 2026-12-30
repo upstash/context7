@@ -200,6 +200,8 @@ The tools search a private repository only when an Owner or Admin of its teamspa
 3. Turn on **Let agents search the source code**. It is off by default.
 4. Refresh the library's main version. Context7 then indexes its source, and also the source of the existing versions in the docs.
 
+Source search works for repositories on github.com, gitlab.com and bitbucket.org. For a repository on another host, such as a self-hosted Git server, the switch has no effect and the tools answer `no_source`.
+
 Only callers who can read the library in Context7 can search its source. When you turn the switch off, Context7 deletes the indexed source within a day. See [Data Privacy](/security/data-privacy#source-code-tools).
 
 ### Tool reference
