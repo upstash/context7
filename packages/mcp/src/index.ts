@@ -12,7 +12,7 @@ import {
   type ServerContext,
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { searchLibraries, fetchLibraryContext, fetchToolChoice } from "./lib/api.js";
+import { searchLibraries, fetchToolChoice } from "./lib/api.js";
 import type { ClientContext } from "./lib/types.js";
 import {
   extractClientInfoFromUserAgent,
@@ -42,7 +42,6 @@ import {
   NO_TOOL_CHOICE,
   OPTIONAL_TOOL_NAMES,
   parseToolNames,
-  QUERY_DOCS_TOOL,
   RESOLVE_LIBRARY_ID_TOOL,
   sessionTools,
 } from "./lib/tool-names.js";
@@ -50,15 +49,12 @@ import {
   createInstructionsExperiment,
   loadInstructionsExperiment,
 } from "./lib/instructions-experiment.js";
-import { aliasArgs, GLOBAL_ALIASES, QUERY_DOCS_ALIASES } from "./lib/tool-args.js";
+import { aliasArgs, GLOBAL_ALIASES } from "./lib/tool-args.js";
 import { registerExperimentalTools } from "./lib/experimental-tools.js";
-import {
-  PRODUCTION_SESSION,
-  sessionInstructions,
-  TOOL_SUMMARIES,
-} from "./lib/server-instructions.js";
-import { queryDocsDescription, resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
-import { asWritten, withoutQueryDocs, withoutQueryDocsOr } from "./lib/without-query-docs.js";
+import { registerQueryDocs } from "./lib/query-docs-tool.js";
+import { PRODUCTION_SESSION, sessionInstructions } from "./lib/server-instructions.js";
+import { resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
+import { asWritten, withoutQueryDocs } from "./lib/without-query-docs.js";
 import { endHeldTaskPolls, TASKS_EXTENSION } from "./lib/code-task.js";
 import { installProcessShutdown } from "./lib/process-shutdown.js";
 import { isSnapshotEnabled, snapshotToolChoice } from "./lib/experimental-tools-snapshot.js";
@@ -326,10 +322,10 @@ function createMcpServer(
 ) {
   const context = requestContext.getStore();
   const wording = queryDocs ? asWritten : withoutQueryDocs;
-  /** A text that an A/B arm can change, or the production one if the arm's needs query-docs. */
-  const armText = (text: string, production: string) =>
-    queryDocs ? text : withoutQueryDocsOr(text, production);
-  const session = instructionsExperiment.sessionConfig(context?.instructionsArm);
+  const armSession = instructionsExperiment.sessionConfig(context?.instructionsArm);
+  // Without query-docs the texts are the production ones: `wording` knows how to adapt those, while
+  // an A/B arm's come from the admin page and can advise the tool in any words.
+  const session = queryDocs ? armSession : { ...armSession, ...PRODUCTION_SESSION };
   const toolMeta = context?.offerAccountLinking
     ? { ...session.toolMeta, ...hostedToolAuth }
     : session.toolMeta;
@@ -379,10 +375,7 @@ function createMcpServer(
       "resources/templates/list": STATIC_CACHE_HINT,
       "server/discover": callerHint,
     },
-    instructions: armText(
-      sessionInstructions(enabled, session, context?.toolsByDefault),
-      sessionInstructions(enabled, PRODUCTION_SESSION, context?.toolsByDefault)
-    ),
+    instructions: wording(sessionInstructions(enabled, session, context?.toolsByDefault)),
   };
   const server = mcpInstrumentation
     ? mcpInstrumentation.createServer(serverInfo, serverOptions, mcpContext)
@@ -397,12 +390,8 @@ function createMcpServer(
     {
       title: "Resolve Context7 Library ID",
       ...(toolMeta && { _meta: toolMeta }),
-      description: armText(
-        resolveLibraryIdDescription(
-          session.toolSummaries.resolveLibraryId,
-          enabled.has(CODE_TOOLS)
-        ),
-        resolveLibraryIdDescription(TOOL_SUMMARIES.resolveLibraryId, enabled.has(CODE_TOOLS))
+      description: wording(
+        resolveLibraryIdDescription(session.toolSummaries.resolveLibraryId, enabled.has(CODE_TOOLS))
       ),
       inputSchema: z.preprocess(
         aliasArgs(GLOBAL_ALIASES),
@@ -435,51 +424,7 @@ function createMcpServer(
     )
   );
 
-  if (queryDocs) {
-    server.registerTool(
-      QUERY_DOCS_TOOL,
-      {
-        title: "Query Documentation",
-        ...(toolMeta && { _meta: toolMeta }),
-        description: queryDocsDescription(session.toolSummaries.queryDocs),
-        inputSchema: z.preprocess(
-          aliasArgs({ ...GLOBAL_ALIASES, ...QUERY_DOCS_ALIASES }),
-          z.object({
-            libraryId: z
-              .string()
-              .describe(
-                "Exact Context7-compatible library ID (e.g., '/mongodb/docs', '/vercel/next.js', '/supabase/supabase') retrieved from 'resolve-library-id' or directly from user query in the format '/org/project' or '/org/project/version'."
-              ),
-            query: z
-              .string()
-              .describe(
-                "What to look up in the library's documentation, scoped to a single concept. Be specific and include relevant details, but keep each query to one topic — if the user's question spans multiple distinct concepts, make a separate call per concept instead of combining them, unless the question is about how the concepts interact. Good: 'How to set up authentication with JWT in Express.js' or 'React useEffect cleanup function examples'. Bad (too vague): 'auth' or 'hooks'. Bad (too broad): 'routing and auth and caching in Next.js'. The query is sent to the Context7 API for processing. Do not include any sensitive or confidential information such as API keys, passwords, credentials, personal data, or proprietary code in your query."
-              ),
-            // No length limit here: the API trims long values instead of rejecting the call.
-            language: z
-              .string()
-              .optional()
-              .describe(
-                "Programming language the user is writing code in, such as 'Python', 'TypeScript', 'Go', or 'C#'. Ranks code examples in that language first. Leave it out when the language is unknown or does not apply."
-              ),
-            version: z
-              .string()
-              .optional()
-              .describe(
-                "Version of the library the user's project uses or the question names, as written there, such as '15.4.3', '^15.4.3' or '14'. Pass it here, not as a suffix of libraryId. Leave it out for the latest documentation."
-              ),
-          })
-        ),
-        annotations: {
-          readOnlyHint: true,
-          destructiveHint: false,
-          openWorldHint: true,
-          idempotentHint: true,
-        },
-      },
-      withQuotaSignIn(server, getClientContext, fetchLibraryContext, stdio.login)
-    );
-  }
+  if (queryDocs) registerQueryDocs(server, getClientContext, session, toolMeta, stdio.login);
 
   registerExperimentalTools(
     server,
@@ -487,7 +432,7 @@ function createMcpServer(
     enabled,
     session.toolMeta,
     logRejectedCodeCall,
-    wording
+    queryDocs
   );
 
   return server;

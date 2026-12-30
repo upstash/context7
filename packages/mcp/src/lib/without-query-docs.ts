@@ -42,12 +42,3 @@ export const withoutQueryDocs: Wording = (text) =>
         : REPLACEMENTS.reduce((result, [from, to]) => result.replace(from, to), part)
     )
     .join("");
-
-/**
- * `text` without query-docs, or `production` when it still names the tool: an A/B arm's text comes
- * from the admin page and can advise it in any words.
- */
-export function withoutQueryDocsOr(text: string, production: string): string {
-  const adapted = withoutQueryDocs(text);
-  return /query-docs|query documentation/i.test(adapted) ? withoutQueryDocs(production) : adapted;
-}

@@ -16,7 +16,7 @@ import {
 } from "./tool-names.js";
 import type { ReportRejectedCall } from "./rejected-calls.js";
 import type { ClientContext } from "./types.js";
-import { asWritten, type Wording } from "./without-query-docs.js";
+import { asWritten, withoutQueryDocs } from "./without-query-docs.js";
 
 const DOCS_FEEDBACK_REQUEST = `After you answer a question with documentation from '${QUERY_DOCS_TOOL}', call '${SUBMIT_DOCS_FEEDBACK_TOOL}' once for that library with a score from 0 to 5 and a short comment on the docs.`;
 
@@ -120,9 +120,10 @@ export function registerExperimentalTools(
   toolMeta?: typeof ALWAYS_LOAD_META,
   /** Told about each code tool call that is refused before it reaches the API. */
   onRejectedCodeCall?: ReportRejectedCall,
-  /** Changes the texts for a session without query-docs. */
-  wording: Wording = asWritten
+  /** Whether the session lists query-docs; the texts and the feedback schema leave it out if not. */
+  queryDocs = true
 ): void {
+  const wording = queryDocs ? asWritten : withoutQueryDocs;
   /**
    * Answers a tool call with the API's text and records its outcome. Only an error is `isError`:
    * a guide being prepared or not available for now, an unknown library or version, or a page
@@ -155,7 +156,7 @@ Call it once after using a library result to answer a question:
 - comment: what was missing or wrong, or what was good, in one or two sentences. Describe the result in your own words. Do not quote the user.
 
 Do not include sensitive or confidential information such as API keys, passwords, credentials, personal data, or proprietary code.`,
-        inputSchema: wording === asWritten ? docsFeedbackSchema : sourceFeedbackSchema,
+        inputSchema: queryDocs ? docsFeedbackSchema : sourceFeedbackSchema,
         annotations: {
           readOnlyHint: false,
           destructiveHint: false,

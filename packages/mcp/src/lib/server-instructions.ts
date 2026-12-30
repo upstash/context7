@@ -156,9 +156,10 @@ export function serverInstructions(
     .join("\n\n");
 }
 
-/** What a session without an A/B arm gets. */
+/** The texts of a session outside the A/B test. */
 export const PRODUCTION_SESSION = {
   instructions: SERVER_INSTRUCTIONS,
+  toolSummaries: TOOL_SUMMARIES,
   allowExperimentalGuide: true,
 };
 
