@@ -16,7 +16,7 @@ Each result includes:
 - Code Snippets: Number of available code examples
 - Source Reputation: Authority indicator (High, Medium, Low, or Unknown)
 - Benchmark Score: Quality indicator (100 is the highest score)
-- Versions: Indexed versions, if any. When the user's project or query names a version, pass it as the 'version' input of 'Query Documentation' (e.g. 15.4.3 or ^15.4.3 as written in package.json), even when it is not listed: Context7 serves the indexed version that covers it.
+- Versions: Indexed versions, if any. When the user's project or query names a version, pass it as the 'version' input of 'Query Documentation' (e.g. 15.4.3 or ^15.4.3 as written in package.json), even when it is not listed: without docs for it, Context7 returns the closest or the current docs with a version note. Read that note before you say that the docs match the version.
 
 For best results, select libraries based on name match, source reputation, snippet coverage, benchmark score, and relevance to your use case.
 

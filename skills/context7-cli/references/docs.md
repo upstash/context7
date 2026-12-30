@@ -28,7 +28,7 @@ Each result includes:
 - **Code Snippets** — Number of available code examples
 - **Source Reputation** — Authority indicator (High, Medium, Low, or Unknown)
 - **Benchmark Score** — Quality indicator (100 is the highest score)
-- **Versions** — Indexed versions, if any. When the user's project or query names a version, pass it with `--tag` (e.g. `--tag 15.4.3`, or `--tag ^15.4.3` as written in package.json), even when it is not listed: Context7 serves the indexed version that covers it.
+- **Versions** — Indexed versions, if any. When the user's project or query names a version, pass it with `--tag` (e.g. `--tag 15.4.3`, or `--tag ^15.4.3` as written in package.json), even when it is not listed: without docs for it, Context7 returns the closest or the current docs with a version note. Read that note before you say that the docs match the version.
 
 ### Selection process
 
@@ -57,7 +57,7 @@ ctx7 docs /vercel/next.js "How to set up app router"
 ctx7 docs /vercel/next.js "How to set up app router" --tag 16.2.9
 ```
 
-The available versions are listed in the `ctx7 library` output. Pass the exact version the user specified, even when it is not listed: Context7 serves the indexed version that covers it.
+The available versions are listed in the `ctx7 library` output. Pass the exact version the user specified, even when it is not listed: without docs for it, Context7 returns the closest or the current docs with a version note. Read that note before you say that the docs match the version.
 
 ```bash
 # Output as JSON for scripting
