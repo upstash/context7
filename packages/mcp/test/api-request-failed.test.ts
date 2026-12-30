@@ -22,6 +22,24 @@ describe("a Context7 API call that gets no answer", () => {
     );
   });
 
+  test("names a timeout that fetch wraps in a TypeError", () => {
+    const cause = Object.assign(new Error("connect timed out"), {
+      code: "UND_ERR_CONNECT_TIMEOUT",
+    });
+    expect(
+      requestFailedMessage("Searching libraries", new TypeError("fetch failed", { cause }))
+    ).toBe("Searching libraries failed: the Context7 API did not answer in time.");
+  });
+
+  test("names an invalid response when the search body is not JSON", async () => {
+    fetchMock.mockResolvedValue(new Response("<html>", { status: 200 }));
+
+    const search = await searchLibraries("routing", "next.js");
+    expect(search.error).toBe(
+      "Searching libraries failed: the Context7 API returned an invalid response. Please try again later."
+    );
+  });
+
   test("names a network failure without the exception text, and logs the exception", () => {
     const error = new TypeError("fetch failed");
     expect(requestFailedMessage("Searching libraries", error)).toBe(

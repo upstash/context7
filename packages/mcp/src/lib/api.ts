@@ -23,6 +23,7 @@ import { Agent, ProxyAgent, setGlobalDispatcher } from "undici";
 import { CONTEXT7_API_BASE_URL } from "./constants.js";
 import { readFileSync } from "fs";
 import tls from "tls";
+import { classifyUpstreamError } from "./upstream-errors.js";
 import { observeUpstreamRequest, recordCodeRequest } from "./telemetry-runtime.js";
 import type { CodeRequestObservation, UpstreamOperation } from "./telemetry-contracts.js";
 import {
@@ -44,17 +45,19 @@ const EXPIRED_SIGN_IN_MESSAGE =
   "Your Context7 sign-in expired. Retry the request so your MCP client can refresh the sign-in.";
 
 /**
- * The agent's text for a Context7 API call that got no answer. The raw exception (such as
+ * The agent's text for a Context7 API call that got no usable answer. The raw exception (such as
  * "TypeError: fetch failed") goes to the server log only: it tells the agent nothing it can act
  * on, and it is not text that the server wrote.
  */
 export function requestFailedMessage(action: string, error: unknown): string {
   console.error(`${action}:`, error);
-  const name = error instanceof Error ? error.name : undefined;
+  const failure = classifyUpstreamError(error);
   const reason =
-    name === "TimeoutError" || name === "AbortError"
-      ? "the Context7 API did not answer in time"
-      : "the Context7 API could not be reached";
+    error instanceof SyntaxError
+      ? "the Context7 API returned an invalid response"
+      : failure === "timeout" || failure === "cancelled"
+        ? "the Context7 API did not answer in time"
+        : "the Context7 API could not be reached";
   return `${action} failed: ${reason}.`;
 }
 
