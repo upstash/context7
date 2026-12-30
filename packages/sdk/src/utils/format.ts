@@ -56,13 +56,24 @@ function getSourceReputationLabel(trustScore?: number): "High" | "Medium" | "Low
 }
 
 /**
+ * Puts library text on one line, as the MCP server does: line breaks and control characters
+ * become spaces, so a title or description cannot split into extra result lines.
+ */
+function singleLine(value: string | null | undefined): string {
+  return String(value ?? "")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ")
+    .replace(/ {2,}/g, " ")
+    .trim();
+}
+
+/**
  * Formats a single library as a human-readable text block.
  */
 export function formatLibraryAsText(library: Library): string {
   const lines = [
-    `- Title: ${library.name}`,
+    `- Title: ${singleLine(library.name)}`,
     `- Context7-compatible library ID: ${library.id}`,
-    `- Description: ${library.description}`,
+    `- Description: ${singleLine(library.description)}`,
   ];
 
   if (library.totalSnippets > 0) {

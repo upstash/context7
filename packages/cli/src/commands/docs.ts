@@ -34,13 +34,24 @@ function getReputationLabel(score: number | undefined): "High" | "Medium" | "Low
   return "Low";
 }
 
-function formatLibraryResult(lib: LibrarySearchResult, index: number): string {
+/**
+ * Puts library text on one line, as the MCP server does: line breaks and control characters
+ * become spaces, so a title or description cannot split into extra result lines.
+ */
+function singleLine(value: string | null | undefined): string {
+  return String(value ?? "")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ")
+    .replace(/ {2,}/g, " ")
+    .trim();
+}
+
+export function formatLibraryResult(lib: LibrarySearchResult, index: number): string {
   const lines: string[] = [];
-  lines.push(`${pc.dim(`${index + 1}.`)} ${pc.bold(`Title: ${lib.title}`)}`);
+  lines.push(`${pc.dim(`${index + 1}.`)} ${pc.bold(`Title: ${singleLine(lib.title)}`)}`);
   lines.push(`   ${pc.cyan(`Context7-compatible library ID: ${lib.id}`)}`);
 
   if (lib.description) {
-    lines.push(`   ${pc.dim(`Description: ${lib.description}`)}`);
+    lines.push(`   ${pc.dim(`Description: ${singleLine(lib.description)}`)}`);
   }
 
   if (lib.totalSnippets) {
