@@ -52,9 +52,13 @@ import {
 } from "./lib/instructions-experiment.js";
 import { aliasArgs, GLOBAL_ALIASES, QUERY_DOCS_ALIASES } from "./lib/tool-args.js";
 import { registerExperimentalTools } from "./lib/experimental-tools.js";
-import { sessionInstructions } from "./lib/server-instructions.js";
+import {
+  PRODUCTION_SESSION,
+  sessionInstructions,
+  TOOL_SUMMARIES,
+} from "./lib/server-instructions.js";
 import { queryDocsDescription, resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
-import { asWritten, withoutQueryDocs } from "./lib/without-query-docs.js";
+import { asWritten, withoutQueryDocs, withoutQueryDocsOr } from "./lib/without-query-docs.js";
 import { endHeldTaskPolls, TASKS_EXTENSION } from "./lib/code-task.js";
 import { installProcessShutdown } from "./lib/process-shutdown.js";
 import { isSnapshotEnabled, snapshotToolChoice } from "./lib/experimental-tools-snapshot.js";
@@ -82,11 +86,7 @@ import {
 } from "./lib/mcp-http-auth.js";
 import { mcpRouteFromUrl } from "./lib/mcp-route.js";
 import { attachSkills } from "./lib/skills.js";
-import {
-  isTeamSkillsSnapshotEnabled,
-  teamMemberOf,
-  type TeamMember,
-} from "./lib/team-skills-snapshot.js";
+import { teamMemberOf, type TeamMember } from "./lib/team-skills-snapshot.js";
 import { flushTeamSkillsUsage } from "./lib/team-skills-usage.js";
 import { startAppSync } from "./lib/app-sync.js";
 import { rolloutTools, toolRolloutActive } from "./lib/tool-rollout.js";
@@ -326,6 +326,9 @@ function createMcpServer(
 ) {
   const context = requestContext.getStore();
   const wording = queryDocs ? asWritten : withoutQueryDocs;
+  /** A text that an A/B arm can change, or the production one if the arm's needs query-docs. */
+  const armText = (text: string, production: string) =>
+    queryDocs ? text : withoutQueryDocsOr(text, production);
   const session = instructionsExperiment.sessionConfig(context?.instructionsArm);
   const toolMeta = context?.offerAccountLinking
     ? { ...session.toolMeta, ...hostedToolAuth }
@@ -371,35 +374,35 @@ function createMcpServer(
     cacheHints: {
       "tools/list": callerHint,
       "prompts/list": STATIC_CACHE_HINT,
-      // Without query-docs the context7-mcp skill is not listed.
-      "resources/list": queryDocs ? STATIC_CACHE_HINT : PRIVATE_CACHE_HINT,
+      // Lists the context7-mcp skill only with query-docs, so it varies like the tools.
+      "resources/list": callerHint,
       "resources/templates/list": STATIC_CACHE_HINT,
       "server/discover": callerHint,
     },
-    instructions: wording(sessionInstructions(enabled, session, context?.toolsByDefault)),
+    instructions: armText(
+      sessionInstructions(enabled, session, context?.toolsByDefault),
+      sessionInstructions(enabled, PRODUCTION_SESSION, context?.toolsByDefault)
+    ),
   };
   const server = mcpInstrumentation
     ? mcpInstrumentation.createServer(serverInfo, serverOptions, mcpContext)
     : new McpServer(serverInfo, serverOptions);
-  // Where the snapshot is polled, any signed-in caller can gain team skills at the next poll (a
-  // first install, a choice the snapshot has not seen, recovery after an outage), so they get the
-  // short private hint. Elsewhere (stdio, no assertion key) everyone gets the public one.
-  attachSkills(
-    server,
-    teamMember,
-    queryDocs,
-    !queryDocs || (signedIn && isTeamSkillsSnapshotEnabled())
-      ? PRIVATE_CACHE_HINT
-      : STATIC_CACHE_HINT
-  );
+  // A signed-in caller can gain team skills at the next poll (a first install, a choice the
+  // snapshot has not seen, recovery after an outage), and turning query-docs off removes the
+  // context7-mcp skill, so the list varies like the tools.
+  attachSkills(server, teamMember, queryDocs, callerHint);
 
   server.registerTool(
     RESOLVE_LIBRARY_ID_TOOL,
     {
       title: "Resolve Context7 Library ID",
       ...(toolMeta && { _meta: toolMeta }),
-      description: wording(
-        resolveLibraryIdDescription(session.toolSummaries.resolveLibraryId, enabled.has(CODE_TOOLS))
+      description: armText(
+        resolveLibraryIdDescription(
+          session.toolSummaries.resolveLibraryId,
+          enabled.has(CODE_TOOLS)
+        ),
+        resolveLibraryIdDescription(TOOL_SUMMARIES.resolveLibraryId, enabled.has(CODE_TOOLS))
       ),
       inputSchema: z.preprocess(
         aliasArgs(GLOBAL_ALIASES),

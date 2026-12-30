@@ -1699,6 +1699,19 @@ describe("experimental tools", () => {
     }
   });
 
+  test("keeps the lists that turning query-docs off changes private while it is on", async () => {
+    const client = new Client(
+      { name: "experimental-test", version: "1.0.0" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } } }
+    );
+    await client.connect(httpTransport(httpUrl, "ctx7sk-exp-all-1"));
+    try {
+      expect(await client.listResources()).toMatchObject({ cacheScope: "private", ttlMs: 60_000 });
+    } finally {
+      await client.close();
+    }
+  });
+
   test("exports the wait for a completed code task only once across a stored replay", async () => {
     const taskId = `grep-code.${CODE_TASK_ID}`;
     codeTaskCreatedAt = Date.now() - 60_000;

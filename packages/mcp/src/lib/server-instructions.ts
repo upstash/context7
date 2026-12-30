@@ -156,6 +156,12 @@ export function serverInstructions(
     .join("\n\n");
 }
 
+/** What a session without an A/B arm gets. */
+export const PRODUCTION_SESSION = {
+  instructions: SERVER_INSTRUCTIONS,
+  allowExperimentalGuide: true,
+};
+
 /** The full catalog gets its own guide. Other sessions get the sections of their tools only. */
 export function sessionInstructions(
   enabled: ExperimentalToolSet,
