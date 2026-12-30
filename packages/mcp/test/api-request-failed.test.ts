@@ -18,7 +18,7 @@ describe("a Context7 API call that gets no answer", () => {
   test("names a timeout without the exception text", () => {
     const error = new DOMException("The operation was aborted due to timeout", "TimeoutError");
     expect(requestFailedMessage("Fetching library context", error)).toBe(
-      "Fetching library context failed: the Context7 API did not answer in time."
+      "Fetching library context failed: the Context7 API did not answer in time. Please try again later."
     );
   });
 
@@ -28,7 +28,9 @@ describe("a Context7 API call that gets no answer", () => {
     });
     expect(
       requestFailedMessage("Searching libraries", new TypeError("fetch failed", { cause }))
-    ).toBe("Searching libraries failed: the Context7 API did not answer in time.");
+    ).toBe(
+      "Searching libraries failed: the Context7 API did not answer in time. Please try again later."
+    );
   });
 
   test("names an invalid response when the search body is not JSON", async () => {
@@ -43,7 +45,7 @@ describe("a Context7 API call that gets no answer", () => {
   test("names a network failure without the exception text, and logs the exception", () => {
     const error = new TypeError("fetch failed");
     expect(requestFailedMessage("Searching libraries", error)).toBe(
-      "Searching libraries failed: the Context7 API could not be reached."
+      "Searching libraries failed: the Context7 API could not be reached. Please try again later."
     );
     expect(console.error).toHaveBeenCalledWith("Searching libraries:", error);
   });

@@ -44,21 +44,30 @@ const API_TIMEOUT_MS = 60_000;
 const EXPIRED_SIGN_IN_MESSAGE =
   "Your Context7 sign-in expired. Retry the request so your MCP client can refresh the sign-in.";
 
+const REQUEST_FAILED_REASONS: Record<ReturnType<typeof classifyUpstreamError>, string> = {
+  timeout: "the Context7 API did not answer in time",
+  cancelled: "the Context7 API did not answer in time",
+  network_error: "the Context7 API could not be reached",
+  response_error: "the Context7 API returned an invalid response",
+};
+
 /**
- * The agent's text for a Context7 API call that got no usable answer. The raw exception (such as
- * "TypeError: fetch failed") goes to the server log only: it tells the agent nothing it can act
- * on, and it is not text that the server wrote.
+ * The agent's text for a Context7 API call that got no usable answer: what failed, why, and what
+ * to do next. The raw exception (such as "TypeError: fetch failed") goes to the server log only:
+ * it tells the agent nothing it can act on, and it is not text that the server wrote.
  */
-export function requestFailedMessage(action: string, error: unknown): string {
+export function requestFailedMessage(
+  action: string,
+  error: unknown,
+  nextStep = "Please try again later."
+): string {
   console.error(`${action}:`, error);
-  const failure = classifyUpstreamError(error);
-  const reason =
-    error instanceof SyntaxError
-      ? "the Context7 API returned an invalid response"
-      : failure === "timeout" || failure === "cancelled"
-        ? "the Context7 API did not answer in time"
-        : "the Context7 API could not be reached";
-  return `${action} failed: ${reason}.`;
+  const failure = classifyUpstreamError(
+    error,
+    undefined,
+    error instanceof SyntaxError ? "response_error" : "network_error"
+  );
+  return `${action} failed: ${REQUEST_FAILED_REASONS[failure]}. ${nextStep}`;
 }
 
 /** What an experimental tool shows the agent, and the outcome its telemetry records. */
@@ -238,7 +247,7 @@ export async function searchLibraries(
       { abortSignal }
     );
   } catch (error) {
-    const errorMessage = `${requestFailedMessage("Searching libraries", error)} Please try again later.`;
+    const errorMessage = requestFailedMessage("Searching libraries", error);
     return { results: [], error: errorMessage };
   }
 }
@@ -281,7 +290,7 @@ export async function submitDocsFeedback(
       { abortSignal }
     );
   } catch (error) {
-    const errorMessage = `${requestFailedMessage("Sending feedback", error)} Please try again later.`;
+    const errorMessage = requestFailedMessage("Sending feedback", error);
     return { text: errorMessage, outcome: "error" };
   }
 }
@@ -586,7 +595,11 @@ async function fetchCodeApi(
 
 /** A request to the code API that got no answer: a timeout or a network error. */
 function codeRequestFailed(error: unknown): ContextResponse {
-  const errorMessage = `${requestFailedMessage("Querying library source code", error)} Do not retry now: answer from query-docs.`;
+  const errorMessage = requestFailedMessage(
+    "Querying library source code",
+    error,
+    "Do not retry now: answer from query-docs."
+  );
   return { data: errorMessage, outcome: "error", transient: true };
 }
 
@@ -807,7 +820,7 @@ export async function fetchUpgradeGuide(
       { abortSignal }
     );
   } catch (error) {
-    const errorMessage = `${requestFailedMessage("Fetching the upgrade guide", error)} Please try again later.`;
+    const errorMessage = requestFailedMessage("Fetching the upgrade guide", error);
     return { text: errorMessage, outcome: "error" };
   }
 }
@@ -855,7 +868,7 @@ export async function fetchLibraryContext(
       { abortSignal }
     );
   } catch (error) {
-    const errorMessage = `${requestFailedMessage("Fetching library context", error)} Please try again later.`;
+    const errorMessage = requestFailedMessage("Fetching library context", error);
     return { data: errorMessage, outcome: "error" };
   }
 }
