@@ -523,7 +523,7 @@ const diffSchema = z.object({
     .max(200)
     .optional()
     .describe(
-      "The newer version, as a git tag, e.g. 'v3.23.0'. Default: the newest release or the default branch head; the result names it."
+      "The newer version, as a git tag, e.g. 'v3.23.0'. Default: the newest release or the default branch head (a private library: its docs commit); the result names it."
     ),
   view: z
     .enum(DIFF_VIEWS)
