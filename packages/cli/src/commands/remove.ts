@@ -342,7 +342,33 @@ async function uninstallMcp(agentName: SetupAgent, scope: Scope): Promise<Cleanu
   }
 }
 
-async function uninstallRule(agentName: SetupAgent, scope: Scope): Promise<CleanupStatus> {
+/**
+ * Several agents read their rule from one context file (for example the project's `AGENTS.md`),
+ * which holds a single Context7 section. Returns the agents outside this removal that read
+ * `rulePath` and still have the MCP server, so removal does not take their rule away.
+ * GitHub Copilot CLI does not count in a project: its `.mcp.json` may belong to Claude Code, and
+ * then the rule would stay for an agent nobody uses.
+ */
+async function findSharedRuleUsers(
+  removing: SetupAgent[],
+  scope: Scope,
+  rulePath: string
+): Promise<string[]> {
+  const users: string[] = [];
+  for (const other of ALL_AGENT_NAMES) {
+    if (removing.includes(other)) continue;
+    if (scope === "project" && other === "copilot") continue;
+    if ((await findInstalledRule(other, scope))?.path !== rulePath) continue;
+    if (await hasMcpConfig(other, scope)) users.push(getAgent(other).displayName);
+  }
+  return users;
+}
+
+async function uninstallRule(
+  agentName: SetupAgent,
+  scope: Scope,
+  removing: SetupAgent[]
+): Promise<CleanupStatus> {
   const rule = await ruleTarget(agentName, scope);
 
   if (getAgent(agentName).rule.kind === "file") {
@@ -374,6 +400,10 @@ async function uninstallRule(agentName: SetupAgent, scope: Scope): Promise<Clean
     );
     if (!section) {
       return { status: "not found", path: filePath };
+    }
+    const users = await findSharedRuleUsers(removing, scope, filePath);
+    if (users.length > 0) {
+      return { status: `kept (used by ${users.join(", ")})`, path: filePath };
     }
     const eol = section[1];
 
@@ -409,12 +439,14 @@ async function uninstallRule(agentName: SetupAgent, scope: Scope): Promise<Clean
  * Several agents install skills into one shared folder (for example
  * `~/.agents/skills`). Returns, for each skill path, the agents outside this
  * removal that still use that skill, so removal does not break them.
- * Call it after the selected agents' MCP configs and rules are removed.
+ * Call it after the selected agents' MCP configs and rules are removed. A rule in `keptRules`
+ * stayed for an agent with the MCP server, so it does not show that another agent uses the CLI.
  */
 async function findSharedSkillUsers(
   removing: SetupAgent[],
   scope: Scope,
-  skillNames: readonly string[]
+  skillNames: readonly string[],
+  keptRules: Set<string>
 ): Promise<Map<string, string[]>> {
   const removingDirs = new Set(removing.map((agent) => skillsTarget(agent, scope).path));
   const users = new Map<string, string[]>();
@@ -425,7 +457,8 @@ async function findSharedSkillUsers(
     if (!removingDirs.has(skills.path)) continue;
 
     const usesMcp = await hasMcpConfig(other, scope);
-    const usesCli = !usesMcp && (await hasRule(other, scope));
+    const rule = await findInstalledRule(other, scope);
+    const usesCli = !usesMcp && rule !== undefined && !keptRules.has(rule.path);
 
     for (const skillName of skillNames) {
       const needed = MODE_SKILLS.mcp.includes(skillName) ? usesMcp : usesCli;
@@ -489,7 +522,8 @@ function skillNamesFor(modes: UninstallMode[]): string[] {
 async function uninstallAgentConfig(
   agentName: SetupAgent,
   scope: Scope,
-  modes: UninstallMode[]
+  modes: UninstallMode[],
+  removing: SetupAgent[]
 ): Promise<AgentCleanupResult> {
   const result: AgentCleanupResult = { agent: getAgent(agentName).displayName };
   const shouldRemoveRule = modes.includes("mcp") || modes.includes("cli");
@@ -499,7 +533,7 @@ async function uninstallAgentConfig(
   }
 
   if (shouldRemoveRule) {
-    result.rule = await uninstallRule(agentName, scope);
+    result.rule = await uninstallRule(agentName, scope, removing);
   }
 
   return result;
@@ -568,12 +602,15 @@ async function removeCommand(options: UninstallOptions): Promise<void> {
   const results: AgentCleanupResult[] = [];
   for (const agentName of agents) {
     spinner.text = `Cleaning up ${getAgent(agentName).displayName}...`;
-    results.push(await uninstallAgentConfig(agentName, scope, modes));
+    results.push(await uninstallAgentConfig(agentName, scope, modes, agents));
   }
 
   const skillNames = skillNamesFor(modes);
   if (skillNames.length > 0) {
-    const sharedUsers = await findSharedSkillUsers(agents, scope, skillNames);
+    const keptRules = new Set(
+      results.flatMap(({ rule }) => (rule?.status.startsWith("kept") ? [rule.path] : []))
+    );
+    const sharedUsers = await findSharedSkillUsers(agents, scope, skillNames, keptRules);
     for (const [index, agentName] of agents.entries()) {
       results[index].skills = await uninstallSkills(agentName, scope, skillNames, sharedUsers);
     }

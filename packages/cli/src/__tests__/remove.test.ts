@@ -257,6 +257,69 @@ describe("remove command", () => {
     });
   });
 
+  describe("shared AGENTS.md rule", () => {
+    const section = "<!-- context7 -->\nrule body\n<!-- context7 -->\n";
+    const agentsPath = () => join(tempDir, "AGENTS.md");
+    const cliSkillDir = () => join(tempDir, ".agents", "skills", "find-docs");
+
+    beforeEach(async () => {
+      await writeFile(agentsPath(), `# Project rules\n\n${section}`, "utf-8");
+      await mkdir(join(tempDir, ".codex"), { recursive: true });
+      await writeFile(
+        join(tempDir, ".codex", "config.toml"),
+        '[mcp_servers.context7]\nurl = "https://mcp.context7.com/mcp"\n',
+        "utf-8"
+      );
+      await writeFile(
+        join(tempDir, "opencode.json"),
+        JSON.stringify({
+          mcp: { context7: { type: "remote", url: "https://mcp.context7.com/mcp", enabled: true } },
+        }),
+        "utf-8"
+      );
+      await mkdir(cliSkillDir(), { recursive: true });
+      await writeFile(join(cliSkillDir(), "SKILL.md"), "find docs", "utf-8");
+    });
+
+    test("keeps the rule when another agent still has the MCP server", async () => {
+      await runCommand("remove", "--codex", "--all", "--project");
+
+      expect(await readFile(agentsPath(), "utf-8")).toBe(`# Project rules\n\n${section}`);
+      expect(logOutput.join("\n")).toContain("Rule kept (used by OpenCode)");
+      expect(await readFile(join(tempDir, ".codex", "config.toml"), "utf-8")).toBe("");
+      // The kept rule belongs to an MCP setup, so nobody needs the CLI skill.
+      expect(await exists(cliSkillDir())).toBe(false);
+    });
+
+    test("removes the rule when every agent that uses it is removed together", async () => {
+      await runCommand("remove", "--codex", "--opencode", "--all", "--project");
+
+      expect(await readFile(agentsPath(), "utf-8")).toBe("# Project rules\n");
+    });
+
+    test("removes the rule when only Claude Code, which does not read it, is left", async () => {
+      await rm(join(tempDir, "opencode.json"));
+      await writeFile(
+        join(tempDir, ".mcp.json"),
+        JSON.stringify({
+          mcpServers: { context7: { type: "http", url: "https://mcp.context7.com/mcp" } },
+        }),
+        "utf-8"
+      );
+
+      await runCommand("remove", "--codex", "--all", "--project");
+
+      expect(await readFile(agentsPath(), "utf-8")).toBe("# Project rules\n");
+    });
+
+    test("removes the rule with the last agent that uses it", async () => {
+      await runCommand("remove", "--codex", "--all", "--project");
+      await runCommand("remove", "--opencode", "--all", "--project");
+
+      expect(await readFile(agentsPath(), "utf-8")).toBe("# Project rules\n");
+    });
+  });
+
   test("supports uninstall alias and --all to remove both setup modes", async () => {
     const agentsPath = join(tempDir, "AGENTS.md");
     const tomlPath = join(tempDir, ".codex", "config.toml");
