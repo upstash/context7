@@ -40,7 +40,6 @@ const EXPERIMENTAL_CATALOG = [
   "grep-code",
   "glob-code",
   "read-code",
-  "find-symbol",
   "diff-code",
 ];
 const MODULE_LOAD_RECORDER = path.join(PKG_ROOT, "test", "fixtures", "module-load-recorder.mjs");
@@ -1204,7 +1203,7 @@ describe("experimental tools", () => {
       for (const name of ["submit-docs-feedback", "grep-code", "glob-code", "read-code"]) {
         expect(alwaysLoad(name), name).toBe(true);
       }
-      for (const name of ["find-symbol", "get-upgrade-guide", "diff-code"]) {
+      for (const name of ["get-upgrade-guide", "diff-code"]) {
         expect(alwaysLoad(name), name).toBeUndefined();
       }
     });
@@ -1453,19 +1452,12 @@ describe("experimental tools", () => {
       async (client) => {
         const names = (await client.listTools()).tools.map((t) => t.name);
         expect(names.sort()).toEqual(
-          [
-            "query-docs",
-            "resolve-library-id",
-            "find-symbol",
-            "glob-code",
-            "grep-code",
-            "read-code",
-          ].sort()
+          ["query-docs", "resolve-library-id", "glob-code", "grep-code", "read-code"].sort()
         );
         expect(client.getInstructions()).toBe(serverInstructions({ codeTools: true }));
         const result = await client.callTool({
-          name: "find-symbol",
-          arguments: { repo: "example/retry-kit", symbol: "send" },
+          name: "grep-code",
+          arguments: { repo: "example/retry-kit", pattern: "send" },
         });
         expect(result.content).toEqual([{ type: "text", text: STUB_CODE }]);
       },
@@ -1486,19 +1478,15 @@ describe("experimental tools", () => {
       async (client) => {
         const { tools } = await client.listTools();
         const grep = tools.find((tool) => tool.name === "grep-code")!;
-        const symbol = tools.find((tool) => tool.name === "find-symbol")!;
         expect(grep.inputSchema.properties).not.toHaveProperty("behavior");
-        expect(JSON.stringify(symbol.inputSchema)).not.toContain("implementations");
         expect(grep.description).not.toContain("behavior: true");
         expect(grep.description).not.toContain("search-code");
-        expect(symbol.description).not.toContain("implementations:");
         return tools.map((tool) => tool.name);
       },
       "ctx7sk-exp-code-1"
     );
-    expect(names).toEqual(
-      expect.arrayContaining(["grep-code", "glob-code", "read-code", "find-symbol"])
-    );
+    expect(names).toEqual(expect.arrayContaining(["grep-code", "glob-code", "read-code"]));
+    expect(names).not.toContain("find-symbol");
     expect(names).not.toContain("query-code");
     expect(names).not.toContain("find-callers");
     expect(names).not.toContain("get-upgrade-guide");
@@ -1519,7 +1507,6 @@ describe("experimental tools", () => {
         "grep-code",
         "glob-code",
         "read-code",
-        "find-symbol",
         "get-upgrade-guide",
         "submit-docs-feedback",
       ])
@@ -1571,7 +1558,6 @@ describe("experimental tools", () => {
         ["grep-code", { pattern: "format", offset: 20 }],
         ["glob-code", { glob: "*.js" }],
         ["read-code", { offset: 201 }],
-        ["find-symbol", { symbol: "onerror" }],
       ] as const) {
         const input = { repo, commit, file: path, ...args };
         const { query } = await sent(client, tool, {
@@ -1598,7 +1584,6 @@ describe("experimental tools", () => {
           { repoUrl: `https://github.com/${repo}/tree/v2` },
           { filename: "other.js" },
           { paths: ["other.js"] },
-          ...(tool === "find-symbol" ? [{ name: "other" }, { pattern: "other" }] : []),
         ]) {
           const invalid = await sent(client, tool, { ...input, ...conflict });
           expect(invalid.result.isError, `${tool} ${JSON.stringify(conflict)}`).toBe(true);
@@ -1618,10 +1603,6 @@ describe("experimental tools", () => {
         for (const pattern of ["force-empty-code", CODE_INDEXING_QUERY, CODE_GATEWAY_QUERY]) {
           await client.callTool({ name: "grep-code", arguments: { repo, pattern } });
         }
-        await client.callTool({
-          name: "find-symbol",
-          arguments: { repo, symbol: "send", operation: "references" },
-        });
         await client.callTool({
           name: "diff-code",
           arguments: { repo, base: "v1", view: "stat" },
@@ -1645,7 +1626,6 @@ describe("experimental tools", () => {
       ["grep-code", "grep", "empty"],
       ["grep-code", "grep", "indexing"],
       ["grep-code", "grep", "error"],
-      ["find-symbol", "references", "success"],
       ["diff-code", "stat", "success"],
     ]) {
       expect(
@@ -3867,28 +3847,7 @@ describe("code tools", () => {
     return client;
   }
 
-  const CODE_TOOLS = ["find-symbol", "glob-code", "grep-code", "read-code"];
-
-  test("repairs common find-symbol arguments over stdio", async () => {
-    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
-    try {
-      const legacy = await sent(client, "find-symbol", {
-        libraryId: "/example/retry-kit",
-        tag: "v1",
-        name: "send",
-        head_limit: "10",
-      });
-      expect(Object.fromEntries(legacy.query!)).toMatchObject({
-        libraryId: "/example/retry-kit",
-        version: "v1",
-        pattern: "send",
-        head_limit: "10",
-        operation: "definition",
-      });
-    } finally {
-      await client.close();
-    }
-  });
+  const CODE_TOOLS = ["glob-code", "grep-code", "read-code"];
 
   test("logs the argument names of a refused call on the hosted server, never the values", async ({
     onTestFinished,
@@ -3914,20 +3873,18 @@ describe("code tools", () => {
       await refused("grep-code", { repo, pattern: "send", output_mode: "private-value" });
       await refused("grep-code", { repo, outputMode: "private-value" });
       await refused("read-code", { repo, file_path: "private-value.ts#L10-L20", offset: 12 });
-      await refused("find-symbol", { repo, symbol: "private-value", at: "private-value.ts" });
       const before = stderr().length;
       await client.callTool({ name: "grep-code", arguments: { repo, pattern: "send" } });
       expect(stderr().slice(before)).not.toContain("Rejected");
     } finally {
       await client.close();
     }
-    await vi.waitFor(() => expect(stderr().match(/^Rejected .*$/gm)).toHaveLength(5));
+    await vi.waitFor(() => expect(stderr().match(/^Rejected .*$/gm)).toHaveLength(4));
     expect(stderr().match(/^Rejected .*$/gm)).toEqual([
       "Rejected grep-code call: pattern:missing,other:unknown,colour:unknown userAgent=claude-code/2.1.0",
       "Rejected grep-code call: output_mode:invalid userAgent=claude-code/2.1.0",
       "Rejected grep-code call: pattern:missing,output_mode:invalid userAgent=claude-code/2.1.0",
       "Rejected read-code call: repo+file_path+offset:usage userAgent=claude-code/2.1.0",
-      "Rejected find-symbol call: repo+symbol+at:usage userAgent=claude-code/2.1.0",
     ]);
     expect(stderr()).not.toContain("private-value");
   }, 30_000);
@@ -3994,20 +3951,6 @@ describe("code tools", () => {
       expect(
         tools.find((tool) => tool.name === "read-code")?.inputSchema.properties?.limit
       ).toMatchObject({ type: "integer", minimum: 1, maximum: 200 });
-      expect(fields("find-symbol")).toEqual([
-        "at",
-        "glob",
-        "head_limit",
-        "offset",
-        "operation",
-        "output_mode",
-        "path",
-        "repo",
-        "scope",
-        "symbol",
-        "target",
-        "version",
-      ]);
       for (const name of CODE_TOOLS) {
         expect(tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint).toBe(true);
       }
@@ -4105,82 +4048,6 @@ describe("code tools", () => {
       });
       expect(read.query?.get("operation")).toBe("read");
       expect(read.query?.get("path")).toBe("packages/next/src/client/router.ts#L40-L539");
-
-      const symbol = await sent(client, "find-symbol", {
-        libraryId: "/vercel/next.js",
-        operation: "definition",
-        symbol: "useRouter",
-        path: "packages/next",
-      });
-      expect(symbol.query?.get("operation")).toBe("definition");
-      expect(symbol.query?.get("pattern")).toBe("useRouter");
-      expect(symbol.query?.get("path")).toBe("packages/next");
-
-      const outline = await sent(client, "find-symbol", {
-        libraryId: "/vercel/next.js",
-        operation: "outline",
-        path: "packages/next/src/client/router.ts",
-      });
-      expect(outline.query?.get("operation")).toBe("outline");
-      expect(outline.query?.get("pattern")).toBeNull();
-    } finally {
-      await client.close();
-    }
-  });
-
-  test("selects reference targets independently of result filters and rejects conflicting options", async () => {
-    const client = await stdioClient({ ...childEnv, CONTEXT7_EXPERIMENTAL: "1" });
-    try {
-      const scoped = await sent(client, "find-symbol", {
-        repo: "vercel/next.js",
-        op: "references",
-        symbol: "useRouter",
-        at: "src/router.ts#L40",
-        scope: "app",
-        glob: "*.ts",
-        output_mode: "count",
-      });
-      expect(Object.fromEntries(scoped.query!)).toMatchObject({
-        operation: "references",
-        path: "src/router.ts#L40",
-        scope: "app",
-        glob: "*.ts",
-        output_mode: "count",
-      });
-      const target = "a".repeat(16) + "." + "b".repeat(16);
-      const pinned = await sent(client, "find-symbol", {
-        repo: "vercel/next.js",
-        operation: "references",
-        symbol: "useRouter",
-        target,
-        scope: "app",
-      });
-      expect(pinned.query?.get("target")).toBe(target);
-      expect(pinned.query?.get("scope")).toBe("app");
-
-      for (const args of [
-        { operation: "outline", at: "src/a.ts#L3" },
-        { operation: "references", target, path: "src/a.ts" },
-        { operation: "references", path: "src/a.ts", at: "src/b.ts#L3" },
-        { operation: "references", target, at: "src/a.ts#L3" },
-        { operation: "references", target: "bad" },
-        { operation: "references", path: "src", scope: "app" },
-        { operation: "references", path: ".github", scope: "src" },
-        { scope: "src" },
-        { target },
-        { glob: "*.ts" },
-        { output_mode: "count" },
-        { at: "src/file.ts" },
-        { operation: "references", line: 40 },
-      ]) {
-        const invalid = await sent(client, "find-symbol", {
-          repo: "vercel/next.js",
-          symbol: "useRouter",
-          ...args,
-        });
-        expect(invalid.result.isError).toBe(true);
-        expect(invalid.query).toBeUndefined();
-      }
     } finally {
       await client.close();
     }
@@ -4204,7 +4071,6 @@ describe("code tools", () => {
         ["grep-code", { pattern: "format", path: "", file_path: "lib/context.js" }],
         ["read-code", { file_path: "", path: "lib/context.js" }],
         ["glob-code", { pattern: "*.js" }],
-        ["find-symbol", { symbol: "onerror" }],
       ] as const) {
         const { query } = await sent(client, tool, { ...revision, ...args });
         expect(query?.get("version"), tool).toBe(commit);
@@ -4596,41 +4462,6 @@ describe("code tools", () => {
       expect(read.query?.get("path")).toBe("packages/next/src/client/router.ts#L10-L20");
       expect(JSON.stringify(read.result.content)).toContain("instead of offset 1");
 
-      const symbol = await sent(client, "find-symbol", {
-        libraryId: "/vercel/next.js",
-        operation: "references",
-        pattern: "useRouter",
-      });
-      expect(symbol.query?.get("pattern")).toBe("useRouter");
-
-      const mixed = await sent(client, "find-symbol", {
-        repo: "vercel/next.js",
-        libraryId: "/vercel/next.js",
-        version: "v15.0.0",
-        tag: "v15.0.0",
-        operation: "outline",
-        op: "outline",
-        symbol: "useRouter",
-        name: "useRouter",
-        path: "src/router.ts",
-        file_path: "src/router.ts",
-      });
-      expect(Object.fromEntries(mixed.query!)).toMatchObject({
-        libraryId: "/vercel/next.js",
-        version: "v15.0.0",
-        operation: "outline",
-        pattern: "useRouter",
-        path: "src/router.ts",
-      });
-
-      // Without an operation, find-symbol looks up the definition.
-      const bare = await sent(client, "find-symbol", {
-        libraryId: "/vercel/next.js",
-        name: "useRouter",
-      });
-      expect(bare.query?.get("operation")).toBe("definition");
-      expect(bare.query?.get("pattern")).toBe("useRouter");
-
       // Usage errors are answered without a request.
       const unknownType = await sent(client, "grep-code", {
         libraryId: "/vercel/next.js",
@@ -4639,12 +4470,6 @@ describe("code tools", () => {
       });
       expect(unknownType.result.isError).toBe(true);
       expect(unknownType.query).toBeUndefined();
-      const noSymbol = await sent(client, "find-symbol", {
-        libraryId: "/vercel/next.js",
-        operation: "definition",
-      });
-      expect(noSymbol.result.isError).toBe(true);
-      expect(noSymbol.query).toBeUndefined();
     } finally {
       await client.close();
     }

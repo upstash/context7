@@ -193,9 +193,10 @@ describe("rewriteCodeHints", () => {
     expect(rewriteCodeHints('Use operation "grep" or "definition" now.')).toBe(
       'Use grep-code or "definition" now.'
     );
-    expect(rewriteCodeHints('or use operation "definition".')).toBe(
-      'or use find-symbol with operation "definition".'
-    );
+    expect(rewriteCodeHints('or use operation "definition".')).toBe("or use grep-code.");
+    expect(
+      rewriteCodeHints('Grep one of these names, or read it with operation "definition".')
+    ).toBe("Grep one of these names.");
     expect(rewriteCodeHints("Pass fixed_strings: true for text, or try ignore_case: true.")).toBe(
       "Pass -F: true for text, or try -i: true."
     );

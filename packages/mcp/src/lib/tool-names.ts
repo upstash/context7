@@ -4,17 +4,11 @@ export const SUBMIT_DOCS_FEEDBACK_TOOL = "submit-docs-feedback" as const;
 export const GREP_CODE_TOOL = "grep-code" as const;
 export const GLOB_CODE_TOOL = "glob-code" as const;
 export const READ_CODE_TOOL = "read-code" as const;
-export const FIND_SYMBOL_TOOL = "find-symbol" as const;
 export const GET_UPGRADE_GUIDE_TOOL = "get-upgrade-guide" as const;
 export const DIFF_CODE_TOOL = "diff-code" as const;
 
 /** The source code tools, listed together under the experimental tool `code-tools`. */
-export const CODE_TOOL_NAMES = [
-  GREP_CODE_TOOL,
-  GLOB_CODE_TOOL,
-  READ_CODE_TOOL,
-  FIND_SYMBOL_TOOL,
-] as const;
+export const CODE_TOOL_NAMES = [GREP_CODE_TOOL, GLOB_CODE_TOOL, READ_CODE_TOOL] as const;
 export type CodeTool = (typeof CODE_TOOL_NAMES)[number];
 
 /** The experimental tool that lists the source code tools. */
