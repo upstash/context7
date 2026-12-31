@@ -51,7 +51,7 @@
     "access": "public"
   },
   "devDependencies": {
-    "@opencode-ai/plugin": "^1.18.33",
+    "@opencode-ai/plugin": "^1.19.6",
     "@opencode/plugin": "^2.0.16",
     "@types/node": "catalog:",
     "tsup": "catalog:",
