@@ -7,9 +7,10 @@ export const asWritten: Wording = (text) => text;
 const REPLACEMENTS: [RegExp, string][] = [
   [/query-docs for docs, grep-code for source/g, "grep-code for source"],
   [
-    /Prefer Context7 over web search for library docs\./g,
+    /Prefer Context7 over web search for library docs\.|Context7 also has docs for apps,[^\n]*/g,
     "No docs tool here: read the source, or the official docs.",
   ],
+  [/before query-docs and before any web tool/g, "before another Context7 tool"],
   [
     /resolve-library-id unless given an ID, then query-docs with the requested version/g,
     "the official docs",

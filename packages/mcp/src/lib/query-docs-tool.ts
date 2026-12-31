@@ -5,6 +5,7 @@ import type { DeviceLogin } from "./auth/device-login.js";
 import type { hostedToolAuth } from "./mcp-http-auth.js";
 import { withQuotaSignIn } from "./auth/lookup.js";
 import type { InstructionsSessionConfig } from "./instructions-experiment.js";
+import type { ToolSummaries } from "./server-instructions.js";
 import { aliasArgs, GLOBAL_ALIASES, QUERY_DOCS_ALIASES } from "./tool-args.js";
 import { queryDocsDescription } from "./tool-descriptions.js";
 import { QUERY_DOCS_TOOL } from "./tool-names.js";
@@ -14,7 +15,7 @@ import type { ClientContext } from "./types.js";
 export function registerQueryDocs(
   server: McpServer,
   getClientContext: (toolCtx: ServerContext) => ClientContext,
-  { toolSummaries }: Pick<InstructionsSessionConfig, "toolSummaries">,
+  toolSummaries: ToolSummaries,
   toolMeta?: InstructionsSessionConfig["toolMeta"] | typeof hostedToolAuth,
   /** The browser sign-in of a stdio server. */
   login?: DeviceLogin

@@ -253,32 +253,24 @@ describe("repoTarget", () => {
 });
 
 describe("grepCall with several paths", () => {
-  const globs = (paths: string[], rest: object = {}) => {
+  const request = (paths: string[], rest: object = {}) => {
     const call = grepCall({ repo: "/a/b", pattern: "x", path: paths.join("\n"), ...rest });
-    return typeof call === "string" ? call : call.request.glob;
+    return typeof call === "string" ? call : call.request;
   };
 
-  test("searches each file or folder, with the globs inside each", () => {
-    expect(globs(["./src/", "README.md"])).toEqual(["{src,src/**}", "{README.md,README.md/**}"]);
-    expect(globs(["src", "lib"], { glob: "*.ts\n!*.test.ts" })).toEqual([
-      "{src,src/**/*.ts}",
-      "{lib,lib/**/*.ts}",
-      "!*.test.ts",
-    ]);
-    expect(globs(["app/[id]", "lib"], { type: "py" })).toEqual([
-      "{app/[[]id[]],app/[[]id[]]/**/*.{py,pyi}}",
-      "{lib,lib/**/*.{py,pyi}}",
-    ]);
-    expect(globs(["src", "."], { glob: "*.ts" })).toEqual(["*.ts"]);
+  test("sends each path and leaves the globs as they are", () => {
+    expect(request(["./src/", "README.md"])).toMatchObject({ path: ["./src/", "README.md"] });
+    expect(request(["app/[id]", "lib"], { type: "py" })).toMatchObject({
+      path: ["app/[id]", "lib"],
+      glob: ["*.{py,pyi}"],
+    });
     // A blank line is not the whole repository.
-    expect(globs(["lib", "", "docs"])).toEqual(["{lib,lib/**}", "{docs,docs/**}"]);
+    expect(request(["lib", "", "docs"])).toMatchObject({ path: ["lib", "docs"] });
+    expect(request(["lib"])).toMatchObject({ path: "lib" });
   });
 
-  test("refuses what it cannot combine", () => {
-    expect(globs(["a", "b", "c", "d", "e"])).toMatch(/at most 4 paths/);
-    expect(globs(["a", "b"], { glob: "src/**/*.ts" })).toMatch(/glob of file names/);
-    expect(globs(["a".repeat(120), "b"])).toMatch(/too long/);
-    expect(globs(["a", "b.ts#L1-L5"])).toMatch(/searches whole files/);
+  test("refuses a line range in one of them", () => {
+    expect(request(["a", "b.ts#L1-L5"])).toMatch(/searches whole files/);
   });
 });
 

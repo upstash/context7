@@ -50,7 +50,11 @@ import {
 import { aliasArgs, GLOBAL_ALIASES } from "./lib/tool-args.js";
 import { registerExperimentalTools } from "./lib/experimental-tools.js";
 import { registerQueryDocs } from "./lib/query-docs-tool.js";
-import { PRODUCTION_SESSION, sessionInstructions } from "./lib/server-instructions.js";
+import {
+  PRODUCTION_SESSION,
+  sessionInstructions,
+  sessionToolSummaries,
+} from "./lib/server-instructions.js";
 import { resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
 import { asWritten, withoutQueryDocs } from "./lib/without-query-docs.js";
 import { endHeldTaskPolls, TASKS_EXTENSION } from "./lib/code-task.js";
@@ -312,6 +316,7 @@ function createMcpServer(
   // Without query-docs the texts are the production ones: `wording` knows how to adapt those, while
   // an A/B arm's come from the admin page and can advise the tool in any words.
   const session = queryDocs ? armSession : { ...armSession, ...PRODUCTION_SESSION };
+  const toolSummaries = sessionToolSummaries(enabled, session);
   const toolMeta = context?.offerAccountLinking
     ? { ...session.toolMeta, ...hostedToolAuth }
     : session.toolMeta;
@@ -377,7 +382,7 @@ function createMcpServer(
       title: "Resolve Context7 Library ID",
       ...(toolMeta && { _meta: toolMeta }),
       description: wording(
-        resolveLibraryIdDescription(session.toolSummaries.resolveLibraryId, enabled.has(CODE_TOOLS))
+        resolveLibraryIdDescription(toolSummaries.resolveLibraryId, enabled.has(CODE_TOOLS))
       ),
       inputSchema: z.preprocess(
         aliasArgs(GLOBAL_ALIASES),
@@ -410,7 +415,7 @@ function createMcpServer(
     )
   );
 
-  if (queryDocs) registerQueryDocs(server, getClientContext, session, toolMeta, stdio.login);
+  if (queryDocs) registerQueryDocs(server, getClientContext, toolSummaries, toolMeta, stdio.login);
 
   registerExperimentalTools(
     server,

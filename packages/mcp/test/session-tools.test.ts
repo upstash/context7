@@ -3,7 +3,9 @@ import { CODE_TOOLS_INSTRUCTIONS } from "../src/lib/code-tools.js";
 import {
   CLAUDE_CODE_INSTRUCTIONS_LIMIT,
   EXPERIMENTAL_INSTRUCTIONS,
+  GUIDE_TOOL_SUMMARIES,
   serverInstructions,
+  TOOL_SUMMARIES,
 } from "../src/lib/server-instructions.js";
 import {
   EXPERIMENTAL_TOOL_NAMES,
@@ -60,6 +62,11 @@ describe("withoutQueryDocs", () => {
     const code = withoutQueryDocs(serverInstructions({ codeTools: true }));
     expect(code.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
     expect(code).toContain(withoutQueryDocs(CODE_TOOLS_INSTRUCTIONS));
+    // Nothing sends the agent to Context7 for docs it cannot read.
+    expect(code).toContain("No docs tool here");
+    expect(code).not.toContain("Context7 also has docs");
+    for (const { resolveLibraryId } of [TOOL_SUMMARIES, GUIDE_TOOL_SUMMARIES])
+      expect(withoutQueryDocs(resolveLibraryId)).not.toMatch(/query-docs|web tool/);
   });
 
   test("changes advice, not a path or a pattern that a result repeats", () => {

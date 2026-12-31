@@ -18,6 +18,7 @@ import {
   EXPERIMENTAL_INSTRUCTIONS,
   SERVER_INSTRUCTIONS,
   serverInstructions,
+  GUIDE_TOOL_SUMMARIES,
   TOOL_SUMMARIES,
 } from "../src/lib/server-instructions.js";
 import { MCP_TOOL_NAMES, QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL } from "../src/lib/tool-names.js";
@@ -1174,15 +1175,19 @@ describe("experimental tools", () => {
       const everyTool = new StreamableHTTPClientTransport(new URL(`${abUrl}?experimental=1`), {
         requestInit: { headers: { Authorization: `Bearer ${keyFor("treatment")}` } },
       });
-      for (const [transport, instructions] of [
-        [everyTool, EXPERIMENTAL_INSTRUCTIONS],
-        [keyTransport("ctx7sk-exp-code-9"), serverInstructions({ codeTools: true })],
+      for (const [transport, instructions, summaries] of [
+        [everyTool, EXPERIMENTAL_INSTRUCTIONS, GUIDE_TOOL_SUMMARIES],
+        [
+          keyTransport("ctx7sk-exp-code-9"),
+          serverInstructions({ codeTools: true }),
+          TOOL_SUMMARIES,
+        ],
       ] as const) {
         await withTransport(transport, async (client) => {
           expect(client.getInstructions()).toBe(instructions);
           const { tools } = await client.listTools();
           expect(tools.find((tool) => tool.name === "query-docs")?.description).toContain(
-            TOOL_SUMMARIES.queryDocs
+            summaries.queryDocs
           );
           requests.length = 0;
           await client.callTool({
@@ -4174,8 +4179,8 @@ describe("code tools", () => {
       expect(inverted.query?.get("invert_match")).toBe("true");
       for (const key of ["path", "paths"]) {
         const paths = await sent(client, "grep-code", { ...target, [key]: ["lib", "docs/"] });
-        expect(paths.query?.get("path")).toBeNull();
-        expect(paths.query?.getAll("glob")).toEqual(["{lib,lib/**}", "{docs,docs/**}"]);
+        expect(paths.query?.getAll("path")).toEqual(["lib", "docs/"]);
+        expect(paths.query?.getAll("glob")).toEqual([]);
       }
 
       const glob = await sent(client, "glob-code", {

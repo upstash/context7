@@ -11,8 +11,10 @@ import {
   CODE_TOOLS_FIRST_LINE,
   EXPERIMENTAL_INSTRUCTIONS,
   sessionInstructions,
+  sessionToolSummaries,
   SERVER_INSTRUCTIONS,
   serverInstructions,
+  TOOL_SUMMARIES,
 } from "../src/lib/server-instructions.js";
 
 import { EXPERIMENTAL_TOOL_NAMES, MCP_TOOL_NAMES } from "../src/lib/tool-names.js";
@@ -40,16 +42,16 @@ describe("sessionInstructions", () => {
 
   test("routes migrations but skips version checks only when the guide is enabled", () => {
     const guide = new Set(["get-upgrade-guide"] as const);
-    const [firstLine, callRule, docsPreference] = SERVER_INSTRUCTIONS.split("\n\n");
-    expect(callRule).toMatch(/^You MUST call Context7 BEFORE/);
     for (const enabled of [guide, full, new Set([...guide, "code-tools"] as const)]) {
       const text = sessionInstructions(enabled, production);
       const visible = text.slice(0, CLAUDE_CODE_INSTRUCTIONS_LIMIT);
       expect(visible.split("\n\n").slice(0, 4)).toEqual([
-        enabled === guide ? firstLine : CODE_TOOLS_FIRST_LINE,
-        callRule,
+        enabled === guide
+          ? expect.stringMatching(/^Call Context7 for current docs BEFORE/)
+          : CODE_TOOLS_FIRST_LINE,
+        expect.stringMatching(/^You MUST call Context7 BEFORE/),
         expect.stringMatching(/^For version-only checks, skip Context7\./),
-        docsPreference,
+        "Prefer Context7 over web search for library docs.",
       ]);
       expect(visible).toContain("get-upgrade-guide with both exact versions");
       expect(visible).toContain("Use its notes; recheck unclear ones.");
@@ -76,6 +78,27 @@ describe("sessionInstructions", () => {
     expect(
       sessionInstructions(full, { instructions: "Custom prompt", allowExperimentalGuide: false })
     ).toMatch(/^Custom prompt/);
+  });
+});
+
+describe("sessionToolSummaries", () => {
+  const production = { toolSummaries: TOOL_SUMMARIES, allowExperimentalGuide: true };
+  const guide = new Set(["get-upgrade-guide"] as const);
+
+  test("does not add the everyday-use exception to an experimental guide", () => {
+    expect(TOOL_SUMMARIES.queryDocs).toContain("Skip it for everyday use");
+    for (const enabled of [guide, new Set(EXPERIMENTAL_TOOL_NAMES)]) {
+      const { queryDocs } = sessionToolSummaries(enabled, production);
+      expect(queryDocs).toContain("even when you are confident");
+      expect(queryDocs).not.toContain("everyday use");
+    }
+  });
+
+  test("keeps the session's own summaries without a guide", () => {
+    expect(sessionToolSummaries(new Set(["code-tools"] as const), production)).toBe(TOOL_SUMMARIES);
+    expect(sessionToolSummaries(guide, { ...production, allowExperimentalGuide: false })).toBe(
+      TOOL_SUMMARIES
+    );
   });
 });
 
