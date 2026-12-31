@@ -1,5 +1,11 @@
 # @upstash/context7-sdk
 
+## 0.7.2
+
+### Patch Changes
+
+- 98a38b7: Library search results show each title and description on one line, also when the text contains line breaks.
+
 ## 0.7.1
 
 ### Patch Changes

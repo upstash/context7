@@ -1,5 +1,12 @@
 # @upstash/context7-mcp
 
+## 4.9.22
+
+### Patch Changes
+
+- 69838ce: grep-code sends several paths as paths, so the answer names each path that is not in the repository.
+- 32d8b25: The default server instructions ask agents to call Context7 when they are not sure of a detail or a version is named, instead of before all library code. The instructions and tool descriptions also say that Context7 covers apps, servers, developer tools and small projects.
+
 ## 4.9.21
 
 ### Patch Changes
