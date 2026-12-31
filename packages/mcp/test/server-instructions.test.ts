@@ -10,6 +10,7 @@ import {
   CODEX_FIRST_LINE_LIMIT,
   CODE_TOOLS_FIRST_LINE,
   EXPERIMENTAL_INSTRUCTIONS,
+  onDemandInstructions,
   sessionInstructions,
   SERVER_INSTRUCTIONS,
   serverInstructions,
@@ -67,6 +68,24 @@ describe("sessionInstructions", () => {
     expect(sessionInstructions(guide, { ...production, allowExperimentalGuide: false })).toBe(
       SERVER_INSTRUCTIONS
     );
+  });
+
+  test("keeps only available experimental tools visible in on-demand mode", () => {
+    const text = onDemandInstructions(new Set(["get-upgrade-guide"]));
+    expect(text).toMatch(/^Context7 is available for on-demand documentation lookups\./);
+    expect(text).toContain("resolve-library-id");
+    expect(text).toContain("query-docs");
+    expect(text).toContain("get-upgrade-guide");
+    expect(text).toContain("optional 'query'");
+    expect(text).not.toContain("grep-code");
+    expect(text).not.toContain("diff-code");
+    expect(text).not.toContain("submit-docs-feedback");
+
+    const all = onDemandInstructions(full);
+    expect(all).toContain(DOCS_FEEDBACK_INSTRUCTIONS);
+    for (const name of MCP_TOOL_NAMES) expect(all).toContain(name);
+    expect(all.split("\n")[0].length).toBeLessThanOrEqual(CODEX_FIRST_LINE_LIMIT);
+    expect(all.length).toBeLessThanOrEqual(CLAUDE_CODE_INSTRUCTIONS_LIMIT);
   });
 
   test("preserves assigned arms and a custom default outside an experiment", () => {
