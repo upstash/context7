@@ -425,16 +425,27 @@ async function installRule(
     // File doesn't exist yet
   }
 
-  if (existing.includes(rule.sectionMarker)) {
-    // AGENTS.md is often checked out with CRLF line endings (Git for Windows
-    // defaults to core.autocrlf=true). Match either ending and write the new
-    // section with the one the file already uses.
-    const regex = new RegExp(`${escapedMarker}(\\r?\\n)[\\s\\S]*?${escapedMarker}`);
+  // AGENTS.md is often checked out with CRLF line endings (Git for Windows
+  // defaults to core.autocrlf=true). Match either ending and write the new
+  // section with the one the file already uses.
+  const regex = new RegExp(`${escapedMarker}(\\r?\\n)[\\s\\S]*?${escapedMarker}`);
+  if (regex.test(existing)) {
     const updated = existing.replace(regex, (_match, eol: string) =>
       section.replace(/\r?\n/g, eol)
     );
     await writeChecked(filePath, updated);
     return { status: "updated", path: filePath };
+  }
+
+  if (existing.includes(rule.sectionMarker)) {
+    // A lone marker (e.g. a partly deleted section) is not an installed rule:
+    // replace it with a complete section so later updates find a matching pair.
+    const eol = existing.includes("\r\n") ? "\r\n" : "\n";
+    await writeChecked(
+      filePath,
+      existing.replace(rule.sectionMarker, () => section.replace(/\r?\n/g, eol))
+    );
+    return { status: "installed", path: filePath };
   }
 
   const separator =
