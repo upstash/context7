@@ -8,6 +8,10 @@ const LIBRARY_ALIASES: AliasMap = {
   version: ["tag", "libraryVersion", "commit", "revision", "ref", "sha"],
 };
 
+/** What the source code tools read when the agent gives no version. */
+export const DEFAULT_VERSION =
+  "the newest release or the default branch head (a private library: its docs commit); the result names it";
+
 export const libraryFields = {
   repo: z
     .string()
@@ -20,7 +24,7 @@ export const libraryFields = {
     .max(200)
     .optional()
     .describe(
-      "A git tag of the repository, e.g. 'v3.24.2', or a commit from a result header. Default: the version the latest docs describe, or the default branch head for a repository without Context7 docs. A tag is indexed on first use."
+      `A git tag of the repository, e.g. 'v3.24.2', or a commit from a result header. Default: ${DEFAULT_VERSION}. A tag is indexed on first use.`
     ),
 };
 
