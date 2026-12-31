@@ -138,9 +138,7 @@ test("a slow URL approval stays pending across retries", async () => {
   const result = login.resume({ ...request, inputResponses: { signin: { action: "accept" } } });
   await vi.advanceTimersByTimeAsync(30_000);
   const pending = await result;
-  expect(pending?.content[0].text).toMatch(
-    /^Sign in free for 1,000 API calls\/month\..*Finish signing in/
-  );
+  expect(pending?.content[0].text).toMatch(/^Sign in free for more API calls\..*Finish signing in/);
   expect(await login.prompt(claude, request)).toEqual(pending);
   await vi.advanceTimersByTimeAsync(5000);
   expect(login.key).toBe("ctx7sk-approved");
