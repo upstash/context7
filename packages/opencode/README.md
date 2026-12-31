@@ -104,14 +104,13 @@ Output: Relevant documentation snippets with code examples
 
 ## Version Pinning
 
-To get documentation for a specific version, include the version in the library ID:
+To get documentation for a specific version, pass the version your project uses to `context7_query-docs` as `version`, as written in your package file, not as a suffix of the library ID:
 
 ```
-/vercel/next.js/v16.2.9
-/supabase/supabase/v2.45.0
+Input: { libraryId: "/vercel/next.js", query: "app router proxy", version: "16.2.9" }
 ```
 
-The `context7_resolve-library-id` tool returns available versions, so you can pick the one that matches your project.
+Context7 serves that version or the closest one it has.
 
 ## License
 
