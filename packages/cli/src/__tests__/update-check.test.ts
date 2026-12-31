@@ -127,6 +127,16 @@ describe("getUpgradePlan", () => {
 });
 
 describe("checkForUpdates", () => {
+  test("returns the fetched version even when the cache file cannot be written", async () => {
+    await mkdir(stateFile);
+    vi.mocked(fetch).mockResolvedValue(Response.json({ version: "9.9.9" }));
+
+    await expect(checkForUpdates({ stateFile })).resolves.toMatchObject({
+      latestVersion: "9.9.9",
+      updateAvailable: true,
+    });
+  });
+
   test("uses cached latest version when the cache is fresh", async () => {
     vi.stubGlobal(
       "fetch",
@@ -272,6 +282,15 @@ describe("default cli-state persistence", () => {
 });
 
 describe("update notifications", () => {
+  test("continues when the notification cooldown directory cannot be created", async () => {
+    const blocked = join(tempDir, "blocked");
+    await writeFile(blocked, "not a directory");
+
+    await expect(
+      markUpdateNotificationShown("9.9.9", { stateFile: join(blocked, "cli-state.json") })
+    ).resolves.toBeUndefined();
+  });
+
   test("respects notification cooldown per latest version", async () => {
     const info = {
       currentVersion: "0.3.13",
