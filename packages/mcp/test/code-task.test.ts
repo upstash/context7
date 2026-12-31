@@ -119,7 +119,7 @@ test("a code tool never requests quota sign-in", async () => {
 
 test.each([
   ["grep-code", "legacy"],
-  ["find-symbol", "legacy"],
+  ["read-code", "legacy"],
 ] as const)(
   "forwards the expected operation for %s polls and cancellations",
   async (tool, operation) => {
@@ -143,7 +143,7 @@ test.each([
 ])("records %s without reporting a successful lookup", async (status, outcome) => {
   const { fetchCodeTask } = await import("../src/lib/api.js");
   fetchMock.mockResolvedValueOnce(result200(created({ "X-Context7-Code-Outcome": status })));
-  expect((await fetchCodeTask(API_TASK, CALLER, "find-symbol")).outcome).toBe(outcome);
+  expect((await fetchCodeTask(API_TASK, CALLER, "grep-code")).outcome).toBe(outcome);
 });
 
 test.each([
@@ -158,11 +158,11 @@ test.each([
     const reply = () => Response.json({ error, message }, { status, headers: created() });
     fetchMock.mockResolvedValueOnce(reply()).mockResolvedValueOnce(reply());
     const direct = await fetchLibraryCode(
-      { libraryId: "/honojs/hono", operation: "references", pattern: "serve" },
+      { libraryId: "/honojs/hono", operation: "grep", pattern: "serve" },
       CALLER,
-      "find-symbol"
+      "grep-code"
     );
-    const replay = await fetchCodeTask(API_TASK, CALLER, "find-symbol");
+    const replay = await fetchCodeTask(API_TASK, CALLER, "grep-code");
     expect(direct).toMatchObject({ data: message, outcome });
     expect(replay).toMatchObject({ data: message, outcome, createdAt: T0 });
     expect(replay.ended).toBeUndefined();
@@ -179,7 +179,7 @@ test.each([
   async (status, error, outcome, hint) => {
     const { fetchCodeTask } = await import("../src/lib/api.js");
     fetchMock.mockResolvedValueOnce(Response.json({ error }, { status }));
-    const answer = await fetchCodeTask(API_TASK, CALLER, "find-symbol");
+    const answer = await fetchCodeTask(API_TASK, CALLER, "grep-code");
     expect(answer).toMatchObject({ outcome, data: expect.stringContaining(hint) });
     expect(answer.ended).toBeUndefined();
     expect(console.error).not.toHaveBeenCalled();
@@ -189,7 +189,7 @@ test.each([
 test("a task's final 404 with a code and no message keeps the code, not the missing-library text", async () => {
   const { fetchCodeTask } = await import("../src/lib/api.js");
   fetchMock.mockResolvedValueOnce(Response.json({ error: "symbol_not_found" }, { status: 404 }));
-  const answer = await fetchCodeTask(API_TASK, CALLER, "find-symbol");
+  const answer = await fetchCodeTask(API_TASK, CALLER, "grep-code");
   expect(answer.data).toContain("symbol_not_found");
   expect(answer.data).not.toContain("does not exist");
 });
@@ -208,7 +208,7 @@ test("a replay reads only a missing task, or a 404 without an error code, as unk
     () => new Response("Not found", { status: 404 }),
   ]) {
     fetchMock.mockResolvedValueOnce(reply());
-    expect(await fetchCodeTask(API_TASK, CALLER, "find-symbol")).toEqual({
+    expect(await fetchCodeTask(API_TASK, CALLER, "grep-code")).toEqual({
       data: "",
       outcome: "not_found",
       ended: "unknown",
@@ -650,7 +650,7 @@ describe("over MCP", () => {
   test("advertises safe integer offsets for glob-code only", async () => {
     const { result } = await rpc("tools/list", {});
     const tools = result?.tools as { name: string; inputSchema: unknown }[];
-    for (const name of ["glob-code", "grep-code", "find-symbol"]) {
+    for (const name of ["glob-code", "grep-code"]) {
       expect(tools.find((tool) => tool.name === name)?.inputSchema).toMatchObject({
         properties: {
           offset: {
@@ -706,7 +706,8 @@ describe("over MCP", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  test.each(["grep-code", "find-symbol"])("keeps the offset cap for %s", async (name) => {
+  test("keeps the offset cap for grep-code", async () => {
+    const name = "grep-code";
     fetchMock.mockResolvedValueOnce(result200());
     await rpc(
       "tools/call",

@@ -95,7 +95,7 @@ Include comparisons, migrations and library errors. Load deferred tools first.
 Choose the first available tool that answers the question.
 - Usage, options, setup or examples: resolve-library-id unless given an ID, then query-docs with the requested version. After using docs, submit-docs-feedback once per library with a score from 0 to 5 and a comment.
 - Source code diff between tags: diff-code.
-- How a library works inside, where an error comes from, or its code: grep-code first, glob-code for file names, read-code for known lines, find-symbol for definitions, references or a file outline. Pass owner/repo and a given tag.
+- How a library works inside, where an error comes from, or its code: grep-code first, glob-code for file names, read-code for known lines. Pass owner/repo and a given tag.
 
 Reuse commits and target IDs. Check gaps in source. If indexing, use docs without waiting. State uncertainties.
 

@@ -152,9 +152,9 @@ Without the MCP server, the `ctx7 get-upgrade-guide` command returns the same gu
 
 ## Source code search
 
-With source code search on, the server lists 4 tools: `grep-code`, `glob-code`, `read-code` and `find-symbol`. `resolve-library-id` marks the libraries whose source they can search with `Source code: searchable with grep-code, glob-code and read-code`. The agent uses them for how a library works inside, where an error message comes from, or the code itself. For usage, setup and options it uses `query-docs`. They search and read the library's source at the commit its docs describe. They also read any public GitHub repository that has no Context7 library, at its default branch head.
+With source code search on, the server lists 3 tools: `grep-code`, `glob-code` and `read-code`. `resolve-library-id` marks the libraries whose source they can search with `Source code: searchable with grep-code, glob-code and read-code`. The agent uses them for how a library works inside, where an error message comes from, or the code itself. For usage, setup and options it uses `query-docs`. They search and read the library's source at the commit its docs describe. They also read any public GitHub repository that has no Context7 library, at its default branch head.
 
-All four tools accept `repo` and `version`. They reject unsupported fields and conflicting selectors before sending a request. For example, `grep-code` has no `exclude` field: use `glob` with a leading `!`, such as `!**/*.test.ts`.
+All three tools accept `repo` and `version`. They reject unsupported fields and conflicting selectors before sending a request. For example, `grep-code` has no `exclude` field: use `glob` with a leading `!`, such as `!**/*.test.ts`.
 
 | Field | Description |
 | --- | --- |
@@ -170,7 +170,6 @@ Each tool also accepts the following fields.
 | `grep-code` | Searches file contents, like ripgrep | `pattern` (a regex), `path`, `glob`, `type` (such as `ts` or `py`), `output_mode` (`content`, `files_with_matches` or `count`), `include_owner` (`true` shows the enclosing declaration when available. Use only in `content` mode.), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `-o` (only the matching text), `-v` (the lines that do not match), `multiline`, `head_limit`, `offset` |
 | `glob-code` | Finds files by name. With `path` and no `pattern`, lists the files and folders of that folder | `pattern` (a glob such as `**/*client*.ts`), `path`, `head_limit`, `offset` |
 | `read-code` | Reads numbered lines of a file | `file_path`, `offset` (the first line, starting at 1), `limit` (the number of lines, up to 200 per page). A read without a line range also stops at 8,000 characters |
-| `find-symbol` | Finds where a symbol is defined (`definition`), where it is used (`references`), or the symbols of a file or the library's exported API (`outline`) | `operation`, `symbol`, `path`, `at`, `scope`, `target`, `glob`, `output_mode`, `head_limit`, `offset` |
 
 For `grep-code`, a single line anchor in `path` still searches the entire file or folder. The tool rejects line ranges. Use `read-code` to inspect specific lines.
 
@@ -190,17 +189,9 @@ For short or symbol-only patterns, narrow the search with `path` or `glob` if th
 
 When a `grep-code` pattern is a file path, such as `src/a.go#L10-L40`, `src/a.ts:12` or a pasted `read:` hint, it answers with that file's lines and says it read the pattern as a file. If that file is not in the source, the no-match hint says to read it with `read-code` and that path. A pattern counts as a file path only with a `read:` prefix, a line range, or a `/` and a file extension; a qualified symbol such as `Client.send` is searched as usual. When a bare file name, such as `callback_decorator.py`, matches no line, the no-match hint says to find it with `list` and the glob `**/callback_decorator.py`, after the general advice. A name counts as a file name only with a lower-case file extension, so a dotted symbol such as `c.JSON` is searched as usual. When a pattern that looks like code, such as `func (b *Build) GetAllVariables`, matches no line, `grep-code` searches it again as plain text, then with any whitespace where it has spaces, and says so first. If that still matches nothing, it returns the lines that match any of its identifiers. When a `grep-code` with a `path` or `glob` matches no line, the result names up to 5 files outside that scope that match.
 
-A qualified symbol such as `QueuePool.__init__` is answered from the owner's own definition. When no symbol named like the owner defines the name, `find-symbol` with `definition` lists the definitions that only share the name and says so.
+A qualified symbol such as `QueuePool.__init__` is answered from the owner's own definition.
 
-For `definition` or `references`, use `at` to identify a declaration or use site, such as `src/client.ts#L40`. For `references`, choose a `target` from an ambiguous result to select one binding for that snapshot. Use the bare symbol name with the target and omit `at` and `path`. Set `scope` to restrict the results to a file or folder, or `glob` to filter paths. For example, `{"repo":"honojs/hono","version":"v4.7.2","operation":"references","symbol":"compose","at":"src/hono-base.ts#L431","scope":"src/middleware"}` finds uses in the middleware folder.
-
-Resolved references show readable library code first. A location-only result identifies a site whose source is unavailable. The `call-like` label describes the syntax at that site. Check the surrounding function before treating a match as a caller.
-
-`find-symbol` with `references` names the function or method around each match. A reference can also pass a function as a value. Reference matches are grouped under a heading such as `in method Pool.recreate (lib/pool/impl.py:10-15):`, and a match no indexed symbol holds is grouped under `enclosing symbol not found (lib/pool/impl.py):`. With `ctx7 code --json`, each match carries the same symbol as an `enclosing` object with `kind`, `name`, `line` and `endLine`. This applies to both resolved references and name matches.
-
-For `outline`, omit `symbol`. The text response lists names, kinds and locations. `find-symbol` with `outline` and no `path`, or with `path` set to a folder, returns the library's exported symbols or the folder's symbols with the most important first: the main source tree (`src/` or `lib/`) before `examples/`, `test/` and `docs/` folders. Each page of 50 (`head_limit`) is printed in path order. An outline of one file is unchanged: every symbol of the file, top to bottom.
-
-`glob-code` names the files of the repository, and marks the ones that were not indexed with the reason, such as `Cargo.lock  (not indexed: generated)`. A folder shows how many of its files are not indexed. Not indexed files are in the repository, but `grep-code`, `read-code` and `find-symbol` cannot see their content. A library or version indexed before this change lists its indexed files only.
+`glob-code` names the files of the repository, and marks the ones that were not indexed with the reason, such as `Cargo.lock  (not indexed: generated)`. A folder shows how many of its files are not indexed. Not indexed files are in the repository, but `grep-code` and `read-code` cannot see their content. A library or version indexed before this change lists its indexed files only.
 
 These tools need `@upstash/context7-mcp` 4.7.3 or later. Earlier versions, from 4.6.0, list one `query-code` tool with an `operation` field instead.
 
