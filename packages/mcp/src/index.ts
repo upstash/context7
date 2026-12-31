@@ -49,7 +49,7 @@ import {
 } from "./lib/instructions-experiment.js";
 import { aliasArgs, GLOBAL_ALIASES, QUERY_DOCS_ALIASES } from "./lib/tool-args.js";
 import { registerExperimentalTools } from "./lib/experimental-tools.js";
-import { sessionInstructions } from "./lib/server-instructions.js";
+import { sessionInstructions, sessionToolSummaries } from "./lib/server-instructions.js";
 import { queryDocsDescription, resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
 import { endHeldTaskPolls, TASKS_EXTENSION } from "./lib/code-task.js";
 import { installProcessShutdown } from "./lib/process-shutdown.js";
@@ -308,6 +308,7 @@ function createMcpServer(
 ) {
   const context = requestContext.getStore();
   const session = instructionsExperiment.sessionConfig(context?.instructionsArm);
+  const toolSummaries = sessionToolSummaries(enabled, session);
   const toolMeta = context?.offerAccountLinking
     ? { ...session.toolMeta, ...hostedToolAuth }
     : session.toolMeta;
@@ -376,7 +377,7 @@ function createMcpServer(
       title: "Resolve Context7 Library ID",
       ...(toolMeta && { _meta: toolMeta }),
       description: resolveLibraryIdDescription(
-        session.toolSummaries.resolveLibraryId,
+        toolSummaries.resolveLibraryId,
         enabled.has(CODE_TOOLS)
       ),
       inputSchema: z.preprocess(
@@ -415,7 +416,7 @@ function createMcpServer(
     {
       title: "Query Documentation",
       ...(toolMeta && { _meta: toolMeta }),
-      description: queryDocsDescription(session.toolSummaries.queryDocs),
+      description: queryDocsDescription(toolSummaries.queryDocs),
       inputSchema: z.preprocess(
         aliasArgs({ ...GLOBAL_ALIASES, ...QUERY_DOCS_ALIASES }),
         z.object({
