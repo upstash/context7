@@ -1534,4 +1534,24 @@ AnythingLLM supports MCP Servers through GUI.
 
 </Accordion>
 
+<Accordion title="AtomCode">
+
+Use the `atomcode mcp add` command. See the [AtomCode MCP docs](https://atomcode.atomgit.com/docs/en/mcp.html) for more info.
+
+#### Remote Server Connection
+
+```sh
+atomcode mcp add --transport http --scope user context7 https://mcp.context7.com/mcp --header "Authorization: Bearer YOUR_API_KEY"
+```
+
+#### Local Server Connection
+
+```sh
+atomcode mcp add --scope user context7 -- npx -y @upstash/context7-mcp --api-key YOUR_API_KEY
+```
+
+These commands save the server in `~/.atomcode/mcp.json`. Without `--scope user`, AtomCode writes the project's `.mcp.json` instead and connects only after you run `/mcp trust` in that project. In an open session, run `/mcp reload` to load the new server and `/mcp` to check its status.
+
+</Accordion>
+
 </AccordionGroup>
