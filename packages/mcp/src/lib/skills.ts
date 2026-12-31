@@ -208,11 +208,16 @@ function directoryChildren(skills: readonly Skill[], dir: string): DirectoryReso
 /**
  * The skills source for one caller. `member` is the caller in its teamspace (`teamMemberOf`); the
  * snapshot is read on every call, so a request sees the skills of that moment. Team skill calls
- * are reported with the member's pseudonym (team-skills-usage.ts).
+ * are reported with the member's pseudonym (team-skills-usage.ts). The context7-mcp skill is a guide
+ * to query-docs, so a session without that tool does not get it.
  */
-export function skillSource(member: TeamMember | undefined): SkillSource {
+export function skillSource(member: TeamMember | undefined, queryDocs = true): SkillSource {
+  const context7 = queryDocs ? CONTEXT7_MCP : undefined;
   const team = () => teamSkillsFor(member?.teamspaceId);
-  const skillsOf = (current: TeamSkills | undefined) => [CONTEXT7_MCP, ...(current?.skills ?? [])];
+  const skillsOf = (current: TeamSkills | undefined) => [
+    ...(context7 ? [context7] : []),
+    ...(current?.skills ?? []),
+  ];
   const use = (teamUse: TeamSkillUse) => member && recordTeamSkillUse(member, teamUse);
   return {
     async list() {
@@ -224,7 +229,7 @@ export function skillSource(member: TeamMember | undefined): SkillSource {
       const key = canonicalSkillUri(uri);
       // The SDK checks the entry against the URI as sent, so only its exact canonical form matches.
       if (key === undefined || key !== uri) return undefined;
-      if (key === CONTEXT7_MCP.uri) return CONTEXT7_MCP;
+      if (key === CONTEXT7_MCP.uri) return context7;
       const entry = team()?.entries.get(key);
       if (entry) use({ kind: "get", skill: entry.frontmatter.name });
       return entry;
@@ -232,7 +237,8 @@ export function skillSource(member: TeamMember | undefined): SkillSource {
     async read(uri) {
       const key = canonicalSkillUri(uri, { dropFragment: true });
       if (key === undefined) return undefined;
-      if (key === CONTEXT7_MCP.uri) return { text: CONTEXT7_MCP_SKILL, mimeType: "text/markdown" };
+      if (key === CONTEXT7_MCP.uri)
+        return context7 && { text: CONTEXT7_MCP_SKILL, mimeType: "text/markdown" };
       const current = team();
       const file = current?.files.get(key);
       if (!current || !file) return undefined;
@@ -248,7 +254,7 @@ export function skillSource(member: TeamMember | undefined): SkillSource {
       return resources && { resources };
     },
     async listResources() {
-      return LISTED_RESOURCES;
+      return context7 ? LISTED_RESOURCES : [];
     },
   };
 }
@@ -260,12 +266,13 @@ export function skillSource(member: TeamMember | undefined): SkillSource {
 export function attachSkills(
   server: McpServer,
   member: TeamMember | undefined,
+  queryDocs: boolean,
   cacheHint: { ttlMs: number; cacheScope: "public" | "private" }
 ): void {
   // attach() is an @experimental SDK API: how an extension is wired to a server may change in a
   // minor SDK release, so recheck this call on every SDK upgrade.
   new SkillsExtension({
-    source: skillSource(member),
+    source: skillSource(member, queryDocs),
     cacheHint,
     // Not strict: the SDK drops an invalid team entry instead of failing the team's skills/list.
     onWarning: ({ path, message }) => console.error(`[Context7] Skill ${path}: ${message}`),

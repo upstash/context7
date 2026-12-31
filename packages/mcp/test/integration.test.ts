@@ -284,6 +284,8 @@ function startStubApi(): Promise<string> {
         apiKeys[sha(`ctx7sk-exp-code-${n}`)] = "user_code";
         apiKeys[sha(`ctx7sk-exp-all-${n}`)] = "user_all";
         apiKeys[sha(`ctx7sk-exp-nav-${n}`)] = "user_nav";
+        apiKeys[sha(`ctx7sk-exp-off-${n}`)] = "user_off";
+        apiKeys[sha(`ctx7sk-exp-nocode-${n}`)] = "user_nocode";
       }
       res.setHeader("Content-Type", "application/json");
       res.setHeader("ETag", '"1"');
@@ -294,6 +296,8 @@ function startStubApi(): Promise<string> {
             user_code: { all: false, tools: ["query-code", "not-a-tool"] },
             user_all: { all: true, tools: [] },
             user_nav: { all: false, tools: ["code-navigation"] },
+            user_off: { all: true, tools: [], off: ["query-docs"] },
+            user_nocode: { all: true, tools: [], off: ["query-docs", "code-tools"] },
           },
           apiKeys,
         })
@@ -353,7 +357,8 @@ function startStubApi(): Promise<string> {
       // Stands in for the dashboard choice: ctx7sk-exp-code turned on the code tools by their old
       // name query-code, ctx7sk-exp-nav by the removed group code-navigation,
       // ctx7sk-exp-all turned on all experimental tools (the app lists none of them here, as
-      // for a tool it does not know yet), ctx7sk-exp-fail cannot be read, every other
+      // for a tool it does not know yet), ctx7sk-exp-off did too but turned query-docs off,
+      // ctx7sk-exp-fail cannot be read, every other
       // credential turned on nothing.
       if (bearer.startsWith("ctx7sk-exp-fail")) {
         res.statusCode = 500;
@@ -363,7 +368,8 @@ function startStubApi(): Promise<string> {
       res.setHeader("Content-Type", "application/json");
       res.end(
         JSON.stringify({
-          all: bearer.startsWith("ctx7sk-exp-all"),
+          all: bearer.startsWith("ctx7sk-exp-all") || bearer.startsWith("ctx7sk-exp-off"),
+          ...(bearer.startsWith("ctx7sk-exp-off") && { off: ["query-docs"] }),
           tools: bearer.startsWith("ctx7sk-exp-code")
             ? ["query-code", "not-a-tool"]
             : bearer.startsWith("ctx7sk-exp-nav")
@@ -1195,6 +1201,33 @@ describe("experimental tools", () => {
       }
     });
 
+    test("gives the production texts to a caller without query-docs at a 100% share", async () => {
+      const { controlPercent } = stubExperimentConfig;
+      // The server reads the config at startup, so only this one gets the full share.
+      stubExperimentConfig.controlPercent = 0;
+      const { child, url } = await startHttpChild({
+        port: 0,
+        environment: {
+          ...childEnv,
+          OTEL_EXPORTER_PROMETHEUS_PORT: String(await getFreePort()),
+          ...experimentEnv,
+        },
+      }).finally(() => {
+        stubExperimentConfig.controlPercent = controlPercent;
+      });
+      const texts = (key: string) =>
+        withTransport(httpTransport(url, key), async (client) =>
+          JSON.stringify([client.getInstructions(), await client.listTools()])
+        );
+      try {
+        const treatment = /Remote (treatment|resolve summary)/;
+        expect(await texts("ctx7sk-exp-all-1")).toMatch(treatment);
+        expect(await texts("ctx7sk-exp-off-1")).not.toMatch(treatment);
+      } finally {
+        child.kill();
+      }
+    });
+
     test("gives submit-docs-feedback and the source tools the up-front loading hint", async () => {
       // Behind tool search, agents often skip loading the feedback tool after query-docs, and
       // call the source tools before the schema is there.
@@ -1664,6 +1697,64 @@ describe("experimental tools", () => {
       ).toEqual([expect.stringMatching(/ 1$/)]);
     }
     expect(counts.join("\n")).not.toMatch(/force-empty-code|example\/retry-kit|ctx7sk-/);
+  });
+
+  test("lists no query-docs, and never names it, for a caller that turned it off", async () => {
+    const withoutDocs = EXPERIMENTAL_CATALOG.filter((name) => name !== "query-docs").sort();
+    for (const transport of [
+      httpTransport(httpUrl, "ctx7sk-exp-off-1"),
+      httpTransport(`${httpUrl}?experimental=1`, "ctx7sk-exp-off-1"),
+      stdioTransport({ ...childEnv, CONTEXT7_API_KEY: "ctx7sk-exp-off-1" }),
+      stdioTransport({
+        ...childEnv,
+        CONTEXT7_API_KEY: "ctx7sk-exp-off-1",
+        CONTEXT7_EXPERIMENTAL: "1",
+      }),
+    ]) {
+      await withTransport(transport, async (client) => {
+        const { tools } = await client.listTools();
+        expect(tools.map((tool) => tool.name).sort()).toEqual(withoutDocs);
+        const answers = [
+          await client.callTool({
+            name: "grep-code",
+            arguments: { repo: "vercel/next.js", pattern: CODE_GATEWAY_QUERY },
+          }),
+          await client.callTool({
+            name: "grep-code",
+            arguments: { repo: "vercel/next.js", query: "how do I set up auth" },
+          }),
+        ];
+        const text = JSON.stringify([client.getInstructions(), tools, answers]);
+        expect(text).not.toMatch(/query-docs|Query Documentation/);
+        expect(client.getInstructions()!.length).toBeLessThanOrEqual(
+          CLAUDE_CODE_INSTRUCTIONS_LIMIT
+        );
+        await expect(client.callTool({ name: "query-docs", arguments: {} })).rejects.toThrow(
+          "Tool query-docs not found"
+        );
+      });
+    }
+    // Without the code tools there would be nothing to read a library with.
+    const { tools } = await withTransport(
+      httpTransport(`${httpUrl}?experimental=1`, "ctx7sk-exp-nocode-1"),
+      (client) => client.listTools()
+    );
+    const names = tools.map((tool) => tool.name);
+    expect(names).toContain("query-docs");
+    expect(names).not.toContain("grep-code");
+  });
+
+  test("keeps the lists that turning query-docs off changes private while it is on", async () => {
+    const client = new Client(
+      { name: "experimental-test", version: "1.0.0" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } } }
+    );
+    await client.connect(httpTransport(httpUrl, "ctx7sk-exp-all-1"));
+    try {
+      expect(await client.listResources()).toMatchObject({ cacheScope: "private", ttlMs: 60_000 });
+    } finally {
+      await client.close();
+    }
   });
 
   test("exports the wait for a completed code task only once across a stored replay", async () => {

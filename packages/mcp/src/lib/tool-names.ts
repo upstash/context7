@@ -42,6 +42,17 @@ export const EXPERIMENTAL_TOOL_NAMES = [
 
 export type ExperimentalTool = (typeof EXPERIMENTAL_TOOL_NAMES)[number];
 
+/** The tools a user can turn off in the dashboard. resolve-library-id always stays: the others need its IDs. */
+export const OPTIONAL_TOOL_NAMES = [QUERY_DOCS_TOOL, ...EXPERIMENTAL_TOOL_NAMES] as const;
+export type OptionalTool = (typeof OPTIONAL_TOOL_NAMES)[number];
+
+/** The tools a user turned on, and the ones they turned off. Neither means the defaults apply. */
+export interface ToolChoice {
+  on: readonly ExperimentalTool[];
+  off: readonly OptionalTool[];
+}
+export const NO_TOOL_CHOICE: ToolChoice = { on: [], off: [] };
+
 /** The experimental tools of a session: the dashboard choice or the flag. */
 export type ExperimentalToolSet = ReadonlySet<ExperimentalTool>;
 
@@ -89,4 +100,32 @@ export function experimentalToolsFromChoice(choice: unknown): ExperimentalTool[]
   if (!choice || typeof choice !== "object") return [];
   const { all, tools } = choice as { all?: unknown; tools?: unknown };
   return all === true ? [...EXPERIMENTAL_TOOL_NAMES] : experimentalToolsFrom(tools);
+}
+
+/** A stored dashboard choice `{ all, tools, off }`. An app without `off` sends none. */
+export function toolChoiceFrom(choice: unknown): ToolChoice {
+  const off = choice && typeof choice === "object" && "off" in choice ? choice.off : undefined;
+  return {
+    on: experimentalToolsFromChoice(choice),
+    off: Array.isArray(off) ? OPTIONAL_TOOL_NAMES.filter((name) => off.includes(name)) : [],
+  };
+}
+
+/**
+ * The tools of a session. Off wins over on, wherever each comes from, and diff-code goes with the
+ * code tools. query-docs stays off only while the session has the code tools: without them the
+ * server would find libraries and have nothing to read them with.
+ */
+export function sessionTools({ on, off }: ToolChoice): {
+  experimental: ExperimentalToolSet;
+  queryDocs: boolean;
+} {
+  const noCode = off.includes(CODE_TOOLS);
+  const experimental = new Set(
+    on.filter((name) => !off.includes(name) && !(noCode && name === DIFF_CODE_TOOL))
+  );
+  return {
+    experimental,
+    queryDocs: !off.includes(QUERY_DOCS_TOOL) || !experimental.has(CODE_TOOLS),
+  };
 }

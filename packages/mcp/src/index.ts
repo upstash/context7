@@ -12,7 +12,7 @@ import {
   type ServerContext,
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { searchLibraries, fetchLibraryContext, fetchExperimentalTools } from "./lib/api.js";
+import { searchLibraries, fetchToolChoice } from "./lib/api.js";
 import type { ClientContext } from "./lib/types.js";
 import {
   extractClientInfoFromUserAgent,
@@ -39,21 +39,27 @@ import { withQuotaChallenge } from "./lib/auth/hosted-quota.js";
 import {
   EXPERIMENTAL_TOOL_NAMES,
   CODE_TOOLS,
-  QUERY_DOCS_TOOL,
+  NO_TOOL_CHOICE,
   RESOLVE_LIBRARY_ID_TOOL,
-  type ExperimentalToolSet,
+  sessionTools,
 } from "./lib/tool-names.js";
 import {
   createInstructionsExperiment,
   loadInstructionsExperiment,
 } from "./lib/instructions-experiment.js";
-import { aliasArgs, GLOBAL_ALIASES, QUERY_DOCS_ALIASES } from "./lib/tool-args.js";
+import { aliasArgs, GLOBAL_ALIASES } from "./lib/tool-args.js";
 import { registerExperimentalTools } from "./lib/experimental-tools.js";
-import { sessionInstructions, sessionToolSummaries } from "./lib/server-instructions.js";
-import { queryDocsDescription, resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
+import { registerQueryDocs } from "./lib/query-docs-tool.js";
+import {
+  PRODUCTION_SESSION,
+  sessionInstructions,
+  sessionToolSummaries,
+} from "./lib/server-instructions.js";
+import { resolveLibraryIdDescription } from "./lib/tool-descriptions.js";
+import { asWritten, withoutQueryDocs } from "./lib/without-query-docs.js";
 import { endHeldTaskPolls, TASKS_EXTENSION } from "./lib/code-task.js";
 import { installProcessShutdown } from "./lib/process-shutdown.js";
-import { isSnapshotEnabled, snapshotExperimentalTools } from "./lib/experimental-tools-snapshot.js";
+import { isSnapshotEnabled, snapshotToolChoice } from "./lib/experimental-tools-snapshot.js";
 import {
   forceFlushTelemetry,
   initializeTelemetry,
@@ -78,11 +84,7 @@ import {
 } from "./lib/mcp-http-auth.js";
 import { mcpRouteFromUrl } from "./lib/mcp-route.js";
 import { attachSkills } from "./lib/skills.js";
-import {
-  isTeamSkillsSnapshotEnabled,
-  teamMemberOf,
-  type TeamMember,
-} from "./lib/team-skills-snapshot.js";
+import { teamMemberOf, type TeamMember } from "./lib/team-skills-snapshot.js";
 import { flushTeamSkillsUsage } from "./lib/team-skills-usage.js";
 import { startAppSync } from "./lib/app-sync.js";
 import { rolloutTools, toolRolloutActive } from "./lib/tool-rollout.js";
@@ -201,7 +203,7 @@ function stdioKey() {
 let stdioClientInfo: { ide?: string; version?: string } | undefined;
 // One session ID per stdio process.
 let stdioSessionId: string | undefined;
-let stdioExperimentalTools: ExperimentalToolSet;
+let stdioTools = sessionTools(NO_TOOL_CHOICE);
 
 /**
  * Logs a refused code tool call on the hosted server, so wrong arguments that agents often send
@@ -235,7 +237,8 @@ function getClientContext(toolCtx: ServerContext): ClientContext {
     transport: "stdio",
     sessionId: stdioSessionId,
     conversationId,
-    experimentalTools: stdioExperimentalTools,
+    experimentalTools: stdioTools.experimental,
+    queryDocsOff: !stdioTools.queryDocs,
   };
 }
 
@@ -296,18 +299,23 @@ function filterBatchSelfCancellations(body: unknown): {
 }
 
 /**
- * Builds the server for one request (HTTP) or one connection (stdio). `enabled` are
- * the experimental tools to list; `signedIn` says the caller sent a credential, whose dashboard
- * choice can change the list; `teamMember` is the caller in its teamspace, whose skills it serves.
+ * Builds the server for one request (HTTP) or one connection (stdio). It lists the `enabled`
+ * experimental tools, and query-docs unless the caller turned it off; `signedIn` says the caller
+ * sent a credential, whose dashboard choice can change the list; `teamMember` is the caller in its
+ * teamspace, whose skills it serves.
  */
 function createMcpServer(
   mcpContext: McpRequestContext,
-  enabled: ExperimentalToolSet,
+  { experimental: enabled, queryDocs }: ReturnType<typeof sessionTools>,
   signedIn: boolean,
   teamMember?: TeamMember
 ) {
   const context = requestContext.getStore();
-  const session = instructionsExperiment.sessionConfig(context?.instructionsArm);
+  const wording = queryDocs ? asWritten : withoutQueryDocs;
+  const armSession = instructionsExperiment.sessionConfig(context?.instructionsArm);
+  // Without query-docs the texts are the production ones: `wording` knows how to adapt those, while
+  // an A/B arm's come from the admin page and can advise the tool in any words.
+  const session = queryDocs ? armSession : { ...armSession, ...PRODUCTION_SESSION };
   const toolSummaries = sessionToolSummaries(enabled, session);
   const toolMeta = context?.offerAccountLinking
     ? { ...session.toolMeta, ...hostedToolAuth }
@@ -353,32 +361,28 @@ function createMcpServer(
     cacheHints: {
       "tools/list": callerHint,
       "prompts/list": STATIC_CACHE_HINT,
-      "resources/list": STATIC_CACHE_HINT,
+      // Lists the context7-mcp skill only with query-docs, so it varies like the tools.
+      "resources/list": callerHint,
       "resources/templates/list": STATIC_CACHE_HINT,
       "server/discover": callerHint,
     },
-    instructions: sessionInstructions(enabled, session, context?.toolsByDefault),
+    instructions: wording(sessionInstructions(enabled, session, context?.toolsByDefault)),
   };
   const server = mcpInstrumentation
     ? mcpInstrumentation.createServer(serverInfo, serverOptions, mcpContext)
     : new McpServer(serverInfo, serverOptions);
-  // Where the snapshot is polled, any signed-in caller can gain team skills at the next poll (a
-  // first install, a choice the snapshot has not seen, recovery after an outage), so they get the
-  // short private hint. Elsewhere (stdio, no assertion key) everyone gets the public one.
-  attachSkills(
-    server,
-    teamMember,
-    signedIn && isTeamSkillsSnapshotEnabled() ? PRIVATE_CACHE_HINT : STATIC_CACHE_HINT
-  );
+  // A signed-in caller can gain team skills at the next poll (a first install, a choice the
+  // snapshot has not seen, recovery after an outage), and turning query-docs off removes the
+  // context7-mcp skill, so the list varies like the tools.
+  attachSkills(server, teamMember, queryDocs, callerHint);
 
   server.registerTool(
     RESOLVE_LIBRARY_ID_TOOL,
     {
       title: "Resolve Context7 Library ID",
       ...(toolMeta && { _meta: toolMeta }),
-      description: resolveLibraryIdDescription(
-        toolSummaries.resolveLibraryId,
-        enabled.has(CODE_TOOLS)
+      description: wording(
+        resolveLibraryIdDescription(toolSummaries.resolveLibraryId, enabled.has(CODE_TOOLS))
       ),
       inputSchema: z.preprocess(
         aliasArgs(GLOBAL_ALIASES),
@@ -411,56 +415,15 @@ function createMcpServer(
     )
   );
 
-  server.registerTool(
-    QUERY_DOCS_TOOL,
-    {
-      title: "Query Documentation",
-      ...(toolMeta && { _meta: toolMeta }),
-      description: queryDocsDescription(toolSummaries.queryDocs),
-      inputSchema: z.preprocess(
-        aliasArgs({ ...GLOBAL_ALIASES, ...QUERY_DOCS_ALIASES }),
-        z.object({
-          libraryId: z
-            .string()
-            .describe(
-              "Exact Context7-compatible library ID (e.g., '/mongodb/docs', '/vercel/next.js', '/supabase/supabase') retrieved from 'resolve-library-id' or directly from user query in the format '/org/project' or '/org/project/version'."
-            ),
-          query: z
-            .string()
-            .describe(
-              "What to look up in the library's documentation, scoped to a single concept. Be specific and include relevant details, but keep each query to one topic — if the user's question spans multiple distinct concepts, make a separate call per concept instead of combining them, unless the question is about how the concepts interact. Good: 'How to set up authentication with JWT in Express.js' or 'React useEffect cleanup function examples'. Bad (too vague): 'auth' or 'hooks'. Bad (too broad): 'routing and auth and caching in Next.js'. The query is sent to the Context7 API for processing. Do not include any sensitive or confidential information such as API keys, passwords, credentials, personal data, or proprietary code in your query."
-            ),
-          // No length limit here: the API trims long values instead of rejecting the call.
-          language: z
-            .string()
-            .optional()
-            .describe(
-              "Programming language the user is writing code in, such as 'Python', 'TypeScript', 'Go', or 'C#'. Ranks code examples in that language first. Leave it out when the language is unknown or does not apply."
-            ),
-          version: z
-            .string()
-            .optional()
-            .describe(
-              "Version of the library the user's project uses or the question names, as written there, such as '15.4.3', '^15.4.3' or '14'. Pass it here, not as a suffix of libraryId. Leave it out for the latest documentation."
-            ),
-        })
-      ),
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        openWorldHint: true,
-        idempotentHint: true,
-      },
-    },
-    withQuotaSignIn(server, getClientContext, fetchLibraryContext, stdio.login)
-  );
+  if (queryDocs) registerQueryDocs(server, getClientContext, toolSummaries, toolMeta, stdio.login);
 
   registerExperimentalTools(
     server,
     getClientContext,
     enabled,
     session.toolMeta,
-    logRejectedCodeCall
+    logRejectedCodeCall,
+    queryDocs
   );
 
   return server;
@@ -557,7 +520,10 @@ async function main() {
         const context = requestContext.getStore();
         return createMcpServer(
           mcpContext,
-          context?.experimentalTools ?? new Set(),
+          {
+            experimental: context?.experimentalTools ?? new Set(),
+            queryDocs: !context?.queryDocsOff,
+          },
           !!context?.apiKey,
           context?.teamMember
         );
@@ -667,23 +633,27 @@ async function main() {
             filteredBody.body
           );
         });
-        // Every experimental tool by URL flag; else the signed-in user's dashboard choice, from the
-        // in-memory snapshot when the hosted server has one, or else the cached API lookup. Only
-        // POST carries MCP messages.
-        const choice = experimental
-          ? EXPERIMENTAL_TOOL_NAMES
-          : req.method !== "POST"
-            ? []
+        // The signed-in user's dashboard choice, from the in-memory snapshot when the hosted server
+        // has one, or else the cached API lookup. Only POST carries MCP messages.
+        const choice =
+          req.method !== "POST"
+            ? NO_TOOL_CHOICE
             : isSnapshotEnabled()
-              ? snapshotExperimentalTools(apiKey)
-              : await fetchExperimentalTools(context);
-        // A caller without a choice of its own can get tools from the rollout.
+              ? snapshotToolChoice(apiKey)
+              : await fetchToolChoice(context);
+        const on = experimental ? EXPERIMENTAL_TOOL_NAMES : choice.on;
+        // A caller that turned no tool on can get tools from the rollout, also with a tool off.
         const byDefault =
-          req.method === "POST" && choice.length === 0 && !rolloutRefused(req.query)
+          req.method === "POST" && on.length === 0 && !rolloutRefused(req.query)
             ? rolloutTools(context, filteredBody.body)
             : [];
-        context.experimentalTools = new Set([...choice, ...byDefault]);
-        context.toolsByDefault = byDefault.length > 0;
+        const tools = sessionTools({
+          on: [...on, ...byDefault],
+          off: choice.off,
+        });
+        context.experimentalTools = tools.experimental;
+        context.queryDocsOff = !tools.queryDocs;
+        context.toolsByDefault = byDefault.some((name) => tools.experimental.has(name));
         // Experimental tools come with instructions of their own, so their users are not in the test.
         if (context.experimentalTools.size === 0) {
           context.instructionsArm = instructionsExperiment.assign({ apiKey });
@@ -916,16 +886,17 @@ async function main() {
       isEnabledFlag(process.env.CONTEXT7_RESEARCH_PREVIEW);
     stdioSessionId = randomUUID();
     // Read once at start: a dashboard change shows after the client restarts the server.
-    const choice = stdioExperimental
-      ? EXPERIMENTAL_TOOL_NAMES
-      : await fetchExperimentalTools(
-          { apiKey: stdioKey(), transport: "stdio", sessionId: stdioSessionId },
-          (cause) =>
-            console.error(
-              `Could not read your experimental tools choice: ${cause}. The server lists no experimental tools until it restarts.`
-            )
-        );
-    stdioExperimentalTools = new Set(choice);
+    const choice = await fetchToolChoice(
+      { apiKey: stdioKey(), transport: "stdio", sessionId: stdioSessionId },
+      (cause) =>
+        console.error(
+          `Could not read your experimental tools choice: ${cause}.${stdioExperimental ? "" : " The server lists no experimental tools until it restarts."}`
+        )
+    );
+    stdioTools = sessionTools({
+      on: stdioExperimental ? EXPERIMENTAL_TOOL_NAMES : choice.on,
+      off: choice.off,
+    });
     const rawStdioTransport = new Context7StdioTransport();
     const stdioTransport = mcpInstrumentation
       ? mcpInstrumentation.instrumentStdioTransport(rawStdioTransport)
@@ -933,7 +904,7 @@ async function main() {
 
     const stdioHandle = serveStdio(
       (mcpContext) => {
-        const server = createMcpServer(mcpContext, stdioExperimentalTools, !!stdioKey());
+        const server = createMcpServer(mcpContext, stdioTools, !!stdioKey());
 
         // Capture client info from MCP initialize handshake (stdio only — HTTP
         // mode plumbs client info through requestContext per request).

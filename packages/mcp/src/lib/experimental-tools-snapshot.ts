@@ -1,6 +1,6 @@
 import { credentialOwner } from "./credential-owner.js";
 import { createSnapshotPoller } from "./snapshot-poller.js";
-import { experimentalToolsFromChoice, type ExperimentalTool } from "./tool-names.js";
+import { NO_TOOL_CHOICE, toolChoiceFrom, type ToolChoice } from "./tool-names.js";
 
 /**
  * The hosted server's copy of every user's experimental tools choice (snapshot-poller.ts), polled
@@ -11,7 +11,7 @@ export const SNAPSHOT_PATH = "/internal/mcp/experimental-tools-snapshot";
 
 interface Snapshot {
   version: string;
-  users: Map<string, ExperimentalTool[]>;
+  users: Map<string, ToolChoice>;
   apiKeys: Map<string, string>;
 }
 
@@ -24,10 +24,10 @@ interface SnapshotBody {
 
 function parseSnapshot(value: unknown): Snapshot {
   const body = (value ?? {}) as SnapshotBody;
-  const users = new Map<string, ExperimentalTool[]>();
+  const users = new Map<string, ToolChoice>();
   for (const [userId, choice] of Object.entries(body.users ?? {})) {
-    const tools = experimentalToolsFromChoice(choice);
-    if (tools.length > 0) users.set(userId, tools);
+    const tools = toolChoiceFrom(choice);
+    if (tools.on.length > 0 || tools.off.length > 0) users.set(userId, tools);
   }
   const apiKeys = new Map<string, string>();
   for (const [hash, userId] of Object.entries(body.apiKeys ?? {})) {
@@ -50,14 +50,14 @@ export const startExperimentalToolsSnapshot = poller.start;
 export const stopExperimentalToolsSnapshot = poller.stop;
 
 /**
- * The caller's experimental tools from the snapshot, with no network call. Nothing is on for an
+ * The caller's tool choice from the snapshot, with no network call. There is none for an
  * anonymous caller, an unknown credential, or before the first read.
  */
-export function snapshotExperimentalTools(credential: string | undefined): ExperimentalTool[] {
+export function snapshotToolChoice(credential: string | undefined): ToolChoice {
   const snapshot = poller.current;
-  if (!snapshot || !credential) return [];
+  if (!snapshot || !credential) return NO_TOOL_CHOICE;
   const owner = credentialOwner(credential);
   const userId =
     owner && ("userId" in owner ? owner.userId : snapshot.apiKeys.get(owner.apiKeyHash));
-  return (userId && snapshot.users.get(userId)) || [];
+  return (userId && snapshot.users.get(userId)) || NO_TOOL_CHOICE;
 }

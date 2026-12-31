@@ -184,6 +184,13 @@ export function serverInstructions(
     .join("\n\n");
 }
 
+/** The texts of a session outside the A/B test. */
+export const PRODUCTION_SESSION = {
+  instructions: SERVER_INSTRUCTIONS,
+  toolSummaries: TOOL_SUMMARIES,
+  allowExperimentalGuide: true,
+};
+
 /** Only sessions with the upgrade guide tool get a guide, and never while they are in an A/B arm. */
 const usesUpgradeGuide = (enabled: ExperimentalToolSet, allowExperimentalGuide: boolean) =>
   allowExperimentalGuide && enabled.has(GET_UPGRADE_GUIDE_TOOL);

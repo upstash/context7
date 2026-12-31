@@ -1,7 +1,12 @@
 import type { CallToolResult, McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { fetchLibraryCode, fetchLibraryDiff } from "./api.js";
-import { clientDeclaresTasks, createCodeTask, registerCodeTaskHandlers } from "./code-task.js";
+import {
+  clientDeclaresTasks,
+  createCodeTask,
+  registerCodeTaskHandlers,
+  reworded,
+} from "./code-task.js";
 import { maybeElicitAuthSignIn } from "./auth/auth-prompt.js";
 import { recordToolCallTelemetry } from "./auth-lifecycle-telemetry.js";
 import type { ALWAYS_LOAD_META } from "./constants.js";
@@ -41,6 +46,7 @@ import {
   type ContextResponse,
   type DiffRequest,
 } from "./types.js";
+import { asWritten, type Wording } from "./without-query-docs.js";
 
 // The source code tools. They follow the parameters of the Grep, Glob and Read tools that coding
 // agents already have, so agents use them like their own tools, on a repository's source at one
@@ -71,7 +77,7 @@ export const QUERY_NOT_A_PATTERN = `${GREP_CODE_TOOL} has no "query" argument. P
  * with -F, true or false: that is a grep, not a question. Several words without it would be
  * grepped as one regex and match nothing, so the tool answers with a correction instead.
  */
-function queryAsPattern(args: unknown, ctx: z.core.$RefinementCtx): unknown {
+function queryAsPattern(args: unknown, ctx: z.core.$RefinementCtx, wording: Wording): unknown {
   if (!args || typeof args !== "object") return args;
   const out: Record<string, unknown> = { ...(args as Record<string, unknown>) };
   // A client may still send `behavior` from a removed experimental grep-code schema.
@@ -93,7 +99,12 @@ function queryAsPattern(args: unknown, ctx: z.core.$RefinementCtx): unknown {
     out.pattern = query.trim();
     return out;
   }
-  ctx.addIssue({ code: "custom", message: QUERY_NOT_A_PATTERN, input: query, path: ["query"] });
+  ctx.addIssue({
+    code: "custom",
+    message: wording(QUERY_NOT_A_PATTERN),
+    input: query,
+    path: ["query"],
+  });
   return out;
 }
 
@@ -165,10 +176,10 @@ const SOURCE_BLOCK = /(<library-source>[\s\S]*?<\/library-source>)/;
  * Rewrites the hints of a /v2/code answer ("Next:" lines, corrections) into calls of these
  * tools. Library source between <library-source> tags is left as it is.
  */
-export function rewriteCodeHints(text: string): string {
+export function rewriteCodeHints(text: string, wording: Wording = asWritten): string {
   return text
     .split(SOURCE_BLOCK)
-    .map((part) => (part.startsWith("<library-source>") ? part : rewriteHintText(part)))
+    .map((part) => (part.startsWith("<library-source>") ? part : wording(rewriteHintText(part))))
     .join("");
 }
 
@@ -766,9 +777,12 @@ export function symbolRequest({
 }
 
 /** The tool result for an answer of /v2/code, for the tool call and for a completed task. */
-export function codeToolResult(response: ContextResponse): CallToolResult {
+export function codeToolResult(
+  response: ContextResponse,
+  wording: Wording = asWritten
+): CallToolResult {
   return {
-    content: [{ type: "text" as const, text: rewriteCodeHints(response.data) }],
+    content: [{ type: "text" as const, text: rewriteCodeHints(response.data, wording) }],
     // "Still indexing" is a normal answer: the agent answers from query-docs meanwhile.
     ...(response.outcome === "error" ? { isError: true } : {}),
   };
@@ -798,8 +812,10 @@ export function registerCodeTools(
    * Claude Code calls them before it has their schema, with wrong arguments (CTX7-4842).
    */
   toolMeta?: typeof ALWAYS_LOAD_META,
-  onRejected?: ReportRejectedCall
+  onRejected?: ReportRejectedCall,
+  wording: Wording = asWritten
 ): void {
+  const toResult = (response: ContextResponse) => codeToolResult(response, wording);
   const run = async (
     tool: CodeTool,
     input: object,
@@ -829,22 +845,24 @@ export function registerCodeTools(
       // Polls can reach any replica. Only the initial call has the original client arguments.
       if (task && notice) task.statusMessage = `${notice} ${task.statusMessage}`;
       // The SDK sends a tools/call result with a `resultType` as it is; its types do not model one.
-      if (task) return { resultType: "task", ...task } as unknown as CallToolResult;
+      if (task)
+        return { resultType: "task", ...reworded(task, wording) } as unknown as CallToolResult;
     }
-    const result = codeToolResult(response);
+    const result = toResult(response);
     if (notice && !result.isError) result.content.push({ type: "text", text: notice });
     return result;
   };
 
   // The Tasks extension's methods, only where tasks can be stored (see index.ts).
-  registerCodeTaskHandlers(server, getClientContext, codeToolResult);
+  registerCodeTaskHandlers(server, getClientContext, toResult, wording);
 
   server.registerTool(
     GREP_CODE_TOOL,
     {
       title: "Grep Repository Source Code",
       ...(toolMeta && { _meta: toolMeta }),
-      description: `Searches the contents of a repository's source files at one version (by default the one its Context7 docs describe, or the default branch head), like ripgrep on a checkout of that version. Use it first for how a library works inside, where an error message comes from, or the code itself. Use ${QUERY_DOCS_TOOL} for usage, setup, options and their defaults, and your own tools for files in the user's project.
+      description:
+        wording(`Searches the contents of a repository's source files at one version (by default the one its Context7 docs describe, or the default branch head), like ripgrep on a checkout of that version. Use it first for how a library works inside, where an error message comes from, or the code itself. Use ${QUERY_DOCS_TOOL} for usage, setup, options and their defaults, and your own tools for files in the user's project.
 
 - Full regex syntax (RE2: no lookaround or backreferences), e.g. "log.*Error" or "function\\\\s+\\\\w+". Escape literal braces and parentheses, or set -F
 - Search one identifier or one exact phrase, not several keywords; join alternatives with |
@@ -853,7 +871,7 @@ export function registerCodeTools(
 - output_mode: "content" shows matching lines (default), "files_with_matches" shows file paths, "count" shows match counts
 - A pattern that is a symbol name also lists where it is defined
 - Follow the "Next:" line of a result for the ${READ_CODE_TOOL} call to make next. Most questions need 1 to 4 calls; after 6, answer with what you found
-- ${THIRD_PARTY}`,
+- ${THIRD_PARTY}`),
       inputSchema: reportRejected(
         GREP_CODE_TOOL,
         z.preprocess(
@@ -861,7 +879,7 @@ export function registerCodeTools(
             clampNumbers({
               head_limit: HEAD_LIMIT,
               offset: [0, 10_000],
-            })(queryAsPattern(sourceArgs(args, ctx, GREP_CODE_TOOL), ctx)),
+            })(queryAsPattern(sourceArgs(args, ctx, GREP_CODE_TOOL), ctx, wording)),
           grepSchema
         ),
         onRejected
@@ -958,7 +976,8 @@ ${THIRD_PARTY}`,
 export function registerDiffCodeTool(
   server: McpServer,
   getClientContext: (toolCtx: ServerContext) => ClientContext,
-  onRejected?: ReportRejectedCall
+  onRejected?: ReportRejectedCall,
+  wording: Wording = asWritten
 ): void {
   server.registerTool(
     DIFF_CODE_TOOL,
@@ -985,7 +1004,8 @@ export function registerDiffCodeTool(
     async (input: z.infer<typeof diffSchema>, toolCtx) => {
       const ctx = getClientContext(toolCtx);
       return codeToolResult(
-        await recordedAnswer(server, ctx, fetchLibraryDiff(diffRequest(input), ctx))
+        await recordedAnswer(server, ctx, fetchLibraryDiff(diffRequest(input), ctx)),
+        wording
       );
     }
   );
