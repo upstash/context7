@@ -335,6 +335,7 @@ const SETUP_PICKER_ORDER: readonly (SetupAgent | "t3")[] = [
   "copilot",
   "vscode",
   "pi",
+  "grok",
   "devin",
   "gemini",
   "t3",
