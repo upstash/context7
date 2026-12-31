@@ -41,6 +41,44 @@ describe("@upstash/context7-tools-ai-sdk", () => {
     });
   });
 
+  describe("Tool cancellation", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    test.each(["resolveLibraryId", "queryDocs"])(
+      "%s stops retrying when cancelled",
+      async (name) => {
+        const controller = new AbortController();
+        const fetch = vi
+          .fn()
+          .mockImplementationOnce(async () => {
+            controller.abort();
+            return new Response(null, { status: 503 });
+          })
+          .mockResolvedValue(new Response(null, { status: 404 }));
+        vi.stubGlobal("fetch", fetch);
+
+        const config = { apiKey: "ctx7sk-test" };
+        const options = { toolCallId: "1", messages: [], abortSignal: controller.signal };
+        if (name === "resolveLibraryId") {
+          await resolveLibraryId(config).execute!(
+            { query: "routing", libraryName: "Next.js" },
+            options
+          );
+        } else {
+          await queryDocs(config).execute!(
+            { query: "routing", libraryId: "/vercel/next.js" },
+            options
+          );
+        }
+
+        expect(fetch).toHaveBeenCalledOnce();
+        expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
+      }
+    );
+  });
+
   describe("Tool usage with generateText", () => {
     test("resolveLibraryId tool should be called when searching for a library", async () => {
       const result = await generateText({
