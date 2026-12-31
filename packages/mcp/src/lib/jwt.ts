@@ -41,6 +41,7 @@ interface EntraConfig {
 
 const CONFIG_TTL_MS = 5 * 60 * 1000;
 const CONFIG_CACHE_MAX = 1000;
+const ENTRA_CONFIG_TIMEOUT_MS = 5_000;
 const configByAudience = new Map<string, { value: EntraConfig | null; expiresAt: number }>();
 
 function cacheEntraConfig(audience: string, value: EntraConfig | null, now: number) {
@@ -61,7 +62,8 @@ async function fetchEntraConfig(audience: string): Promise<EntraConfig | null> {
 
   try {
     const res = await fetch(
-      `${CONTEXT7_API_BASE_URL}/v2/entra/config/${encodeURIComponent(audience)}`
+      `${CONTEXT7_API_BASE_URL}/v2/entra/config/${encodeURIComponent(audience)}`,
+      { signal: AbortSignal.timeout(ENTRA_CONFIG_TIMEOUT_MS) }
     );
     if (res.ok) {
       const value = (await res.json()) as EntraConfig;
