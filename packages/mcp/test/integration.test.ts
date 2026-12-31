@@ -18,6 +18,7 @@ import {
   EXPERIMENTAL_INSTRUCTIONS,
   SERVER_INSTRUCTIONS,
   serverInstructions,
+  GUIDE_TOOL_SUMMARIES,
   TOOL_SUMMARIES,
 } from "../src/lib/server-instructions.js";
 import { MCP_TOOL_NAMES, QUERY_DOCS_TOOL, RESOLVE_LIBRARY_ID_TOOL } from "../src/lib/tool-names.js";
@@ -123,6 +124,8 @@ const teamSkillsUsageReports: {
 }[] = [];
 let stubServer: http.Server;
 let hostedShare = 50;
+/** The docs feedback percentage of the tool rollout that the stub answers. */
+let feedbackPercent = 0;
 let childEnv: Record<string, string>;
 let httpChild: ChildProcess;
 let httpUrl: string;
@@ -252,6 +255,17 @@ function startStubApi(): Promise<string> {
     if (apiPath === "/internal/mcp/lazy-auth") {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ hosted: hostedShare }));
+      return;
+    }
+    if (apiPath === "/internal/mcp/tool-rollout") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          version: String(feedbackPercent),
+          percents: { "submit-docs-feedback": feedbackPercent, "a-newer-tool": 100 },
+          excluded: [],
+        })
+      );
       return;
     }
     if (apiPath === "/internal/mcp/experimental-tools-snapshot") {
@@ -1151,28 +1165,54 @@ describe("experimental tools", () => {
       }
     );
 
-    test.each(["control", "treatment"] as const)(
-      "gives submit-docs-feedback and the source tools the %s arm's up-front loading hint",
-      async (arm) => {
-        // Behind tool search, agents often skip loading the feedback tool after query-docs, so
-        // both arms load it up front. They call the source tools before the schema is there.
-        const transport = new StreamableHTTPClientTransport(new URL(`${abUrl}?experimental=1`), {
-          requestInit: { headers: { Authorization: `Bearer ${keyFor(arm)}` } },
+    test("keeps callers with experimental tools out of the test", async () => {
+      const everyTool = new StreamableHTTPClientTransport(new URL(`${abUrl}?experimental=1`), {
+        requestInit: { headers: { Authorization: `Bearer ${keyFor("treatment")}` } },
+      });
+      for (const [transport, instructions, summaries] of [
+        [everyTool, EXPERIMENTAL_INSTRUCTIONS, GUIDE_TOOL_SUMMARIES],
+        [
+          keyTransport("ctx7sk-exp-code-9"),
+          serverInstructions({ codeTools: true }),
+          TOOL_SUMMARIES,
+        ],
+      ] as const) {
+        await withTransport(transport, async (client) => {
+          expect(client.getInstructions()).toBe(instructions);
+          const { tools } = await client.listTools();
+          expect(tools.find((tool) => tool.name === "query-docs")?.description).toContain(
+            summaries.queryDocs
+          );
+          requests.length = 0;
+          await client.callTool({
+            name: "resolve-library-id",
+            arguments: { query: "app router", libraryName: "Next.js" },
+          });
+          const apiCall = requests.find((request) => request.path === "/v2/libs/search");
+          expect(apiCall).toBeDefined();
+          expect(apiCall?.headers["x-context7-instructions-assertion"]).toBeUndefined();
         });
-        const tools = await withTransport(
-          transport,
-          async (client) => (await client.listTools()).tools
-        );
-        const alwaysLoad = (name: string) =>
-          tools.find((t) => t.name === name)?._meta?.["anthropic/alwaysLoad"];
-        for (const name of ["submit-docs-feedback", "grep-code", "glob-code", "read-code"]) {
-          expect(alwaysLoad(name), name).toBe(true);
-        }
-        for (const name of ["find-symbol", "get-upgrade-guide", "diff-code"]) {
-          expect(alwaysLoad(name), name).toBeUndefined();
-        }
       }
-    );
+    });
+
+    test("gives submit-docs-feedback and the source tools the up-front loading hint", async () => {
+      // Behind tool search, agents often skip loading the feedback tool after query-docs, and
+      // call the source tools before the schema is there.
+      const { tools } = await withTransport(
+        new StreamableHTTPClientTransport(new URL(`${abUrl}?experimental=1`), {
+          requestInit: { headers: { Authorization: "Bearer ctx7sk-ab-loading" } },
+        }),
+        (client) => client.listTools()
+      );
+      const alwaysLoad = (name: string) =>
+        tools.find((t) => t.name === name)?._meta?.["anthropic/alwaysLoad"];
+      for (const name of ["submit-docs-feedback", "grep-code", "glob-code", "read-code"]) {
+        expect(alwaysLoad(name), name).toBe(true);
+      }
+      for (const name of ["find-symbol", "get-upgrade-guide", "diff-code"]) {
+        expect(alwaysLoad(name), name).toBeUndefined();
+      }
+    });
 
     test("marks tools/list private while the test runs", async () => {
       expect(await toolsListCacheScope(keyTransport(keyFor("treatment")))).toBe("private");
@@ -1797,6 +1837,78 @@ describe("experimental tools", () => {
     expect(apiCall?.headers["x-context7-experimental"]).toBe("1");
   });
 
+  test("gives a tool by default to callers in its rollout", async () => {
+    feedbackPercent = 100;
+    const rollout = await startHttpChild({ port: 0 }).finally(() => (feedbackPercent = 0));
+    try {
+      requests.length = 0;
+      const key = "ctx7sk-no-tools-rollout";
+      const feedback = { libraryId: "/vercel/next.js", score: 5, comment: "Clear example." };
+      const names = await withClient(
+        rollout.url,
+        async (client) => {
+          expect(client.getInstructions()).toContain("Context7 uses it to fix its docs.");
+          expect(client.getInstructions()).not.toContain("turned on");
+          await client.callTool({ name: "submit-docs-feedback", arguments: feedback });
+          return (await client.listTools()).tools.map((tool) => tool.name);
+        },
+        key
+      );
+      expect(names).toContain("submit-docs-feedback");
+      expect(names).not.toContain("grep-code");
+      const sent = requests.find((request) => request.path === "/v2/feedback");
+      expect(decryptClientIpAssertion(String(sent?.headers["x-context7-default-tools"]))).toBe(
+        "submit-docs-feedback"
+      );
+      expect(sent?.headers["x-context7-experimental"]).toBeUndefined();
+
+      // The URL refuses the rollout, for callers without an account too.
+      expect(await toolNames(`${rollout.url}?experimental=0`)).not.toContain(
+        "submit-docs-feedback"
+      );
+
+      // A choice of the user's own wins, and its calls stay experimental.
+      requests.length = 0;
+      await withClient(
+        rollout.url,
+        (client) =>
+          client.callTool({
+            name: "query-docs",
+            arguments: { libraryId: "/vercel/next.js", query: "routing" },
+          }),
+        "ctx7sk-exp-all-5"
+      );
+      const call = requests.find((request) => request.path === "/v2/context");
+      expect(call?.headers["x-context7-experimental"]).toBe("1");
+      expect(call?.headers["x-context7-default-tools"]).toBeUndefined();
+    } finally {
+      rollout.child.kill();
+    }
+  });
+
+  test("marks an anonymous caller's list private while a rollout is active, also outside it", async () => {
+    const start = () =>
+      startHttpChild({ environment: { ...childEnv, MCP_AUTH_ENFORCEMENT: "observe" }, port: 0 });
+    const list = async (url: string) => ({
+      scope: await toolsListCacheScope(new StreamableHTTPClientTransport(new URL(url))),
+      names: await withTransport(new StreamableHTTPClientTransport(new URL(url)), async (client) =>
+        (await client.listTools()).tools.map((tool) => tool.name)
+      ),
+    });
+    const without = await start();
+    feedbackPercent = 100;
+    const active = await start().finally(() => (feedbackPercent = 0));
+    try {
+      expect((await list(without.url)).scope).toBe("public");
+      const outside = await list(`${active.url}?experimental=0`);
+      expect(outside.names).not.toContain("submit-docs-feedback");
+      expect(outside.scope).toBe("private");
+    } finally {
+      without.child.kill();
+      active.child.kill();
+    }
+  });
+
   test.each([undefined, "unknown-tool", "submit-docs-feedback"])(
     "keeps the feedback without attribution for tool %s",
     async (tool) => {
@@ -1845,6 +1957,17 @@ describe("experimental tools", () => {
       expect(apiCall?.headers.authorization).toBe("Bearer ctx7sk-local-test");
       expect(apiCall?.headers["x-context7-source"]).toBe("mcp-server");
       expect(apiCall?.headers["x-context7-experimental"]).toBe("1");
+    });
+
+    test("sends a query without outer spaces, and none when it is not given or blank", async () => {
+      await callGuide({ fromVersion: "14", query: " cookies(), middleware.ts " });
+      await callGuide({ fromVersion: "14", query: " " });
+      await callGuide({ fromVersion: "14" });
+
+      const queries = requests
+        .filter((request) => request.path === "/v2/version-upgrade-guide")
+        .map((request) => request.query.get("query"));
+      expect(queries).toEqual(["cookies(), middleware.ts", null, null]);
     });
 
     test("omits toVersion when not given", async () => {
@@ -3965,8 +4088,8 @@ describe("code tools", () => {
       expect(inverted.query?.get("invert_match")).toBe("true");
       for (const key of ["path", "paths"]) {
         const paths = await sent(client, "grep-code", { ...target, [key]: ["lib", "docs/"] });
-        expect(paths.query?.get("path")).toBeNull();
-        expect(paths.query?.getAll("glob")).toEqual(["{lib,lib/**}", "{docs,docs/**}"]);
+        expect(paths.query?.getAll("path")).toEqual(["lib", "docs/"]);
+        expect(paths.query?.getAll("glob")).toEqual([]);
       }
 
       const glob = await sent(client, "glob-code", {

@@ -76,7 +76,8 @@ export type CodeRequest = {
   fixed_strings?: boolean;
   ignore_case?: boolean;
   glob?: string | string[];
-  path?: string;
+  /** Several paths only for grep: the API searches each and names the missing ones. */
+  path?: string | string[];
   context?: number;
   before_context?: number;
   after_context?: number;
@@ -157,6 +158,12 @@ export interface ClientContext {
    * `X-Context7-Code-Tools: 1` too.
    */
   experimentalTools?: ExperimentalToolSet;
+  /**
+   * True when `experimentalTools` comes from the rollout (tool-rollout.ts), not from a choice.
+   * Sent sealed as `X-Context7-Default-Tools` with the tool names, in place of `X-Context7-Experimental`,
+   * so the app can tell the two groups apart.
+   */
+  toolsByDefault?: boolean;
   /** The caller's arm in the server instructions A/B test; sent on API calls (see encryption.ts). */
   instructionsArm?: InstructionsArm;
   /** The caller in its teamspace (`teamMemberOf`), whose skills are served next to context7-mcp. */

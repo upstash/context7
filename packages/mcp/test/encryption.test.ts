@@ -59,6 +59,20 @@ describe("generateHeaders", () => {
     expect(code["X-Context7-Code-Tools"]).toBe("1");
   });
 
+  test("marks a caller with tools from the rollout apart from experimental use", () => {
+    const context = {
+      experimentalTools: new Set(["code-tools", "submit-docs-feedback"] as const),
+      toolsByDefault: true,
+    };
+    process.env.MCP_CLIENT_IP_ASSERTION_KEY = KEY;
+    const headers = generateHeaders(context);
+    delete process.env.MCP_CLIENT_IP_ASSERTION_KEY;
+    expect(headers["X-Context7-Default-Tools"]).toMatch(/^t1:\d+:[0-9a-f]{24}:[0-9a-f]+$/);
+    expect(headers["X-Context7-Experimental"]).toBeUndefined();
+    // Never in plain text: the app would not count it.
+    expect(generateHeaders(context)["X-Context7-Default-Tools"]).toBeUndefined();
+  });
+
   test("sends the client's conversation ID only when there is one", () => {
     expect(generateHeaders({})["X-Context7-Conversation-Id"]).toBeUndefined();
     expect(generateHeaders({ conversationId: "conv_1" })["X-Context7-Conversation-Id"]).toBe(

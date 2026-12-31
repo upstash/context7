@@ -24,7 +24,7 @@ import {
   normalizeMcpMethodName,
   normalizeMcpToolName,
 } from "../src/lib/mcp-telemetry.js";
-import { classifyUpstreamError } from "../src/lib/telemetry.js";
+import { classifyUpstreamError } from "../src/lib/upstream-errors.js";
 import { clientNameLabel } from "../src/lib/utils.js";
 import { embeddedPrometheusIsEnabled, telemetryIsDisabled } from "../src/lib/telemetry-config.js";
 

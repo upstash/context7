@@ -152,7 +152,13 @@ export function generateHeaders(context: ClientContext): Record<string, string> 
     headers["X-Context7-Transport"] = context.transport;
   }
   if (context.experimentalTools?.size) {
-    headers["X-Context7-Experimental"] = "1";
+    if (context.toolsByDefault) {
+      // Sealed (tag `t1`), so the app counts only callers this server put in a rollout.
+      const assertion = sealMcpAssertion("t1", [...context.experimentalTools].join(","));
+      if (assertion) headers["X-Context7-Default-Tools"] = assertion;
+    } else {
+      headers["X-Context7-Experimental"] = "1";
+    }
   }
   // Tells the app the agent has the code tools, so a query-docs answer can point at them.
   if (context.experimentalTools?.has(CODE_TOOLS)) {

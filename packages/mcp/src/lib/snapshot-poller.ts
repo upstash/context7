@@ -98,6 +98,8 @@ export function createSnapshotPoller<T extends { version: string }>(options: {
   /** The assertion plaintext the route expects. */
   subject: string;
   parse: (body: unknown) => T;
+  /** The snapshot of an app without the route yet (404), so the poll keeps its normal interval. */
+  missing?: T;
 }): SnapshotPoller<T> {
   let enabled = false;
   let current: T | undefined;
@@ -116,7 +118,9 @@ export function createSnapshotPoller<T extends { version: string }>(options: {
           "If-None-Match": `"${current.version}"`,
         },
       });
-      if (response.status !== 204 && response.status !== 304) {
+      if (response.status === 404 && options.missing) {
+        current = options.missing;
+      } else if (response.status !== 204 && response.status !== 304) {
         if (!response.ok) throw new Error(`the Context7 API answered HTTP ${response.status}`);
         current = options.parse(await response.json());
       }

@@ -23,6 +23,7 @@ import { Agent, ProxyAgent, setGlobalDispatcher } from "undici";
 import { CONTEXT7_API_BASE_URL } from "./constants.js";
 import { readFileSync } from "fs";
 import tls from "tls";
+import { classifyUpstreamError } from "./upstream-errors.js";
 import { observeUpstreamRequest, recordCodeRequest } from "./telemetry-runtime.js";
 import type { CodeRequestObservation, UpstreamOperation } from "./telemetry-contracts.js";
 import {
@@ -42,6 +43,32 @@ const API_TIMEOUT_MS = 60_000;
 
 const EXPIRED_SIGN_IN_MESSAGE =
   "Your Context7 sign-in expired. Retry the request so your MCP client can refresh the sign-in.";
+
+const REQUEST_FAILED_REASONS: Record<ReturnType<typeof classifyUpstreamError>, string> = {
+  timeout: "the Context7 API did not answer in time",
+  cancelled: "the Context7 API did not answer in time",
+  network_error: "the Context7 API could not be reached",
+  response_error: "the Context7 API returned an invalid response",
+};
+
+/**
+ * The agent's text for a Context7 API call that got no usable answer: what failed, why, and what
+ * to do next. The raw exception (such as "TypeError: fetch failed") goes to the server log only:
+ * it tells the agent nothing it can act on, and it is not text that the server wrote.
+ */
+export function requestFailedMessage(
+  action: string,
+  error: unknown,
+  nextStep = "Please try again later."
+): string {
+  console.error(`${action}:`, error);
+  const failure = classifyUpstreamError(
+    error,
+    undefined,
+    error instanceof SyntaxError ? "response_error" : "network_error"
+  );
+  return `${action} failed: ${REQUEST_FAILED_REASONS[failure]}. ${nextStep}`;
+}
 
 /** What an experimental tool shows the agent, and the outcome its telemetry records. */
 export type ToolAnswer = { text: string; outcome: ToolCallOutcome };
@@ -220,8 +247,7 @@ export async function searchLibraries(
       { abortSignal }
     );
   } catch (error) {
-    const errorMessage = `Error searching libraries: ${error}`;
-    console.error(errorMessage);
+    const errorMessage = requestFailedMessage("Searching libraries", error);
     return { results: [], error: errorMessage };
   }
 }
@@ -264,8 +290,7 @@ export async function submitDocsFeedback(
       { abortSignal }
     );
   } catch (error) {
-    const errorMessage = `Error sending feedback. Please try again later. ${error}`;
-    console.error(errorMessage);
+    const errorMessage = requestFailedMessage("Sending feedback", error);
     return { text: errorMessage, outcome: "error" };
   }
 }
@@ -479,7 +504,7 @@ export async function fetchLibraryCode(
   if (request.fixed_strings) params.set("fixed_strings", "true");
   if (request.ignore_case) params.set("ignore_case", "true");
   for (const glob of [request.glob ?? []].flat()) params.append("glob", glob);
-  if (request.path) params.set("path", request.path);
+  for (const path of [request.path ?? []].flat()) if (path) params.append("path", path);
   if (request.context !== undefined) params.set("context", String(request.context));
   if (request.before_context !== undefined)
     params.set("before_context", String(request.before_context));
@@ -570,8 +595,11 @@ async function fetchCodeApi(
 
 /** A request to the code API that got no answer: a timeout or a network error. */
 function codeRequestFailed(error: unknown): ContextResponse {
-  const errorMessage = `Error querying library source code: ${error}. Do not retry now: answer from query-docs.`;
-  console.error(errorMessage);
+  const errorMessage = requestFailedMessage(
+    "Querying library source code",
+    error,
+    "Do not retry now: answer from query-docs."
+  );
   return { data: errorMessage, outcome: "error", transient: true };
 }
 
@@ -722,7 +750,7 @@ export function upgradeGuideAnswer(
 
 /**
  * Fetches the upgrade guide for a library between two versions
- * @param request The library ID, the versions to upgrade from and to, and the page of the guide
+ * @param request The library ID, the versions to upgrade from and to, and what to search for or the page of the guide
  * @param context Client context including IP, API key, and client info
  * @returns The guide, a note to call again while it is prepared, or an error
  */
@@ -738,6 +766,8 @@ export async function fetchUpgradeGuide(
     // Always sent, so the app can tell a client that pages from one that predates paging
     // (CTX7-3607). The app reads `page` from the deploy that ships paging: deploy it first.
     url.searchParams.set("page", String(request.page ?? 1));
+    // An app without guide search ignores `query` and answers with the page.
+    if (request.query) url.searchParams.set("query", request.query);
 
     const headers = generateHeaders(context);
     const abortSignal = AbortSignal.timeout(API_TIMEOUT_MS);
@@ -790,8 +820,7 @@ export async function fetchUpgradeGuide(
       { abortSignal }
     );
   } catch (error) {
-    const errorMessage = `Error fetching the upgrade guide. Please try again later. ${error}`;
-    console.error(errorMessage);
+    const errorMessage = requestFailedMessage("Fetching the upgrade guide", error);
     return { text: errorMessage, outcome: "error" };
   }
 }
@@ -839,8 +868,7 @@ export async function fetchLibraryContext(
       { abortSignal }
     );
   } catch (error) {
-    const errorMessage = `Error fetching library context. Please try again later. ${error}`;
-    console.error(errorMessage);
+    const errorMessage = requestFailedMessage("Fetching library context", error);
     return { data: errorMessage, outcome: "error" };
   }
 }
