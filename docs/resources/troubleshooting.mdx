@@ -300,9 +300,9 @@ Add proxy directly to your MCP configuration:
 }
 ```
 
-Both lowercase and uppercase environment variables are supported.
+Both lowercase and uppercase environment variables are supported. The server connects directly to the hosts in `NO_PROXY`, and to `localhost`, `127.0.0.1` and `[::1]`.
 
-The `ctx7` CLI reads the same variables, and also honors `NO_PROXY`. See [CLI proxy settings](/clients/cli#proxy).
+The `ctx7` CLI reads the same variables. See [CLI proxy settings](/clients/cli#proxy).
 
 <Tip>
   After updating proxy settings, run `curl https://mcp.context7.com/ping` to confirm outbound
