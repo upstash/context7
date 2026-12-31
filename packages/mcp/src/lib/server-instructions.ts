@@ -18,11 +18,11 @@ import {
  * Codex shows only the first line of a deferred server's instructions, cut at 250 characters, so
  * this line says when to call and when to skip. The skip clause stays on the same line: without
  * it, Codex called on reviews and concept questions, because it never sees the list below.
- * In the hosted A/B test (instructions-v2-2) a line like this (`GUIDE_FIRST_LINE`) raised the
- * share of Codex users with a docs query from 17.1% to 33.3%.
+ * It asks for a lookup only when the agent is not sure or a version is named. A line that asked
+ * before all library code (instructions-v7-50pct) did not lower the number of Codex calls.
  */
 export const CODEX_FIRST_LINE =
-  "Call Context7 for docs BEFORE you write code that uses, or answer a question about, a library, SDK, API, CLI, app, server, or cloud service, and BEFORE you open the web for its docs. Skip it for everyday use you know, concepts, and pasted docs.";
+  "Call Context7 for docs of a library, SDK, API, CLI, app, server, or cloud service when you are not sure of a detail or a version is named, and BEFORE you open the web for its docs. Skip it for everyday use you know, concepts, and pasted docs.";
 
 /** The first line of the experimental guides. Their texts were tested with it. */
 const GUIDE_FIRST_LINE =
@@ -46,19 +46,20 @@ export const CODEX_FIRST_LINE_LIMIT = 250;
 
 /**
  * Server instructions that MCP clients add to the agent's system prompt.
- * The call rule is direct on purpose: with softer wording, agents answer library
- * questions from memory. Agents also went to the web for apps, servers and tools, because they
- * did not count them as libraries, so the text names those kinds. The one exception and the
- * "Do not call" list keep lookups out of routine work. It names no libraries, so it works the
- * same for every user.
- * In the hosted A/B test (instructions-v6-50pct) this text raised useful docs queries by 24% and
- * cut needless ones by 17%, against the text before it.
+ * The call rule is soft on purpose: agents called for things they already knew, and those calls
+ * cost users tokens. The "Always call" list names the cases that agents often get wrong from
+ * memory. Agents also went to the web for apps, servers and tools, because they did not count
+ * them as libraries, so the text names those kinds. It names no libraries, so it works the same
+ * for every user.
+ * In the hosted A/B test (instructions-v8-50pct, first 19 hours) this text cut Context7 calls by
+ * 19% and needless docs queries by 46%, against the text before it. Useful docs queries from
+ * Claude Code fell by 13%.
  * Keep it short: Claude Code cuts server instructions after 2048 characters, and a
  * short text also works better with GPT-based agents that get it as a rule file.
  */
 export const SERVER_INSTRUCTIONS = `${CODEX_FIRST_LINE}
 
-You MUST call Context7 BEFORE you write ANY code, configuration, or command that uses a library or tool, and BEFORE you state a fact about one: its API, options, defaults, limits, versions, or supported features. Your training data can be out of date.
+Call Context7 when you are not sure of a detail of a library or tool: its API, options, defaults, limits, versions, or supported features. Do not guess. For the rest, trust what you know.
 
 Context7 also has docs for apps, self-hosted servers, developer tools, AI agents, and small or new projects. Call it before you search the web or open a docs site or repository, and use the web only for the rest.
 
