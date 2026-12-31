@@ -592,14 +592,8 @@ export function registerDocsCommands(program: Command): void {
       "<libraryId>",
       "Context7 library ID of a Git repository, with an optional tag (e.g., /vercel/next.js or /colinhacks/zod/v3.24.2)"
     )
-    .argument(
-      "[pattern]",
-      "A regex, a question for --op behavior, or a symbol for --op definition/references/implementations/read"
-    )
-    .option(
-      "--op <operation>",
-      `grep (default), behavior, definition, references, implementations, outline, read or list`
-    )
+    .argument("[pattern]", "A regex, or a symbol for --op definition/references/read")
+    .option("--op <operation>", "grep (default), definition, references, outline, read or list")
     .option("-F, --fixed-strings", "Treat the pattern as plain text")
     .option("-i, --ignore-case", "Case-insensitive search")
     .option(
@@ -615,11 +609,11 @@ export function registerDocsCommands(program: Command): void {
     .option("-c, --count", "Print the number of matches per file")
     .option(
       "--path <path>",
-      "A folder or file of the library; for --op read, a file with #L10-L40; for definition or implementations, a file that defines or uses the symbol, optionally with #L40"
+      "A folder or file of the library; for --op read, a file with #L10-L40; for definition, a file that defines or uses the symbol, optionally with #L40"
     )
     .option(
       "--head-limit <n>",
-      "Maximum results, 1 to 500 (default: 20; behavior 3 (max 5), implementations 20 (max 50), definition 10, outline 50, list 100)"
+      "Maximum results, 1 to 500 (default: 20; definition 10, outline 50, list 100)"
     )
     .option(
       "--offset <n>",
@@ -628,7 +622,7 @@ export function registerDocsCommands(program: Command): void {
     .option("--json", "Output as JSON")
     .option(
       "--tag <tag>",
-      "A git tag or commit of the library, e.g. v3.24.2 (default: the docs commit)"
+      "A git tag or commit of the library, e.g. v3.24.2 (default: the newest release or the default branch; a private library: the docs commit)"
     )
     .description("Search and read a library's source code at a version, like ripgrep")
     .action(async (libraryId: string, pattern: string | undefined, options: CodeCommandOptions) => {

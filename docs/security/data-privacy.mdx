@@ -29,6 +29,8 @@ When you use Context7 through an MCP client, the AI assistant (not the user dire
 - An experimental tools flag, when you turned on at least one experimental tool
 - The names of the experimental tools that are [on by default](/howto/experimental-tools#on-by-default-for-some-users) for you, when there are any
 - Documentation feedback, when that experimental tool is on: the library, a score, a short comment that your AI assistant writes about the docs, and optionally the query, the tool it rates and the kind of issue
+- Source code tool inputs, when those experimental tools are on: the repository, the version, and the search pattern, path, glob or symbol that your AI assistant writes. The tools read the library's source, not your local files
+- Upgrade guide inputs, when that experimental tool is on: the library, the two versions, and optionally what to find in the guide
 - Transport type (`stdio` or `http`)
 - Client IP address, sent as a short-lived authenticated AES-256-GCM assertion by hosted HTTP deployments (for rate limiting)
 
@@ -55,6 +57,15 @@ Context7 stores MCP-formulated queries anonymously and uses them to measure and 
 [Documentation feedback](/howto/experimental-tools#documentation-feedback) is an experimental tool that lets your AI assistant rate the docs it used. You can turn it on, and on the remote server it can also be on by default for some users, including users without an account. The tool asks the assistant to describe the result in its own words and not to quote you. Context7 uses the feedback to find and fix gaps in documentation, and does not store the query or the comment for private libraries and Enterprise teamspaces.
 
 To opt out of tools that are on by default, turn off **Allow experimental tools by default** in the dashboard, or add `experimental=0` to the server URL if you have no account.
+
+### Source Code Tools
+
+The [source code tools](/howto/experimental-tools#source-code-search) are experimental tools that search and read an index of a library's source code.
+
+- **Public repositories**: Context7 indexes the source of public Git repositories.
+- **Private repositories**: Context7 does not index the source by default. An Owner or Admin can turn on **Let agents search the source code** for one library in [Library Owners](/library-owners). Only callers who can read the library in Context7 can search its source. When the switch is turned off, or the library is deleted, Context7 deletes the indexed source within a day.
+- **Credentials**: Context7 replaces text that looks like a credential before it stores the source. This check cannot find every secret, so do not keep secrets in a repository.
+- **Logs**: Context7 logs source code calls to operate and improve the tools. For Enterprise teamspaces, the logs do not contain the search pattern, path or glob.
 
 ### Enterprise Controls
 
@@ -111,22 +122,21 @@ Restrict which libraries are accessible to your teamspace. You can choose betwee
 
 ### Data Storage
 
-**Context7 does not store your source files.**
-
-- We only index and store **documentation** and **code examples** from repositories
-- Your code, and source files are not stored or shared
-- All indexed content is stored in a secure vector database optimized for retrieval
+**Context7 does not index the files on your machine.** It indexes public sources, and the private sources that your teamspace adds.
 
 **What we store:**
 
 - Library documentation
 - Code examples from documentation
+- Source code of public Git repositories, for the [source code tools](/howto/experimental-tools#source-code-search)
+- Source code of a private repository, only when an Owner or Admin turns on source code search for that library
 - Metadata about indexed libraries
 - Queries formulated by the MCP client, used for benchmarking (not stored for Enterprise teamspaces)
 
 **What we don't store:**
 
-- Your source code
+- The source code of your private repositories, unless source code search is on for them
+- The code and files your AI assistant works on
 - Your original prompts or conversations
 - Your conversations with AI assistants
 

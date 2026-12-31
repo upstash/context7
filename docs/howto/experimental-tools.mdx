@@ -5,7 +5,18 @@ description: Turn on experimental Context7 MCP tools, such as documentation feed
 
 Experimental tools are Context7 MCP tools that are still in development. They are off by default, but we can turn one on for [some users](#on-by-default-for-some-users). They can change or be removed without notice.
 
-The dashboard's **Tools** tab lets you turn on [documentation feedback](#documentation-feedback), [upgrade guides](#upgrade-guides) and [source code search](#source-code-search) as they become available. [Source code diff](#source-code-diff) comes with **All experimental tools** or a [flag](#for-every-tool-at-once).
+| Dashboard switch | MCP tools | Use it to | Local server version | CLI command |
+| --- | --- | --- | --- | --- |
+| **Source search tools** | `grep-code`, `glob-code`, `read-code`, `find-symbol` | [Search and read a library's source code](#source-code-search) | 4.7.3 or later | `ctx7 code` |
+| **Compare source versions** | `diff-code`, and the source search tools | [See what changed in the source between two versions](#source-code-diff) | 4.9.10 or later | `ctx7 diff` |
+| **Upgrade guides** | `get-upgrade-guide` | [Upgrade a library from one version to another](#upgrade-guides) | 4.6.0 or later | `ctx7 get-upgrade-guide` |
+| **Docs feedback** | `submit-docs-feedback` | [Let your agent rate the docs it used](#documentation-feedback) | 4.5.0 or later | None |
+
+These tools work with hosted Context7 only. On-premise deployments do not have them.
+
+### Cost and limits
+
+While these tools are experimental, their calls do not count toward your plan's [monthly API calls](/plans-pricing). Separate rate limits apply to source code calls and to new upgrade guides. When you reach one, the tool says when to try again.
 
 ## Turn them on
 
@@ -14,7 +25,7 @@ The dashboard's **Tools** tab lets you turn on [documentation feedback](#documen
 1. Open the **Tools** tab of the [Context7 dashboard](https://context7.com/dashboard).
 2. Turn on **All experimental tools**, or turn on only the tools that you want.
 
-![Tools tab of the dashboard, with the core tools always on, the All experimental tools switch and one switch per experimental tool](/images/howto/experimental-tools/mcp-tools-card.png)
+![Tools tab of the dashboard, with the core tools always on, the All experimental tools switch and one switch for each group of experimental tools](/images/howto/experimental-tools/mcp-tools-card.png)
 
 **All experimental tools** also turns on the experimental tools that we add later. The core tools, `resolve-library-id` and `query-docs`, are always on.
 
@@ -144,7 +155,7 @@ When releases in the range had no notes, or have not been read yet, page 1 says 
 
 The first request for a pair of versions can take a few minutes while Context7 prepares the guide; a guide is served only once it is complete. The tool then tells the agent when to call again. The number of new guides that can be started each day is limited, with a higher limit when you use an API key. Past it, the tool says when to ask again, and the agent uses `query-docs` meanwhile. If a guide cannot be prepared, the tool says so and the agent uses `query-docs` instead. After a wait from minutes to a day, depending on why it failed, a new request prepares the guide again; the tool's answer says when to ask. If the guide cannot be read in time, the tool asks the agent to call again in about a minute and to use `query-docs` meanwhile.
 
-Guides are prepared for about 100 of the most used libraries. For any other library the tool answers that its guide is not prepared yet. The tool needs `@upstash/context7-mcp` 4.6.0 or later; reading the pages after the first needs 4.7.0 or later, and `query` needs 4.10.0 or later.
+Guides are prepared for about 100 of the most used libraries. For any other library the tool answers that its guide is not prepared yet. The tool needs `@upstash/context7-mcp` 4.6.0 or later; reading the pages after the first needs 4.7.0 or later, and `query` needs 4.9.21 or later.
 
 A guide is served only to a caller who may read the library, as its documentation is. A library that is blocked, or one your teamspace's source policies exclude, is refused. A private library your teamspace cannot read answers the same as a library with no guide. When Context7 cannot check your access, the tool tells the agent to call again in a minute and to use `query-docs` meanwhile.
 
@@ -152,14 +163,55 @@ Without the MCP server, the `ctx7 get-upgrade-guide` command returns the same gu
 
 ## Source code search
 
-With source code search on, the server lists 4 tools: `grep-code`, `glob-code`, `read-code` and `find-symbol`. `resolve-library-id` marks the libraries whose source they can search with `Source code: searchable with grep-code, glob-code and read-code`. The agent uses them for how a library works inside, where an error message comes from, or the code itself. For usage, setup and options it uses `query-docs`. They search and read the library's source at the commit its docs describe. They also read any public GitHub repository that has no Context7 library, at its default branch head.
+With source code search on, the server lists 4 tools: `grep-code`, `glob-code`, `read-code` and `find-symbol`. `resolve-library-id` marks the libraries whose source they can search with `Source code: searchable with grep-code, glob-code and read-code`. The agent uses them for how a library works inside, where an error message comes from, or the code itself. For usage, setup and options it uses `query-docs`. They also read any public GitHub repository that has no Context7 library.
+
+You do not need to name the tools. Ask about the source, and name the repository or the version when it matters:
+
+```txt
+Where does Zod create the "Invalid input" error message? use context7
+```
+
+```txt
+How does Hono's compose function handle a second call to next()? Check the source of v4.7.2. use context7
+```
+
+### Which version it reads
+
+Without a `version`, the tools read:
+
+- **Public library**: usually the head of the default branch when Context7 last indexed it. For some libraries, the newest release.
+- **Private library**: the commit its docs were built from.
+- **Public GitHub repository with no Context7 library**: the head of the default branch when Context7 last indexed it.
+
+So the source can be newer than the version your project uses. Pass your installed version as `version` to read that release. The first line of each answer names the version, the commit and its date.
+
+### Which files it covers
+
+Context7 indexes the text files of the repository. It leaves out some files, such as generated files, lockfiles, large files and files in excluded folders. `glob-code` marks these files with the reason, and `grep-code` says how many files in the searched scope are not indexed. If a search finds nothing, check this before you conclude that the code does not exist.
+
+Context7 replaces text that looks like a credential with `[REDACTED SECRET]` before it stores the source. The answers put the source between `<library-source>` tags and tell the agent to treat it as data, not as instructions.
+
+### Private repositories
+
+The tools search a private repository only when an Owner or Admin of its teamspace turns this on for that library:
+
+1. Open the library in [Library Owners](/library-owners).
+2. Open **Settings** and go to the **Advanced** section.
+3. Turn on **Let agents search the source code**. It is off by default.
+4. Refresh the library's main version. Context7 then indexes its source, and also the source of the existing versions in the docs.
+
+Source search works for repositories on github.com, gitlab.com and bitbucket.org. For a repository on another host, such as a self-hosted Git server, the switch has no effect and the tools answer that source search is not available.
+
+Only callers who can read the library in Context7 can search its source. When you turn the switch off, Context7 deletes the indexed source within a day. See [Data Privacy](/security/data-privacy#source-code-tools).
+
+### Tool reference
 
 All four tools accept `repo` and `version`. They reject unsupported fields and conflicting selectors before sending a request. For example, `grep-code` has no `exclude` field: use `glob` with a leading `!`, such as `!**/*.test.ts`.
 
 | Field | Description |
 | --- | --- |
 | `repo` | A public GitHub repository as `owner/repo` or its URL, such as `colinhacks/zod` or `https://github.com/colinhacks/zod`, or a Context7 library ID built from a Git repository. `/websites/...` and `/llmstxt/...` libraries have no source. A library ID that was redirected is followed to the library it now points to. The older name `libraryId` still works |
-| `version` | A git tag, such as `v3.24.2`, optional. Without it, or with `latest`, the library's newest release, or the commit the docs were built from when the library has no such release; for a repository with no Context7 library, its default branch head. A `/tree/<ref>` URL in `repo` gives its ref as the version. A tag that is not a docs version is indexed on first use. A scoped package's release tag starts with `@`, such as `@biomejs/biome@2.6.10`. On a public GitHub repository, 7 to 11 digits of a commit hash, such as `5616c73`, are resolved to the full commit; a hash GitHub does not resolve, or one that names more than one commit, answers `404 version_not_found`, and when GitHub cannot be asked the tools answer `503 code_search_unavailable` |
+| `version` | A git tag, such as `v3.24.2`, optional. Without it, or with `latest`, see [Which version it reads](#which-version-it-reads). A `/tree/<ref>` URL in `repo` gives its ref as the version. A tag that is not a docs version is indexed on first use. A scoped package's release tag starts with `@`, such as `@biomejs/biome@2.6.10`. On a public GitHub repository, 7 to 11 digits of a commit hash, such as `5616c73`, are resolved to the full commit; a hash GitHub does not resolve, or one that names more than one commit, answers `404 version_not_found`, and when GitHub cannot be asked the tools answer `503 code_search_unavailable` |
 
 Use one revision per request. You can also specify `version` as `tag`, `libraryVersion`, `commit`, `revision`, `ref` or `sha`. These values must agree with each other and with any revision in the repository URL. For example, a GitHub URL ending in `/tree/main` conflicts with `version: "v2"`. For a ref containing a slash, use `repo: "owner/repo"` and `version: "release/v1"`. The tools reject ambiguous URLs such as `/tree/release/v1`.
 
@@ -167,8 +219,8 @@ Each tool also accepts the following fields.
 
 | Tool | What it does | Fields |
 | --- | --- | --- |
-| `grep-code` | Searches file contents, like ripgrep | `pattern` (a regex), `path`, `glob`, `type` (such as `ts` or `py`), `output_mode` (`content`, `files_with_matches` or `count`), `include_owner` (`true` shows the enclosing declaration when available. Use only in `content` mode.), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `-o` (only the matching text), `-v` (the lines that do not match), `multiline`, `head_limit`, `offset` |
-| `glob-code` | Finds files by name. With `path` and no `pattern`, lists the files and folders of that folder | `pattern` (a glob such as `**/*client*.ts`), `path`, `head_limit`, `offset` |
+| `grep-code` | Searches file contents, like ripgrep | `pattern` (a regex), `path`, `glob`, `type` (such as `ts` or `py`), `output_mode` (`content`, `files_with_matches` or `count`), `include_owner` (`true` shows the enclosing declaration when available. Use only in `content` mode.), `-A`, `-B`, `-C`, `-i`, `-F`, `-w`, `-o` (only the matching text), `-v` (the lines that do not match), `multiline`, `head_limit` (20 by default), `offset` |
+| `glob-code` | Finds files by name. With `path` and no `pattern`, lists the files and folders of that folder | `pattern` (a glob such as `**/*client*.ts`), `path`, `head_limit` (100 by default), `offset` |
 | `read-code` | Reads numbered lines of a file | `file_path`, `offset` (the first line, starting at 1), `limit` (the number of lines, up to 200 per page). A read without a line range also stops at 8,000 characters |
 | `find-symbol` | Finds where a symbol is defined (`definition`), where it is used (`references`), or the symbols of a file or the library's exported API (`outline`) | `operation`, `symbol`, `path`, `at`, `scope`, `target`, `glob`, `output_mode`, `head_limit`, `offset` |
 
@@ -182,13 +234,13 @@ You can also paste a location such as `src/client.ts:10-20` or `src/client.ts#L1
 
 Use positive whole numbers for `offset` and `limit` in `read-code`. Decimal strings such as `"10"` also work. For compatibility, `offset: 0` starts at line 1 and empty strings count as omitted fields. The tool rejects negative numbers, fractions, `limit: 0` and an `offset` that conflicts with the line in `file_path`. For longer reads, follow the next page hint to keep the original end line.
 
-A library's source follows its docs, so when the docs stop updating, the indexed commit stops too. When the answer is the default branch's code (the library has no release, or you name the branch) and both that commit and the docs are over 30 days old, the answer says so, with a note after the header such as `Note: this code is 425 days old (docs last updated 2025-09-12). Newer commits on main are not indexed, so recent changes are missing. Check the repository or query-docs for anything newer.` A release, a pinned commit, or a version whose docs are unknown or recent gets no note. With `ctx7 code --json`, the same case adds a `stale` object with `commitAgeDays`, `docsUpdatedAt` and, when known, `branch`.
+The source of a private library follows its docs, so when the docs stop updating, the indexed commit stops too. When both that commit and the docs are over 30 days old, the answer says so, with a note after the header such as `Note: this code is 425 days old (docs last updated 2025-09-12). Newer commits on main are not indexed, so recent changes are missing. Check the repository or query-docs for anything newer.` A release, a pinned commit, or a version whose docs are unknown or recent gets no note. With `ctx7 code --json`, the same case adds a `stale` object with `commitAgeDays`, `docsUpdatedAt` and, when known, `branch`.
 
 A `grep-code` pattern matches the exact text of one line, so to search several words give them as `a|b`. When a pattern of plain words, such as `kafka consumer group rebalance`, matches no line, `grep-code` returns the lines that match any of its words and says so first. A `grep-code` result ends with a `Next:` line that names the `read-code` call to make next. While a library's source is being indexed, a call waits up to 25 seconds, which is enough for most first indexes. If the index is still not done, a client that supports [MCP Tasks](https://modelcontextprotocol.io/extensions/tasks/overview), such as Claude Code, gets a task: the client checks it in the background, the agent keeps working, and the real result arrives when the index is done, for up to 30 minutes. Other clients are told to answer from `query-docs` now. Only if they still need the source, they call again after the wait the server names, for as long as the server says. A first index usually takes less than a minute, and longer for a very large repository or when many repositories wait to be indexed. This also applies to a version tag indexed on first use. A content page also ends at about 40 KB of match lines and context, rather than only at `head_limit`; the result then says `more results` with the `offset` of the next page, and that page starts at the first match the cutoff left out. When the source code store does not answer within 25 seconds, the tools say that source code search is busy and the agent answers from `query-docs` instead; the API returns `503 code_search_unavailable`.
 
 For short or symbol-only patterns, narrow the search with `path` or `glob` if the result says it searched only the best-ranked chunks. The “at least” count is a lower bound. Use the next `offset` to page through results limited by `head_limit`.
 
-When a `grep-code` pattern is a file path, such as `src/a.go#L10-L40`, `src/a.ts:12` or a pasted `read:` hint, it answers with that file's lines and says it read the pattern as a file. If that file is not in the source, the no-match hint says to read it with `read-code` and that path. A pattern counts as a file path only with a `read:` prefix, a line range, or a `/` and a file extension; a qualified symbol such as `Client.send` is searched as usual. When a bare file name, such as `callback_decorator.py`, matches no line, the no-match hint says to find it with `list` and the glob `**/callback_decorator.py`, after the general advice. A name counts as a file name only with a lower-case file extension, so a dotted symbol such as `c.JSON` is searched as usual. When a pattern that looks like code, such as `func (b *Build) GetAllVariables`, matches no line, `grep-code` searches it again as plain text, then with any whitespace where it has spaces, and says so first. If that still matches nothing, it returns the lines that match any of its identifiers. When a `grep-code` with a `path` or `glob` matches no line, the result names up to 5 files outside that scope that match.
+When a `grep-code` pattern is a file path, such as `src/a.go#L10-L40`, `src/a.ts:12` or a pasted `read:` hint, it answers with that file's lines and says it read the pattern as a file. If that file is not in the source, the no-match hint says to read it with `read-code` and that path. A pattern counts as a file path only with a `read:` prefix, a line range, or a `/` and a file extension; a qualified symbol such as `Client.send` is searched as usual. When a bare file name, such as `callback_decorator.py`, matches no line, the no-match hint says to find it with `glob-code` and the glob `**/callback_decorator.py`, after the general advice. A name counts as a file name only with a lower-case file extension, so a dotted symbol such as `c.JSON` is searched as usual. When a pattern that looks like code, such as `func (b *Build) GetAllVariables`, matches no line, `grep-code` searches it again as plain text, then with any whitespace where it has spaces, and says so first. If that still matches nothing, it returns the lines that match any of its identifiers. When a `grep-code` with a `path` or `glob` matches no line, the result names up to 5 files outside that scope that match.
 
 A qualified symbol such as `QueuePool.__init__` is answered from the owner's own definition. When no symbol named like the owner defines the name, `find-symbol` with `definition` lists the definitions that only share the name and says so.
 
@@ -214,7 +266,7 @@ With source code diff on, the server lists a `diff-code` tool, and also the [sou
 | --- | --- |
 | `repo` | The repository, as for the [source code search](#source-code-search) tools |
 | `base` | The older version: a git tag, such as `v3.22.0`. A tag is indexed on first use |
-| `version` | The newer version, such as `v3.23.0`. An explicit target takes precedence over a copied `commit`. If you omit both, the tool uses the version the latest docs describe |
+| `version` | The newer version, such as `v3.23.0`. An explicit target takes precedence over a copied `commit`. If you omit both, the tool uses the [default version](#which-version-it-reads) |
 | `view` | `api` lists the changed symbols (default). `name-status` and `stat` list the changed files, like `git diff --name-status` and `--stat`. `patch` shows the unified diff |
 | `only_breaking` | With `api`, only the possibly breaking changes. "Possibly breaking" comes from signatures only, so it does not prove compatibility |
 | `symbol` | Only this symbol and its members, such as `ZodString.email`, with `api` or `patch` |
