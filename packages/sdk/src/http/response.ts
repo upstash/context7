@@ -36,26 +36,27 @@ export function extractResponseMetadata(
   };
 }
 
-export async function parseSuccessResponse<TResult>(
+export function parseSuccessResponse<TResult>(
   response: Response,
-  metadata: Context7ResponseMetadata
-): Promise<Context7Response<TResult>> {
+  metadata: Context7ResponseMetadata,
+  rawBody: string
+): Context7Response<TResult> {
   if (isJsonContentType(response.headers)) {
-    return { result: (await parseJson(response, metadata)) as TResult };
+    return { result: parseJson(rawBody, metadata) as TResult };
   }
 
   return {
-    result: (await response.text()) as TResult,
+    result: rawBody as TResult,
     headers: extractTxtResponseHeaders(response.headers),
   };
 }
 
-export async function throwResponseError(
+export function throwResponseError(
   response: Response,
   metadata: Context7ResponseMetadata,
+  rawBody: string,
   retryable: boolean
-): Promise<never> {
-  const rawBody = await response.text();
+): never {
   let errorBody: { error?: string; message?: string } = {};
 
   if (rawBody) {
@@ -84,8 +85,7 @@ export async function throwResponseError(
   });
 }
 
-async function parseJson(response: Response, metadata: Context7ResponseMetadata): Promise<unknown> {
-  const rawBody = await response.text();
+function parseJson(rawBody: string, metadata: Context7ResponseMetadata): unknown {
   try {
     return JSON.parse(rawBody);
   } catch (cause) {

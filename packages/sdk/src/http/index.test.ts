@@ -16,6 +16,17 @@ function mockFetch(response: Response) {
   );
 }
 
+function interruptedResponse(cause: Error, init?: ResponseInit) {
+  return new Response(
+    new ReadableStream({
+      pull(controller) {
+        controller.error(cause);
+      },
+    }),
+    init
+  );
+}
+
 describe("HttpClient error handling", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -39,6 +50,59 @@ describe("HttpClient error handling", () => {
     expect(error.cause).toBeInstanceOf(Error);
     expect(fetchMock).toHaveBeenCalledOnce();
   });
+
+  test("retries a GET when the response stream fails after the headers arrive", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        interruptedResponse(new TypeError("terminated"), {
+          headers: { "content-type": "application/json" },
+        })
+      )
+      .mockResolvedValueOnce(Response.json({ ok: true }));
+    const client = new HttpClient({
+      baseUrl: "https://example.com/api",
+      fetch: fetchMock,
+      retry: { retries: 1, backoff: () => 0 },
+    });
+
+    await expect(client.request({ method: "GET" })).resolves.toEqual({ result: { ok: true } });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([
+    { method: "GET", status: 200, retries: 1, attempts: 2 },
+    { method: "GET", status: 200, retries: false, attempts: 1 },
+    { method: "POST", status: 200, retries: 1, attempts: 1 },
+    { method: "GET", status: 400, retries: 1, attempts: 1 },
+  ] as const)(
+    "preserves the cause and metadata of an interrupted $method $status with retries=$retries",
+    async ({ method, status, retries, attempts }) => {
+      const cause = new TypeError("terminated");
+      const fetchMock = vi.fn(async () =>
+        interruptedResponse(cause, {
+          status,
+          headers: { "x-request-id": "req-body", "ratelimit-remaining": "4" },
+        })
+      );
+      const client = new HttpClient({
+        baseUrl: "https://example.com/api",
+        fetch: fetchMock,
+        retry: retries === false ? false : { retries, backoff: () => 0 },
+      });
+
+      await expect(client.request({ method })).rejects.toMatchObject({
+        name: "Context7Error",
+        code: "network_error",
+        status,
+        requestId: "req-body",
+        rateLimit: { remaining: 4 },
+        retryable: status === 200,
+        cause,
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(attempts);
+    }
+  );
 
   test("retries transient HTTP responses and reports every attempt", async () => {
     const onResponse = vi.fn();
@@ -450,19 +514,23 @@ describe("HttpClient error handling", () => {
     expect(error.message).toBe("Bad Gateway");
   });
 
-  test("throws a structured parse error for malformed JSON responses", async () => {
+  test("throws a structured parse error without retrying malformed JSON responses", async () => {
     const body = "{" + "x".repeat(250);
-    mockFetch(
+    const fetchMock = vi.fn().mockResolvedValue(
       new Response(body, {
         status: 200,
         headers: { "content-type": "application/json", "x-request-id": "req-json" },
       })
     );
+    const client = new HttpClient({
+      baseUrl: "https://example.com/api",
+      fetch: fetchMock,
+      retry: { retries: 1, backoff: () => 0 },
+    });
 
-    const error = await newClient()
-      .request({ path: ["search"] })
-      .catch((e) => e);
+    const error = await client.request({ method: "GET", path: ["search"] }).catch((e) => e);
 
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(error).toBeInstanceOf(Context7JSONParseError);
     expect(error).toMatchObject({
       code: "invalid_json_response",
