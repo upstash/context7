@@ -1253,12 +1253,12 @@ Once saved, enter in the chat `query-docs` followed by your Context7 documentati
 </details>
 
 <details>
-<summary><b>Install in Rovo Dev CLI</b></summary>
+<summary><b>Install in Rovo CLI</b></summary>
 
-Edit your Rovo Dev CLI MCP config by running the command below -
+Edit your Rovo CLI MCP config (`~/.rovo/mcp.json`) by running the command below -
 
 ```bash
-acli rovodev mcp
+rovo mcp
 ```
 
 Example config -
@@ -1269,7 +1269,11 @@ Example config -
 {
   "mcpServers": {
     "context7": {
-      "url": "https://mcp.context7.com/mcp"
+      "url": "https://mcp.context7.com/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_API_KEY"
+      },
+      "transport": "http"
     }
   }
 }
@@ -1282,11 +1286,14 @@ Example config -
   "mcpServers": {
     "context7": {
       "command": "npx",
-      "args": ["-y", "@upstash/context7-mcp", "--api-key", "YOUR_API_KEY"]
+      "args": ["-y", "@upstash/context7-mcp", "--api-key", "YOUR_API_KEY"],
+      "transport": "stdio"
     }
   }
 }
 ```
+
+More information is available in [Introducing Rovo CLI](https://community.atlassian.com/forums/discussion/3315222/introducing-rovo-cli-beta). Still on Rovo Dev CLI? Run `acli rovodev mcp` instead. It opens `~/.rovodev/mcp.json`, which takes the same entries.
 
 </details>
 
