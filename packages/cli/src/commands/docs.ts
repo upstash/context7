@@ -27,6 +27,9 @@ import type { LibrarySearchResult, ContextResponse } from "../types.js";
 
 const isTTY = process.stdout.isTTY;
 
+const SEARCH_FILTER_NOTICE =
+  "Your results only include libraries matching your teamspace's library filters. To adjust quality thresholds or blocked libraries, update your filters at https://context7.com/dashboard?tab=policies";
+
 function getReputationLabel(score: number | undefined): "High" | "Medium" | "Low" | "Unknown" {
   if (score === undefined || score < 0) return "Unknown";
   if (score >= 7) return "High";
@@ -101,27 +104,27 @@ async function resolveCommand(
     return;
   }
 
-  if (!data.results || data.results.length === 0) {
-    spinner?.warn(`No libraries found matching "${library}"`);
-    if (!spinner) log.warn(`No libraries found matching "${library}"`);
-    return;
-  }
-
-  const results = data.results;
-
-  spinner?.stop();
+  const results = data.results ?? [];
 
   if (options.json) {
+    spinner?.stop();
     console.log(JSON.stringify(results, null, 2));
     return;
   }
 
+  if (results.length === 0) {
+    spinner?.warn(`No libraries found matching "${library}"`);
+    if (!spinner) log.warn(`No libraries found matching "${library}"`);
+    if (data.searchFilterApplied) log.warn(SEARCH_FILTER_NOTICE);
+    return;
+  }
+
+  spinner?.stop();
+
   log.blank();
 
   if (data.searchFilterApplied) {
-    log.warn(
-      "Your results only include libraries matching your teamspace's library filters. To adjust quality thresholds or blocked libraries, update your filters at https://context7.com/dashboard?tab=policies"
-    );
+    log.warn(SEARCH_FILTER_NOTICE);
     log.blank();
   }
 
@@ -213,6 +216,12 @@ async function queryCommand(
     return;
   }
 
+  if (options.json) {
+    spinner?.stop();
+    console.log(JSON.stringify(ctx, null, 2));
+    return;
+  }
+
   const total = (ctx.codeSnippets?.length || 0) + (ctx.infoSnippets?.length || 0);
   if (total === 0) {
     spinner?.warn(`No documentation found for: "${query}"`);
@@ -221,11 +230,6 @@ async function queryCommand(
   }
 
   spinner?.stop();
-
-  if (options.json) {
-    console.log(JSON.stringify(ctx, null, 2));
-    return;
-  }
 
   log.blank();
 
