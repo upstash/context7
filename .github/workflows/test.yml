@@ -21,11 +21,9 @@ jobs:
 
       - uses: ./.github/actions/setup
 
-      - name: Lint
-        run: pnpm lint:check
-
-      - name: Format
-        run: pnpm format:check
+      # lint:check and format:check in every package at once; neither needs a build.
+      - name: Lint and format
+        run: pnpm -r --no-sort run "/^(lint|format):check$/"
 
       - name: Build
         run: pnpm build
@@ -39,7 +37,7 @@ jobs:
         run: pnpm --filter @upstash/context7-mcp build:skill && git diff --exit-code packages/mcp/src/lib/skill-md.ts
 
       - name: Typecheck
-        run: pnpm typecheck
+        run: pnpm -r --no-sort run typecheck
 
   package-tests:
     runs-on: ubuntu-latest
