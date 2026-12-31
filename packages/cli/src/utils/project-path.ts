@@ -1,5 +1,5 @@
 import { lstat, readlink, realpath } from "fs/promises";
-import { dirname, isAbsolute, relative, resolve, sep } from "path";
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "path";
 
 /**
  * How a path is about to be changed. A write follows a symbolic link at the
@@ -35,6 +35,22 @@ async function closestExisting(path: string): Promise<string> {
 }
 
 /**
+ * Where a dangling link points. The system follows a link before it applies the
+ * `..` after it, but `resolve` drops `link/..` as text. So a target with `..`
+ * has its folder resolved by the system. A missing folder throws: the system
+ * cannot write through such a link either.
+ */
+async function linkTarget(link: string): Promise<string> {
+  const folder = await realpath(dirname(link));
+  const target = await readlink(link);
+  if (!target.split(/[\\/]/).includes("..")) return resolve(folder, target);
+
+  // Not `join`, which drops `link/..` as text too.
+  const full = isAbsolute(target) ? target : `${folder}${sep}${target}`;
+  return resolve(await realpath(dirname(full)), basename(full));
+}
+
+/**
  * Where a change to `path` would land: the real location of the closest part
  * of it that exists. A write through a dangling link creates the link's
  * target, so such a link is followed by hand to the folder that would hold
@@ -52,7 +68,7 @@ async function resolveLanding(path: string): Promise<string | undefined> {
       if (code !== "ENOENT") throw err;
     }
     // `existing` is a dangling link: continue from where it points.
-    candidate = resolve(await realpath(dirname(existing)), await readlink(existing));
+    candidate = await linkTarget(existing);
   }
   return undefined;
 }
