@@ -1507,6 +1507,30 @@ Install the [context7.mcpb](https://github.com/upstash/context7/releases/downloa
 
 </Accordion>
 
+<Accordion title="Agent Foundation (a13n)">
+
+In the Service Console, open **Connections → New connection**, select the **Context7** preset, and enter your Context7 API key as the bearer credential.
+
+For Harness UI, save the following as `mcp/context7.yaml` beside `a13n-harness-ui.yaml`. Set `CONTEXT7_AUTHORIZATION` to `Bearer ` followed by your API key in the environment that starts Harness UI.
+
+```yaml
+schema_version: "2"
+kind: mcp_server
+id: mcp-context7
+name: Context7
+transport:
+  url: https://mcp.context7.com/mcp
+  headers:
+    Authorization:
+      env: CONTEXT7_AUTHORIZATION
+```
+
+Select the server in **Chat options → Connections**. To check the connection, resolve a library with `resolve-library-id`, then pass its ID to `query-docs`.
+
+See the [Agent Foundation Context7 setup guide](https://a13n.dev/integrations/context7/).
+
+</Accordion>
+
 <Accordion title="AnythingLLM">
 
 AnythingLLM supports MCP Servers through GUI. 
