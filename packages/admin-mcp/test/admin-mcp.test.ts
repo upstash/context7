@@ -46,10 +46,11 @@ type ElicitAnswer = { action: "accept" | "decline" | "cancel"; content?: Record<
 async function connect(
   era: "modern" | "legacy" = "modern",
   answerForm?: (message: string) => ElicitAnswer,
-  userAgent = "Cursor/2.2.44 (darwin)"
+  userAgent = "Cursor/2.2.44 (darwin)",
+  name = "test"
 ) {
   const client = new Client(
-    { name: "test", version: "1.0.0" },
+    { name, version: "1.0.0" },
     era === "modern"
       ? {
           versionNegotiation: { mode: { pin: "2026-07-28" } },
@@ -1228,6 +1229,13 @@ test("feedback needs no teamspace and posts one record", async () => {
   });
   expect(apiCalls[0].headers.get("X-Context7-Tool")).toBe("submit_feedback_to_context7_team");
   expect(apiCalls[0].headers.get("X-Context7-Tool-Request")).toBe("1");
+});
+
+test("a client name outside Latin-1 does not stop the API call", async () => {
+  const client = await connect("modern", undefined, undefined, "通义灵码 Code");
+  const result = await client.callTool({ name: "list_teamspaces", arguments: {} });
+  expect(result.isError).toBeFalsy();
+  expect(apiCalls[0].headers.get("X-Context7-Client-IDE")).toBe("???? Code");
 });
 
 describe("subscriptions", () => {

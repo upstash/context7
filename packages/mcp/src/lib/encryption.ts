@@ -1,8 +1,9 @@
 import { createCipheriv, createHmac, randomBytes } from "crypto";
 import { isIP } from "node:net";
-import { MAX_CLIENT_FIELD_LENGTH, SERVER_VERSION } from "./constants.js";
+import { SERVER_VERSION } from "./constants.js";
 import { CODE_TOOLS } from "./tool-names.js";
 import type { ClientContext, InstructionsArm } from "./types.js";
+import { clientHeaderValue } from "./utils.js";
 
 export const INSTRUCTIONS_ARM_HEADER = "X-Context7-Instructions-Assertion";
 
@@ -137,13 +138,10 @@ export function generateHeaders(context: ClientContext): Record<string, string> 
     headers["Authorization"] = `Bearer ${context.apiKey}`;
   }
   if (context.clientInfo?.ide) {
-    headers["X-Context7-Client-IDE"] = context.clientInfo.ide.slice(0, MAX_CLIENT_FIELD_LENGTH);
+    headers["X-Context7-Client-IDE"] = clientHeaderValue(context.clientInfo.ide);
   }
   if (context.clientInfo?.version) {
-    headers["X-Context7-Client-Version"] = context.clientInfo.version.slice(
-      0,
-      MAX_CLIENT_FIELD_LENGTH
-    );
+    headers["X-Context7-Client-Version"] = clientHeaderValue(context.clientInfo.version);
   }
   if (context.plugin) {
     headers["X-Context7-Plugin"] = context.plugin;
