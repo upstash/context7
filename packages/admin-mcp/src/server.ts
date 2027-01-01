@@ -39,6 +39,14 @@ export class ApiError extends Error {
 }
 
 /**
+ * A client's name or version as a header value, the same as clientHeaderValue in
+ * packages/mcp/src/lib/utils.ts; change both. `fetch` throws on a character it cannot send. The app
+ * keeps 64 characters of a metric field; a longer name is not forwarded whole.
+ */
+const clientHeaderValue = (value: string) =>
+  value.replace(/[^\x20-\x7e\xa0-\xff]/gu, "?").slice(0, 64);
+
+/**
  * Telemetry headers for one tool call: the tool and the MCP client. Modern
  * clients name themselves on every request (`_meta`); legacy ones only in
  * `initialize`, which this stateless server does not keep, so the
@@ -57,9 +65,8 @@ function telemetryHeaders(tool: string, ctx: ServerContext): Record<string, stri
   }
   return {
     "X-Context7-Tool": tool,
-    // The app keeps 64 characters of a metric field; a longer name is not forwarded whole.
-    ...(name ? { "X-Context7-Client-IDE": name.slice(0, 64) } : {}),
-    ...(version ? { "X-Context7-Client-Version": version.slice(0, 64) } : {}),
+    ...(name ? { "X-Context7-Client-IDE": clientHeaderValue(name) } : {}),
+    ...(version ? { "X-Context7-Client-Version": clientHeaderValue(version) } : {}),
   };
 }
 

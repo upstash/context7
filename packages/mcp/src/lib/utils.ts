@@ -1,4 +1,5 @@
 import { CLIENT_INFO_META_KEY } from "@modelcontextprotocol/server";
+import { MAX_CLIENT_FIELD_LENGTH } from "./constants.js";
 import { SearchResponse, SearchResult } from "./types.js";
 
 /**
@@ -165,6 +166,15 @@ export function clientConversationId(meta: unknown): string | undefined {
     if (typeof value === "string" && /^[\x21-\x7e]{1,128}$/.test(value)) return value;
   }
   return undefined;
+}
+
+/**
+ * A client's name or version as a header value. `fetch` throws on a control character or one
+ * outside Latin-1, and then no API call of that client is sent, so each of them becomes "?".
+ * packages/admin-mcp/src/server.ts has a copy of this function; change both together.
+ */
+export function clientHeaderValue(value: string): string {
+  return value.replace(/[^\x20-\x7e\xa0-\xff]/gu, "?").slice(0, MAX_CLIENT_FIELD_LENGTH);
 }
 
 /**

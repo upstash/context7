@@ -79,4 +79,18 @@ describe("generateHeaders", () => {
       "conv_1"
     );
   });
+
+  test("keeps the client's name and version sendable whatever characters they hold", () => {
+    const sent = (ide: string, version = "1.0.0") => {
+      // Headers throws on the same values as fetch.
+      const headers = new Headers(generateHeaders({ clientInfo: { ide, version } }));
+      return [headers.get("X-Context7-Client-IDE"), headers.get("X-Context7-Client-Version")];
+    };
+    expect(sent("Visual Studio Code", "1.107.0")).toEqual(["Visual Studio Code", "1.107.0"]);
+    expect(sent("通义灵码")).toEqual(["????", "1.0.0"]);
+    expect(sent("Acme™ Code 🚀", "2.0–beta")).toEqual(["Acme? Code ?", "2.0?beta"]);
+    expect(sent("Acme\nCode")[0]).toBe("Acme?Code");
+    expect(sent("Café")[0]).toBe("Café");
+    expect(sent("я".repeat(100))[0]).toBe("?".repeat(64));
+  });
 });
