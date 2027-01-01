@@ -42,6 +42,26 @@ describe("a Context7 API call that gets no answer", () => {
     );
   });
 
+  test.each(["null", "{}", '{"results":null}', '{"message":"maintenance"}'])(
+    "names an invalid response when the search body has no results list: %s",
+    async (body) => {
+      fetchMock.mockResolvedValue(new Response(body, { status: 200 }));
+
+      const search = await searchLibraries("routing", "next.js");
+      expect(search.error).toBe(
+        "Searching libraries failed: the Context7 API returned an invalid response. Please try again later."
+      );
+    }
+  );
+
+  test("keeps an empty results list as an answer", async () => {
+    fetchMock.mockResolvedValue(Response.json({ results: [] }));
+
+    const search = await searchLibraries("routing", "next.js");
+    expect(search).toMatchObject({ results: [] });
+    expect(search.error).toBeUndefined();
+  });
+
   test("names a network failure without the exception text, and logs the exception", () => {
     const error = new TypeError("fetch failed");
     expect(requestFailedMessage("Searching libraries", error)).toBe(
