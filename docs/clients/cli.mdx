@@ -315,6 +315,12 @@ Set an API key via environment variable to skip interactive login entirely — u
 export CONTEXT7_API_KEY=your_key
 ```
 
+`CONTEXT7_API_KEY` takes precedence over a saved `ctx7 login` session on every request, in both CLI + Skills and MCP setup: when it is set, `ctx7` commands send it and ignore the stored token. This also applies to `ctx7 setup --cli --claude` and `ctx7 setup --cli --codex`, whose installed `find-docs` skill runs `ctx7` commands that read the same variable. Unset it to go back to the saved login.
+
+### Anonymous requests
+
+Without an API key and without a saved login, `ctx7` commands still work, at the anonymous limit: 1,000 API calls per month. Signing in — or exporting `CONTEXT7_API_KEY` — raises the limit to your plan's allowance. See [Plans & Pricing](/plans-pricing).
+
 ### When is authentication required?
 
 | Feature                                                  | Required                                                                     |
