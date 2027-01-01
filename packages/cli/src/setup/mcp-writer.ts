@@ -2,6 +2,8 @@ import { readFile } from "fs/promises";
 import { applyEdits, modify, parse, printParseErrorCode, type ParseError } from "jsonc-parser";
 import { writeChecked, type CheckedPath } from "../utils/checked-path.js";
 
+import { findTomlTable, spliceTomlTable } from "./toml-editor.js";
+
 export { writeTomlStdioServer } from "./toml-editor.js";
 
 export async function readJsonConfig(filePath: string): Promise<Record<string, unknown>> {
@@ -141,7 +143,7 @@ export async function patchJsonConfig(
 export async function readTomlServerExists(filePath: string, serverName: string): Promise<boolean> {
   try {
     const raw = await readFile(filePath, "utf-8");
-    return raw.includes(`[mcp_servers.${serverName}]`);
+    return findTomlTable(raw, serverName) !== null;
   } catch {
     return false;
   }
@@ -195,33 +197,11 @@ export async function appendTomlServer(
     existing = await readFile(filePath, "utf-8");
   } catch {}
 
-  const sectionHeader = `[mcp_servers.${serverName}]`;
-  const alreadyExists = existing.includes(sectionHeader);
+  const table = findTomlTable(existing, serverName);
+  const alreadyExists = table !== null;
 
-  if (alreadyExists) {
-    const subPrefix = `[mcp_servers.${serverName}.`;
-    const startIdx = existing.indexOf(sectionHeader);
-    const rest = existing.slice(startIdx + sectionHeader.length);
-
-    let endOffset = rest.length;
-    const re = /^\[/gm;
-    let m;
-    while ((m = re.exec(rest)) !== null) {
-      const lineEnd = rest.indexOf("\n", m.index);
-      const line = rest.slice(m.index, lineEnd === -1 ? undefined : lineEnd);
-      if (!line.startsWith(subPrefix)) {
-        endOffset = m.index;
-        break;
-      }
-    }
-
-    const rawBefore = existing.slice(0, startIdx).replace(/\n+$/, "");
-    const rawAfter = existing
-      .slice(startIdx + sectionHeader.length + endOffset)
-      .replace(/^\n+/, "");
-    const before = rawBefore.length > 0 ? rawBefore + "\n\n" : "";
-    const after = rawAfter.length > 0 ? "\n" + rawAfter : "";
-    const content = before + block + after;
+  if (table) {
+    const content = spliceTomlTable(existing, table, block);
     await writeChecked(filePath, content);
   } else {
     const separator =
@@ -243,31 +223,11 @@ export async function removeTomlServer(
     return { removed: false };
   }
 
-  const sectionHeader = `[mcp_servers.${serverName}]`;
-  const startIdx = existing.indexOf(sectionHeader);
-  if (startIdx === -1) {
+  const table = findTomlTable(existing, serverName);
+  if (!table) {
     return { removed: false };
   }
 
-  const subPrefix = `[mcp_servers.${serverName}.`;
-  const rest = existing.slice(startIdx + sectionHeader.length);
-
-  let endOffset = rest.length;
-  const re = /^\[/gm;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(rest)) !== null) {
-    const lineEnd = rest.indexOf("\n", match.index);
-    const line = rest.slice(match.index, lineEnd === -1 ? undefined : lineEnd);
-    if (!line.startsWith(subPrefix)) {
-      endOffset = match.index;
-      break;
-    }
-  }
-
-  const rawBefore = existing.slice(0, startIdx).replace(/\n+$/, "");
-  const rawAfter = existing.slice(startIdx + sectionHeader.length + endOffset).replace(/^\n+/, "");
-  const content = [rawBefore, rawAfter].filter(Boolean).join("\n\n");
-
-  await writeChecked(filePath, content.length > 0 ? `${content}\n` : "");
+  await writeChecked(filePath, spliceTomlTable(existing, table, ""));
   return { removed: true };
 }
