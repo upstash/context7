@@ -281,6 +281,8 @@ describe("team skills snapshot", () => {
       { ...GUIDE, uri: "skill://other/SKILL.md" },
       { ...GUIDE, resources: [...files, { ...files[0], uri: "skill://review/SKILL.md" }] },
       { ...GUIDE, resources: [...files, { ...files[0], uri: "skill://team-guide/a%2Fb" }] },
+      { ...GUIDE, resources: [...files, { ...files[0], uri: "skill://team-guide/notes.md?" }] },
+      { ...GUIDE, resources: [...files, { ...files[0], uri: "skill://team-guide/notes.md#" }] },
       { ...GUIDE, resources: files.map((file) => ({ ...file, digest: "sha256:abc" })) },
       { ...GUIDE, resources: files.filter((file) => !file.uri.endsWith("/SKILL.md")) },
       { ...GUIDE, frontmatter: { ...GUIDE.frontmatter, metadata: { level: 1 } } },
@@ -291,7 +293,7 @@ describe("team skills snapshot", () => {
     vi.stubGlobal("fetch", fetchMock);
     await startTeamSkillsSnapshot();
     expect(uris(teamSkillsFor("team_a")?.skills)).toEqual([REVIEW.uri]);
-    expect(vi.mocked(console.error).mock.calls).toHaveLength(9);
+    expect(vi.mocked(console.error).mock.calls).toHaveLength(11);
   });
 });
 
@@ -396,6 +398,16 @@ describe("skill source", () => {
       await skillSource(member("team_a")).read("skill://team-guide/missing.md", CTX)
     ).toBeUndefined();
     expect(state.fileReads).toHaveLength(0);
+  });
+
+  test("ignores even an empty fragment on reads but rejects queries", async () => {
+    const source = skillSource(undefined);
+    const uri = "skill://context7-mcp/SKILL.md";
+    const manifest = await source.read(uri, CTX);
+    expect(manifest).toBeDefined();
+    expect(await source.read(uri + "#", CTX)).toEqual(manifest);
+    expect(await source.read(uri + "#why?", CTX)).toEqual(manifest);
+    expect(await source.read(uri + "?#section", CTX)).toBeUndefined();
   });
 
   test("lists a skill directory's direct children", async () => {
