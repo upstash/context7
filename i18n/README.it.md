@@ -87,7 +87,7 @@ Incollare la seguente configurazione nel file `~/.cursor/mcp.json` di Cursor è 
   "mcpServers": {
     "context7": {
       "command": "deno",
-      "args": ["run", "--allow-net", "npm:@upstash/context7-mcp"]
+      "args": ["run", "--allow-env", "--allow-net", "--allow-read", "npm:@upstash/context7-mcp"]
     }
   }
 }
