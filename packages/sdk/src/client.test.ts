@@ -165,6 +165,29 @@ describe("Context7 Client", () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
+  test("sends version and language hints to the context endpoint", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("documentation text"));
+    const client = new Context7({
+      apiKey: "ctx7sk-config",
+      fetch: fetchMock,
+      retry: false,
+    });
+
+    await client.getContext("How do hooks work?", "/reactjs/react.dev", {
+      type: "txt",
+      version: "^19.0.0",
+      language: "TypeScript",
+    });
+
+    const url = new URL(fetchMock.mock.calls[0]?.[0] as string);
+    expect(url.pathname).toBe("/api/v2/context");
+    expect(url.searchParams.get("query")).toBe("How do hooks work?");
+    expect(url.searchParams.get("libraryId")).toBe("/reactjs/react.dev");
+    expect(url.searchParams.get("type")).toBe("txt");
+    expect(url.searchParams.get("version")).toBe("^19.0.0");
+    expect(url.searchParams.get("language")).toBe("TypeScript");
+  });
+
   test("sends repeated library hints to the Search API", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ codeSnippets: [], infoSnippets: [] }), {

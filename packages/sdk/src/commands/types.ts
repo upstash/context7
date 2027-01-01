@@ -134,6 +134,17 @@ export interface GetContextOptions extends Context7RequestOptions {
    * @default "json"
    */
   type?: "json" | "txt";
+  /**
+   * Programming language the user writes in, such as "Python" or "TypeScript".
+   * Ranks code examples in that language first.
+   */
+  language?: string;
+  /**
+   * Version of the library the user's project uses or the question names, as
+   * written there, such as "15.4.3", "^15.4.3" or "14". Context7 serves that
+   * version or the closest one it has.
+   */
+  version?: string;
 }
 
 export interface SearchLibraryOptions extends Context7RequestOptions {

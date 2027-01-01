@@ -10,12 +10,12 @@ export class GetContextCommand extends Command<Documentation[] | string> {
   private readonly responseType: "json" | "txt";
 
   constructor(query: string, libraryId: string, options?: GetContextOptions) {
-    const { type = DEFAULT_TYPE, ...requestOptions } = options ?? {};
+    const { type = DEFAULT_TYPE, language, version, ...requestOptions } = options ?? {};
 
     super(
       {
         method: "GET",
-        query: { query, libraryId, type },
+        query: { query, libraryId, type, language, version },
         ...requestOptions,
       },
       "v2/context"
