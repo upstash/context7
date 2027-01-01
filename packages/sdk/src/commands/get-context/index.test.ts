@@ -49,4 +49,12 @@ describe("GetContextCommand", () => {
       "documentation text"
     );
   });
+
+  test("returns a text response for the default JSON type", async () => {
+    const command = new GetContextCommand("How to use hooks", "/react/react");
+
+    await expect(command.exec(requesterWith("documentation text"))).resolves.toBe(
+      "documentation text"
+    );
+  });
 });
