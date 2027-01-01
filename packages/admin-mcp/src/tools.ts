@@ -397,8 +397,8 @@ const SOURCE_TYPE = z.enum([
   "llmstxt",
 ]);
 const LIST_OPERATION = z.union([
-  z.object({ add: z.array(z.string()).optional(), remove: z.array(z.string()).optional() }),
-  z.object({ clear: z.literal(true) }),
+  z.strictObject({ clear: z.literal(true) }),
+  z.strictObject({ add: z.array(z.string()).optional(), remove: z.array(z.string()).optional() }),
 ]);
 
 const SITE_REPORTS = {
