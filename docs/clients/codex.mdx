@@ -38,6 +38,9 @@ Both the plugin and a manual remote MCP entry point Codex at the same hosted ser
 | Documentation-lookup skill | Included — triggers on library questions automatically | Not included; you invoke Context7 explicitly or add an `AGENTS.md` instruction |
 | Authentication | OAuth sign-in in the browser, no API key | `Authorization: Bearer YOUR_API_KEY` header, or the OAuth endpoint |
 | Rate limits | Your signed-in account | The API key's account, or the signed-in account when using OAuth |
+| Server version | The hosted server's own version | The hosted server's own version |
+
+The hosted server reports its own version to Codex during the MCP handshake, so `/mcp` and Codex's MCP status show the Context7 app version, not the version in the plugin's `plugin.json`. The two are versioned independently: a plugin update can ship a new version number while the server it connects to reports the version it is running.
 
 Use the plugin if you want the automatic lookup skill with no key to manage. Configure the remote MCP manually if you need a specific API key, run in a headless or CI environment where a browser sign-in is not possible, or want to keep Context7 in a shared `config.toml` without the plugin's skill. For OAuth on a manual remote entry, point the URL at `https://mcp.context7.com/mcp/oauth` instead.
 

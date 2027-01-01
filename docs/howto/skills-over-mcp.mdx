@@ -35,6 +35,12 @@ The agent must also read skills from MCP servers. Claude Code needs version 2.1.
 
 A new or removed skill reaches agents within a minute or two. Start a new session to see it at once.
 
+## How agents read them over MCP
+
+Context7 serves skills through the MCP skills extension, not as ordinary resources. A client lists them with `skills/list`, asks for one entry with `skills/get`, and reads a skill's files from its `skill://` URIs — for example `skill://frontend-design/SKILL.md`. The `context7-mcp` skill that ships with the server is served to everyone this way, so a `skills/list` names it before any teamspace skill.
+
+This is separate from `resources/list`, which is cached publicly for an hour and therefore names only the `context7-mcp` skill — reading it is not how a client discovers teamspace skills. A client that supports skills over MCP calls `skills/list` instead, which returns the caller's own teamspace skills as well.
+
 ## Updates
 
 - **Track latest** (the default): Context7 checks the skill's branch every hour. A new version goes live once it passes the [safety checks](#safety-checks). Members' agents ask them to approve the changed skill.

@@ -62,6 +62,12 @@ Returns `Library[]` - an array of library objects.
       Available versions, including branches by their name (e.g., `4.7`). Use
       the value as-is in a library ID or a `version` argument
     </ResponseField>
+    <ResponseField name="lastUpdateDate" type="string">
+      Date the library's documentation was last indexed, as `YYYY-MM-DD`. It is
+      the same value the REST `GET /api/v2/libs/search` response returns for the
+      library, so a result can be dropped when it is older than your own freshness
+      cutoff
+    </ResponseField>
   </Expandable>
 </ResponseField>
 
