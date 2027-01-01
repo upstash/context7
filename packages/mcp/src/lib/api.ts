@@ -241,8 +241,11 @@ export async function searchLibraries(
           const { message, signIn } = await lookupError(response, context);
           return { results: [], error: message, signIn };
         }
-        const searchData = await response.json();
-        return { ...(searchData as SearchResponse), signIn: readPromptSignal(response, context) };
+        const searchData = (await response.json()) as SearchResponse | null;
+        // Without the list there is no answer. An empty one would read as "no such library".
+        if (!Array.isArray(searchData?.results))
+          throw new SyntaxError("The search response has no results list");
+        return { ...searchData, signIn: readPromptSignal(response, context) };
       },
       { abortSignal }
     );
