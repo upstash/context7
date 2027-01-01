@@ -382,7 +382,7 @@ function createMcpServer(
       ),
       inputSchema: z.preprocess(
         aliasArgs(GLOBAL_ALIASES),
-        z.object({
+        z.strictObject({
           query: z
             .string()
             .describe(
@@ -419,7 +419,7 @@ function createMcpServer(
       description: queryDocsDescription(toolSummaries.queryDocs),
       inputSchema: z.preprocess(
         aliasArgs({ ...GLOBAL_ALIASES, ...QUERY_DOCS_ALIASES }),
-        z.object({
+        z.strictObject({
           libraryId: z
             .string()
             .describe(

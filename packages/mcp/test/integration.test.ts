@@ -2411,6 +2411,7 @@ describe.each([
       "libraryName",
       "query",
     ]);
+    expect(resolve.inputSchema.additionalProperties).toBe(false);
     const queryDocs = tools.find((t) => t.name === "query-docs")!;
     expect(Object.keys(queryDocs.inputSchema.properties ?? {}).sort()).toEqual([
       "language",
@@ -2418,6 +2419,7 @@ describe.each([
       "query",
       "version",
     ]);
+    expect(queryDocs.inputSchema.additionalProperties).toBe(false);
   });
 
   // The declared `capabilities: { prompts: {} }` replaced a hand-written

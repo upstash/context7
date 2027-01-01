@@ -7,7 +7,7 @@
 export function resolveLibraryIdDescription(summary: string, codeTools: boolean): string {
   return `${summary}
 
-You MUST call this function before 'Query Documentation' tool to obtain a valid Context7-compatible library ID UNLESS the user explicitly provides a library ID in the format '/org/project' or '/org/project/version' in their query.
+Call this before 'Query Documentation' to obtain a valid Context7-compatible library ID unless the user explicitly provides a library ID in the format '/org/project' or '/org/project/version' in their query.
 
 Each result includes:
 - Library ID: Context7-compatible identifier (format: /org/project)
@@ -47,7 +47,7 @@ IMPORTANT: Do not call this tool more than 3 times per question. If you cannot f
 export function queryDocsDescription(summary: string): string {
   return `${summary}
 
-You must call 'Resolve Context7 Library ID' tool first to obtain the exact Context7-compatible library ID required to use this tool, UNLESS the user explicitly provides a library ID in the format '/org/project' or '/org/project/version' in their query.
+Call 'Resolve Context7 Library ID' first to obtain the exact Context7-compatible library ID required to use this tool unless the user explicitly provides a library ID in the format '/org/project' or '/org/project/version' in their query.
 
 Do not call this tool more than 3 times per question.
 
