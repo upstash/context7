@@ -1,5 +1,6 @@
 import {
   SearchResponse,
+  SignInSignal,
   ContextRequest,
   ContextResponse,
   ClientContext,
@@ -22,6 +23,7 @@ import { Agent, ProxyAgent, setGlobalDispatcher } from "undici";
 import { CONTEXT7_API_BASE_URL } from "./constants.js";
 import { readFileSync } from "fs";
 import tls from "tls";
+import { classifyUpstreamError } from "./upstream-errors.js";
 import { observeUpstreamRequest, recordCodeRequest } from "./telemetry-runtime.js";
 import type { CodeRequestObservation, UpstreamOperation } from "./telemetry-contracts.js";
 import {
@@ -41,6 +43,32 @@ const API_TIMEOUT_MS = 60_000;
 
 const EXPIRED_SIGN_IN_MESSAGE =
   "Your Context7 sign-in expired. Retry the request so your MCP client can refresh the sign-in.";
+
+const REQUEST_FAILED_REASONS: Record<ReturnType<typeof classifyUpstreamError>, string> = {
+  timeout: "the Context7 API did not answer in time",
+  cancelled: "the Context7 API did not answer in time",
+  network_error: "the Context7 API could not be reached",
+  response_error: "the Context7 API returned an invalid response",
+};
+
+/**
+ * The agent's text for a Context7 API call that got no usable answer: what failed, why, and what
+ * to do next. The raw exception (such as "TypeError: fetch failed") goes to the server log only:
+ * it tells the agent nothing it can act on, and it is not text that the server wrote.
+ */
+export function requestFailedMessage(
+  action: string,
+  error: unknown,
+  nextStep = "Please try again later."
+): string {
+  console.error(`${action}:`, error);
+  const failure = classifyUpstreamError(
+    error,
+    undefined,
+    error instanceof SyntaxError ? "response_error" : "network_error"
+  );
+  return `${action} failed: ${REQUEST_FAILED_REASONS[failure]}. ${nextStep}`;
+}
 
 /** What an experimental tool shows the agent, and the outcome its telemetry records. */
 export type ToolAnswer = { text: string; outcome: ToolCallOutcome };
@@ -157,10 +185,32 @@ if (PROXY_URL && !PROXY_URL.startsWith("$") && /^(http|https):\/\//i.test(PROXY_
   }
 }
 
-function readPromptSignal(response: Response, context: ClientContext): void {
-  if (response.headers.get("X-Context7-Auth-Prompt") === "1") {
-    context.shouldPrompt = true;
-  }
+function readNudge(response: Response): "nudge" | undefined {
+  if (response.headers.get("X-Context7-Auth-Prompt") === "1") return "nudge";
+}
+
+function readPromptSignal(
+  response: Response,
+  context: ClientContext,
+  json?: ApiError
+): SignInSignal | undefined {
+  if (response.status === 401 && json?.error === "invalid_api_key") return "invalid-key";
+  if (
+    response.status === 429 &&
+    (context.lazyAuth === "offered" || context.lazyAuth === "1") &&
+    response.headers.get("X-Context7-Lazy-Auth") === "1" &&
+    response.headers.get("Context7-Quota-Tier") === "anonymous" &&
+    json?.error === "Quota Exceeded"
+  )
+    return "quota";
+  return readNudge(response);
+}
+
+async function lookupError(response: Response, context: ClientContext) {
+  const body = await readJson<ApiError>(response);
+  const message = errorMessage(response.status, context, body);
+  console.error(message);
+  return { message, signIn: readPromptSignal(response, context, body) };
 }
 
 /**
@@ -187,20 +237,17 @@ export async function searchLibraries(
       "search_libraries",
       () => fetch(url, { headers, signal: abortSignal }),
       async (response) => {
-        readPromptSignal(response, context);
         if (!response.ok) {
-          const errorMessage = await parseErrorResponse(response, context);
-          console.error(errorMessage);
-          return { results: [], error: errorMessage };
+          const { message, signIn } = await lookupError(response, context);
+          return { results: [], error: message, signIn };
         }
         const searchData = await response.json();
-        return searchData as SearchResponse;
+        return { ...(searchData as SearchResponse), signIn: readPromptSignal(response, context) };
       },
       { abortSignal }
     );
   } catch (error) {
-    const errorMessage = `Error searching libraries: ${error}`;
-    console.error(errorMessage);
+    const errorMessage = requestFailedMessage("Searching libraries", error);
     return { results: [], error: errorMessage };
   }
 }
@@ -243,17 +290,23 @@ export async function submitDocsFeedback(
       { abortSignal }
     );
   } catch (error) {
-    const errorMessage = `Error sending feedback. Please try again later. ${error}`;
-    console.error(errorMessage);
+    const errorMessage = requestFailedMessage("Sending feedback", error);
     return { text: errorMessage, outcome: "error" };
   }
 }
 
 /**
  * Seconds a code tool request lets the API wait for an index before it answers "being indexed".
- * The API would otherwise hold it up to 40 s; the agent goes on with query-docs instead.
+ * About 80% of first indexes finish within 25 s, so most first calls get their answer; the rest
+ * do not hold the agent the API's full 40 s, and it goes on with query-docs instead.
  */
-export const CODE_INDEX_WAIT_SECONDS = 5;
+export const CODE_INDEX_WAIT_SECONDS = 25;
+/**
+ * Seconds the API may hold a task poll until the index is ready. The replay after the hold can
+ * take the code store's 25 s limit, so 30 s keeps the poll under 60 s: API_TIMEOUT_MS, and the
+ * MCP SDK's default request timeout. An API that does not know the field answers at once.
+ */
+export const CODE_TASK_HOLD_SECONDS = 30;
 
 /** The server's bound on calling again, in its 202 message: "for up to N minutes". */
 const RETRY_BOUND = /\bfor up to (\d+) minutes?\b/i;
@@ -283,9 +336,10 @@ export function indexingMessage(message: string | undefined): string {
 }
 
 /**
- * The answer while a library's source is being indexed. The code tools never make the agent
- * wait: an index can take minutes, or stall, and the user's session must go on. So the server's
- * own "keep calling" advice is dropped, and the agent answers from query-docs now. The server's
+ * The answer while a library's source is still being indexed after the call's wait
+ * (CODE_INDEX_WAIT_SECONDS). The code tools make the agent wait no longer: an index can take
+ * minutes, or stall, and the user's session must go on. So the server's own "keep calling" advice
+ * is dropped, and the agent answers from query-docs now. The server's
  * message says how long indexing has run, and `retryAfter` (its Retry-After) when to call again:
  * a large repository takes more than one more call, so the answer keeps the server's bound
  * (`minutes`, see retryMinutes). A call before the wait gives the same answer and may count
@@ -302,7 +356,7 @@ export function indexingAnswer(
   const bound = minutes
     ? `, for up to ${minutes} ${minutes === 1 ? "minute" : "minutes"}. After that, answer from query-docs only.`
     : ".";
-  return `${base} This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. If the source is still needed at the end of the task, call ${tool} again${after}${after ? "; a call sooner than that gives this same answer" : ""}. A large repository can take several such calls${bound}`;
+  return `${base} This is not an error. Do not wait: answer from query-docs now. If the source is still needed at the end of the task, call ${tool} again${after}${after ? "; a call sooner than that gives this same answer" : ""}. A large repository can take several such calls${bound}`;
 }
 
 /**
@@ -359,6 +413,24 @@ export function codeResult(answer: CodeAnswer): CodeRequestObservation["result"]
 }
 
 /**
+ * When a caller can try again after a per-caller rate limit (429 `rate_limited`), from the API's
+ * Retry-After header. The message only says "wait and try again", so agents repeated the same
+ * call at once, and it gave the same answer.
+ */
+function rateLimitedWait(response: Response, code?: string): string {
+  if (response.status !== 429 || code !== "rate_limited") return "";
+  const seconds = Math.ceil(Number(response.headers.get("Retry-After")));
+  if (!(seconds > 0)) return "";
+  const wait =
+    seconds < 90
+      ? `${seconds} seconds`
+      : seconds < 5400
+        ? `${Math.ceil(seconds / 60)} minutes`
+        : `${Math.ceil(seconds / 3600)} hours`;
+  return ` Do not call a code tool again for about ${wait}: until then every call gives this same answer.`;
+}
+
+/**
  * The answer for a failed /v2/code call. The next step comes from the HTTP status and the error
  * code in the JSON body, not from the message text.
  */
@@ -375,7 +447,12 @@ async function codeErrorAnswer(
       typeof body?.message === "string" && body.message.trim() ? body.message : navigation.fallback;
     return { data, outcome: navigation.outcome };
   }
-  const message = errorMessage(response.status, context, body);
+  // A 404 with another code than a missing library and no message (a task's final answer, such
+  // as a symbol that is not indexed) must not read as "the library does not exist".
+  const message =
+    response.status === 404 && code && code !== "library_not_found" && !body?.message
+      ? `Not found (${code}). Check the path or symbol you passed, or answer from query-docs.`
+      : errorMessage(response.status, context, body) + rateLimitedWait(response, code);
   // `index_pending` ends the wait for an index that is not coming soon (the API counts it as
   // pending, not as a failure). Any other 5xx, such as a busy code store or a gateway error, can
   // pass, so a task waits on through it.
@@ -419,6 +496,7 @@ export async function fetchLibraryCode(
   const params = new URLSearchParams({ libraryId: request.libraryId });
   if (request.version) params.set("version", request.version);
   if (request.operation) params.set("operation", request.operation);
+  if (request.operation === "list") params.set("large_list_offsets", "true");
   for (const field of ["scope", "target", "include_owner"] as const) {
     if (request[field] !== undefined) params.set(field, String(request[field]));
   }
@@ -426,13 +504,15 @@ export async function fetchLibraryCode(
   if (request.fixed_strings) params.set("fixed_strings", "true");
   if (request.ignore_case) params.set("ignore_case", "true");
   for (const glob of [request.glob ?? []].flat()) params.append("glob", glob);
-  if (request.path) params.set("path", request.path);
+  for (const path of [request.path ?? []].flat()) if (path) params.append("path", path);
   if (request.context !== undefined) params.set("context", String(request.context));
   if (request.before_context !== undefined)
     params.set("before_context", String(request.before_context));
   if (request.after_context !== undefined)
     params.set("after_context", String(request.after_context));
   if (request.word_regexp) params.set("word_regexp", "true");
+  if (request.only_matching) params.set("only_matching", "true");
+  if (request.invert_match) params.set("invert_match", "true");
   if (request.multiline) params.set("multiline", "true");
   if (request.multiline_dotall) params.set("multiline_dotall", "true");
   if (request.output_mode) params.set("output_mode", request.output_mode);
@@ -515,8 +595,11 @@ async function fetchCodeApi(
 
 /** A request to the code API that got no answer: a timeout or a network error. */
 function codeRequestFailed(error: unknown): ContextResponse {
-  const errorMessage = `Error querying library source code: ${error}. Do not retry now: answer from query-docs.`;
-  console.error(errorMessage);
+  const errorMessage = requestFailedMessage(
+    "Querying library source code",
+    error,
+    "Do not retry now: answer from query-docs."
+  );
   return { data: errorMessage, outcome: "error", transient: true };
 }
 
@@ -527,7 +610,7 @@ async function codeAnswer(
   tool: McpTool,
   indexFailedHint?: string
 ): Promise<CodeAnswer> {
-  readPromptSignal(response, context);
+  const signIn = readNudge(response);
   if (response.status === 202) {
     const body = (await response.json().catch(() => ({}))) as {
       message?: string;
@@ -538,6 +621,7 @@ async function codeAnswer(
     const retryAfter = typeof body.retryAfter === "number" ? body.retryAfter : undefined;
     return {
       data: indexingAnswer(body.message, tool, retryAfter, retryMinutes(body)),
+      signIn,
       // Keep the existing MCP outcome. The code request metric separates index waits.
       outcome: "not_found",
       indexing: {
@@ -550,17 +634,18 @@ async function codeAnswer(
   if (!response.ok) {
     const answer = await codeErrorAnswer(response, context, indexFailedHint);
     if (answer.outcome === "error") console.error(answer.data);
-    return answer;
+    return { ...answer, signIn };
   }
   const text = await response.text();
-  if (!text) return { data: "No source results for this query.", outcome: "not_found" };
+  if (!text) return { data: "No source results for this query.", outcome: "not_found", signIn };
   const navigation = navigationAnswer(response.headers.get("X-Context7-Code-Outcome"));
-  if (navigation) return { data: text, outcome: navigation.outcome };
-  return { data: text, outcome: isEmptyCodeResult(text) ? "not_found" : "success" };
+  const outcome = navigation?.outcome ?? (isEmptyCodeResult(text) ? "not_found" : "success");
+  return { data: text, outcome, signIn };
 }
 
 /** What the API answered for a task (GET or DELETE /v2/code/tasks/{id}). */
 export type CodeTaskAnswer = CodeAnswer & {
+  retryAfter?: number;
   /** When the task was created, Unix milliseconds (`X-Context7-Task-Created`). */
   createdAt?: number;
   /** The answer was read from the task, not from a new run of its request. */
@@ -571,20 +656,24 @@ export type CodeTaskAnswer = CodeAnswer & {
 
 /**
  * Polls (GET) or cancels (DELETE) a code tool task. A poll answers what the task's /v2/code
- * request answers now, for the credential of this request.
+ * request answers now, for the credential of this request, and the API holds it while the index
+ * is pending (CODE_TASK_HOLD_SECONDS). Throws when `signal`, the client's abort, ends it.
  */
 export async function fetchCodeTask(
   taskId: string,
   context: ClientContext,
   tool: CodeTool,
-  method: "GET" | "DELETE" = "GET"
+  method: "GET" | "DELETE" = "GET",
+  signal?: AbortSignal
 ): Promise<CodeTaskAnswer> {
   try {
     const url = new URL(`${CONTEXT7_API_BASE_URL}/v2/code/tasks/${encodeURIComponent(taskId)}`);
+    if (method === "GET") url.searchParams.set("wait", String(CODE_TASK_HOLD_SECONDS));
     const headers = generateHeaders(context);
     // The code tools send no gated operation; the API checks this on every poll.
     headers["X-Context7-Code-Operation"] = "legacy";
-    const abortSignal = AbortSignal.timeout(API_TIMEOUT_MS);
+    const timeout = AbortSignal.timeout(API_TIMEOUT_MS);
+    const abortSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     return await observeUpstreamRequest(
       "fetch_code",
       () => fetch(url, { method, headers, signal: abortSignal }),
@@ -594,12 +683,14 @@ export async function fetchCodeTask(
         const stored = response.headers.get("X-Context7-Task-Stored") === "1";
         if (response.status === 404) {
           // DELETE checks ownership and cancels without replaying the operation.
-          // Only a live GET can return the operation's own 404.
+          // Only a live GET can return the operation's own 404 (the task's final answer, such as
+          // a path that is not indexed). The API names a missing task `task_not_found`; a 404
+          // without an error code does not come from the API at all, so it reads as unknown too.
           if (method === "GET") {
-            const answer = await codeErrorAnswer(response, context);
-            if (answer.outcome === "unavailable") {
-              readPromptSignal(response, context);
-              return { ...answer, createdAt, stored };
+            const code = (await readJson<ApiError>(response.clone()))?.error;
+            if (typeof code === "string" && code !== "task_not_found") {
+              const answer = await codeErrorAnswer(response, context);
+              return { ...answer, signIn: readNudge(response), createdAt, stored };
             }
           }
           return { data: "", outcome: "not_found", ended: "unknown" };
@@ -607,11 +698,22 @@ export async function fetchCodeTask(
         if (response.status === 410)
           return { data: "", outcome: "not_found", ended: "cancelled", createdAt };
         if (method === "DELETE") return { data: "", outcome: "success" };
-        return { ...(await codeAnswer(response, context, tool)), createdAt, stored };
+        const delay = Number(response.headers.get("Retry-After"));
+        const answer = await codeAnswer(response, context, tool);
+        return {
+          ...answer,
+          createdAt,
+          stored,
+          ...(response.status === 429 && answer.transient && Number.isFinite(delay) && delay > 0
+            ? { retryAfter: Math.ceil(delay) }
+            : {}),
+        };
       },
       { abortSignal }
     );
   } catch (error) {
+    // Nobody reads this answer, and it is not a failure of the API.
+    if (signal?.aborted) throw error;
     return codeRequestFailed(error);
   }
 }
@@ -648,7 +750,7 @@ export function upgradeGuideAnswer(
 
 /**
  * Fetches the upgrade guide for a library between two versions
- * @param request The library ID, the versions to upgrade from and to, and the page of the guide
+ * @param request The library ID, the versions to upgrade from and to, and what to search for or the page of the guide
  * @param context Client context including IP, API key, and client info
  * @returns The guide, a note to call again while it is prepared, or an error
  */
@@ -664,6 +766,8 @@ export async function fetchUpgradeGuide(
     // Always sent, so the app can tell a client that pages from one that predates paging
     // (CTX7-3607). The app reads `page` from the deploy that ships paging: deploy it first.
     url.searchParams.set("page", String(request.page ?? 1));
+    // An app without guide search ignores `query` and answers with the page.
+    if (request.query) url.searchParams.set("query", request.query);
 
     const headers = generateHeaders(context);
     const abortSignal = AbortSignal.timeout(API_TIMEOUT_MS);
@@ -716,8 +820,7 @@ export async function fetchUpgradeGuide(
       { abortSignal }
     );
   } catch (error) {
-    const errorMessage = `Error fetching the upgrade guide. Please try again later. ${error}`;
-    console.error(errorMessage);
+    const errorMessage = requestFailedMessage("Fetching the upgrade guide", error);
     return { text: errorMessage, outcome: "error" };
   }
 }
@@ -746,27 +849,26 @@ export async function fetchLibraryContext(
       "fetch_context",
       () => fetch(url, { headers, signal: abortSignal }),
       async (response) => {
-        readPromptSignal(response, context);
         if (!response.ok) {
-          const errorMessage = await parseErrorResponse(response, context);
-          console.error(errorMessage);
-          return { data: errorMessage, outcome: "error" };
+          const { message, signIn } = await lookupError(response, context);
+          return { data: message, outcome: "error", signIn };
         }
 
+        const signIn = readPromptSignal(response, context);
         const text = await response.text();
         if (!text) {
           return {
+            signIn,
             data: "Documentation not found or not finalized for this library. This might have happened because you used an invalid Context7-compatible library ID. To get a valid Context7-compatible library ID, use the 'resolve-library-id' with the package name you wish to retrieve documentation for.",
             outcome: "not_found",
           };
         }
-        return { data: text, outcome: "success" };
+        return { data: text, outcome: "success", signIn };
       },
       { abortSignal }
     );
   } catch (error) {
-    const errorMessage = `Error fetching library context. Please try again later. ${error}`;
-    console.error(errorMessage);
+    const errorMessage = requestFailedMessage("Fetching library context", error);
     return { data: errorMessage, outcome: "error" };
   }
 }

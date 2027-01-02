@@ -9,6 +9,9 @@ updates:
     schedule:
       interval: monthly
   - package-ecosystem: github-actions
-    directory: /
+    # "/" covers only the workflows, so the composite actions need their own entry.
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       interval: monthly

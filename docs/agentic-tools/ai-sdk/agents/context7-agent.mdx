@@ -49,8 +49,8 @@ new Context7Agent(config: Context7AgentConfig)
     <ParamField path="instructions" type="string" optional>
       Custom system prompt. Overrides the default `AGENT_PROMPT`.
     </ParamField>
-    <ParamField path="stopWhen" type="StopCondition" optional default="stepCountIs(5)">
-      Condition for when the agent should stop. Defaults to stopping after 5 steps.
+    <ParamField path="stopWhen" type="StopCondition" optional default="stepCountIs(7)">
+      The default allows three sequential calls to each built-in tool and one step for the final answer.
     </ParamField>
 
   </Expandable>
@@ -62,16 +62,17 @@ new Context7Agent(config: Context7AgentConfig)
 
 ## Agent Workflow
 
-The agent follows a structured multi-step workflow:
+The default prompt guides the agent through this workflow.
 
 ```mermaid
 flowchart TD
-    A[User Query] --> B[Extract Library Name]
-    B --> C[Call resolveLibraryId]
+    A[User Query] --> B{Explicit Context7 Library ID?}
+    B -->|Yes| G[Call queryDocs]
+    B -->|No| C[Call resolveLibraryId with Name and Question]
     C --> D{Results Found?}
     D -->|Yes| E[Select Best Match]
     D -->|No| F[Report No Results]
-    E --> G[Call queryDocs]
+    E --> G
     G --> H{Sufficient Context?}
     H -->|Yes| I[Generate Response]
     H -->|No| J[Fetch More Docs]
@@ -81,12 +82,12 @@ flowchart TD
 
 ### Step-by-Step
 
-1. **Extract library name** - Identifies the library/framework from the user's query
-2. **Resolve library** - Calls `resolveLibraryId` to find the Context7 library ID
-3. **Select best match** - Analyzes results based on reputation, coverage, and relevance
-4. **Fetch documentation** - Calls `queryDocs` with the selected library ID and user's query
-5. **Query if needed** - Makes additional queries if initial context is insufficient
-6. **Generate response** - Provides an answer with code examples from the documentation
+1. **Check for a library ID** - If the user supplies `/org/project` or `/org/project/version`, skip to step 4 with that exact ID.
+2. **Resolve the name** - Otherwise, call `resolveLibraryId` with the library name as `libraryName` and the documentation question as `query`.
+3. **Select the best match** - Compare reputation, coverage, and relevance.
+4. **Fetch documentation** - Call `queryDocs` with the supplied or selected ID and the user's question.
+5. **Get more context** - Query again if the initial results are insufficient.
+6. **Generate a response** - Answer with code examples from the documentation.
 
 ## Examples
 

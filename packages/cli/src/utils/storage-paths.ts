@@ -3,25 +3,13 @@ import { access, chmod, mkdir, rename } from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 
-const APP_DIR = "context7";
+import { xdgBase, getConfigDir } from "../../../mcp/src/lib/auth/storage-paths.js";
+export { getConfigDir };
 const LEGACY_DIR = ".context7";
 
 export const CREDENTIALS_FILE_NAME = "credentials.json";
 export const UPDATE_STATE_FILE_NAME = "cli-state.json";
 export const PREVIEWS_DIR_NAME = "previews";
-
-// Per the XDG Base Directory Spec, a relative (or empty) value must be ignored
-// and the default used instead.
-function xdgBase(envVar: string, ...defaultSegments: string[]): string {
-  const value = process.env[envVar];
-  const base =
-    value && path.isAbsolute(value) ? value : path.join(os.homedir(), ...defaultSegments);
-  return path.join(base, APP_DIR);
-}
-
-export function getConfigDir(): string {
-  return xdgBase("XDG_CONFIG_HOME", ".config");
-}
 
 export function getStateDir(): string {
   return xdgBase("XDG_STATE_HOME", ".local", "state");

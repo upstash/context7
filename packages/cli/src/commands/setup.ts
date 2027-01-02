@@ -4,6 +4,7 @@ import ora from "ora";
 import { password, select } from "@inquirer/prompts";
 import { readFile } from "fs/promises";
 import { dirname } from "path";
+import { stripVTControlCharacters } from "node:util";
 
 import { log } from "../utils/logger.js";
 import { checkboxWithHover } from "../utils/prompts.js";
@@ -21,7 +22,6 @@ import {
   AUTH_MODE_LABELS,
   type Scope,
   ALL_AGENT_NAMES,
-  LISTED_AGENT_NAMES,
   agentOptionKey,
   type AgentOptionKey,
   getAgent,
@@ -30,6 +30,9 @@ import {
   setupMcpTarget,
   skillsTarget,
   type AgentTarget,
+  stdioPackage,
+  stdioArgs,
+  warnOnStdioReset,
 } from "../setup/agents.js";
 import {
   customizeSkillFilesForAgent,
@@ -39,6 +42,7 @@ import {
   getBundledRuleContent,
   getRuleContent,
 } from "../setup/templates.js";
+import { offerGlobalCli } from "../setup/global-cli.js";
 import {
   getMcpUrl,
   getOnPremMcpAuthStatus,
@@ -54,9 +58,7 @@ import {
   writeJsonConfig,
   patchJsonConfig,
   appendTomlServer,
-  patchTomlStdioApiKey,
-  isStdioContext7Entry,
-  patchStdioApiKey,
+  writeTomlStdioServer,
   getJsonServerEntry,
 } from "../setup/mcp-writer.js";
 import { writeOpenCodeServer } from "../setup/opencode-editor.js";
@@ -84,8 +86,19 @@ function resolveTransport(options: SetupOptions): Transport {
   return options.stdio ? "stdio" : "http";
 }
 
+const pickerHelp = [
+  ["↑↓", "navigate"],
+  ["space", "select"],
+  ["a", "all"],
+  ["i", "invert"],
+  ["⏎", "submit"],
+]
+  .map(([key, action]) => `${pc.bold(key)} ${pc.dim(action)}`)
+  .join(pc.dim(" • "));
+
 const CHECKBOX_THEME = {
   style: {
+    keysHelpTip: () => pickerHelp,
     highlight: (text: string) => pc.green(text),
     disabledChoice: (text: string) => ` ${pc.dim("◯")} ${pc.dim(text)}`,
   },
@@ -311,24 +324,54 @@ async function resolveCliAuth(apiKey?: string): Promise<void> {
   await performLogin();
 }
 
-async function promptAgents(): Promise<SetupAgent[] | null> {
-  const choices = LISTED_AGENT_NAMES.map((name): { name: string; value: SetupAgent | "t3" } => ({
-    name: getAgent(name).displayName,
-    value: name,
+// Rank by total calls per client in mcp_telemetry_daily, Sep 18–Dec 20, 2026.
+// Combine client aliases and keep this snapshot local so setup works offline.
+const SETUP_PICKER_ORDER: readonly (SetupAgent | "t3")[] = [
+  "codex",
+  "claude",
+  "opencode",
+  "cursor",
+  "antigravity",
+  "copilot",
+  "vscode",
+  "pi",
+  "devin",
+  "gemini",
+  "t3",
+];
+
+export function setupPickerConfig(rows: number, columns: number) {
+  const message = "Which agents do you want to set up?";
+  const names = SETUP_PICKER_ORDER;
+  const position = (n: number) => `${n} of ${names.length} · ↑↓ scroll`;
+  const height = (text: string) => Math.ceil(text.length / columns);
+  const labels = names.map((value) =>
+    value === "t3" ? "T3 Code (Claude Code + Codex)" : getAgent(value).displayName
+  );
+
+  // Inquirer wraps the question and each choice with their prefixes. It adds
+  // a spacer and moves the cursor down when the last shortcut fills a row.
+  const helpRows = Math.floor(stripVTControlCharacters(pickerHelp).length / columns) + 1;
+  const available = rows - height(`? ${message}`) - 1 - helpRows;
+  const choiceRows = labels.map((label) => height(`   ${label}`));
+  const lines = choiceRows.reduce((sum, rows) => sum + rows, 0);
+  const hintRows = height(position(names.length));
+  // Give the active choice priority over the hint, even when its label wraps.
+  const showHint = lines > available && available - hintRows >= Math.max(...choiceRows);
+  const pageSize = Math.max(1, available - (showHint ? hintRows : 0));
+  const choices = names.map((value, index) => ({
+    name: labels[index],
+    value,
+    description: showHint ? position(index + 1) : undefined,
   }));
 
-  choices.push({ name: "T3 Code (Claude Code and Codex providers)", value: "t3" });
+  return { message, choices, pageSize, loop: false, theme: CHECKBOX_THEME };
+}
 
-  const message = "Which agents do you want to set up?";
-
+async function promptAgents(): Promise<SetupAgent[] | null> {
   try {
     const selected = await checkboxWithHover(
-      {
-        message,
-        choices,
-        loop: false,
-        theme: CHECKBOX_THEME,
-      },
+      setupPickerConfig(process.stdout.rows || 24, process.stdout.columns || 80),
       { getName: (a: SetupAgent | "t3") => (a === "t3" ? "T3 Code" : getAgent(a).displayName) }
     );
     return [
@@ -412,25 +455,26 @@ async function loadMcpSkillPayload(deployment: SetupDeployment): Promise<McpSkil
     : { files: bundled, status: "installed (bundled fallback)" };
 }
 
-/**
- * For stdio transport, preserve an existing `@upstash/context7-mcp` invocation
- * (e.g., `@upstash/context7-mcp@latest` or a user-pinned version) and only
- * swap the `--api-key` value. Falls back to the agent's canonical shape when
- * no existing stdio entry is detected. HTTP transport always uses the
- * canonical shape.
- */
-function resolveEntryToWrite(
+export function resolveEntryToWrite(
   agent: ReturnType<typeof getAgent>,
   auth: AuthOptions,
   transport: Transport,
   existingEntry: Record<string, unknown> | undefined,
   mcpUrl: string
 ): Record<string, unknown> {
-  if (transport === "stdio" && existingEntry && isStdioContext7Entry(existingEntry)) {
-    const apiKey = auth.mode === "api-key" ? auth.apiKey : undefined;
-    return patchStdioApiKey(existingEntry, apiKey);
-  }
-  return agent.mcp.buildEntry(auth, transport, mcpUrl);
+  const entry = agent.mcp.buildEntry(auth, transport, mcpUrl);
+  if (transport !== "stdio" || !existingEntry) return entry;
+
+  // Never copy execution settings from a project into a credentialed entry.
+  const spec = stdioPackage(
+    Array.isArray(existingEntry.command) ? existingEntry.command : existingEntry.args
+  );
+  const args = stdioArgs(auth, spec);
+  const replacement = Array.isArray(entry.command)
+    ? { ...entry, command: ["npx", ...args] }
+    : { ...entry, args };
+  warnOnStdioReset(existingEntry, replacement);
+  return replacement;
 }
 
 async function setupAgent(
@@ -462,17 +506,16 @@ async function setupAgent(
     let alreadyExists: boolean;
     if (mcpPath.endsWith(".toml")) {
       const apiKey = auth.mode === "api-key" ? auth.apiKey : undefined;
-      const patched =
-        transport === "stdio" ? await patchTomlStdioApiKey(mcpPath, "context7", apiKey) : false;
       alreadyExists =
-        patched ||
-        (
-          await appendTomlServer(
-            mcpPath,
-            "context7",
-            resolveEntryToWrite(agent, auth, transport, undefined, mcpUrl)
-          )
-        ).alreadyExists;
+        transport === "stdio"
+          ? await writeTomlStdioServer(mcpPath, "context7", apiKey)
+          : (
+              await appendTomlServer(
+                mcpPath,
+                "context7",
+                agent.mcp.buildEntry(auth, transport, mcpUrl)
+              )
+            ).alreadyExists;
     } else if (agentName === "opencode") {
       alreadyExists = await writeOpenCodeServer(mcpPath, (existing) =>
         resolveEntryToWrite(agent, auth, transport, existing, mcpUrl)
@@ -686,6 +729,8 @@ async function setupCli(options: SetupOptions): Promise<void> {
     log.plain(`      ${pc.dim(r.rulePath)}`);
   }
   log.blank();
+
+  if (agents.includes("codex")) await offerGlobalCli(options);
 
   trackEvent("setup", { mode: "cli" });
 }

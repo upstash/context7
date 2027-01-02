@@ -184,6 +184,24 @@ describe("assertInsideProject", () => {
     );
   });
 
+  test("follows a folder link before the `..` after it, as the system does", async () => {
+    await mkdir(join(outside, "sub"), { recursive: true });
+    await symlink(join(outside, "sub"), join(project, "out"));
+    await symlink("out/../new.json", join(project, "escape"));
+    await symlink(`${project}/out/../new.json`, join(project, "absolute-escape"));
+    await mkdir(join(project, "a", "b"), { recursive: true });
+    await symlink(join("a", "b"), join(project, "in"));
+    await symlink("in/../new.json", join(project, "stays"));
+
+    await expect(assertInsideProject(join(project, "escape"), "write")).rejects.toThrow(
+      "leads outside this project"
+    );
+    await expect(assertInsideProject(join(project, "absolute-escape"), "write")).rejects.toThrow(
+      "leads outside this project"
+    );
+    await expect(assertInsideProject(join(project, "stays"), "write")).resolves.toBeUndefined();
+  });
+
   test("a delete may remove a link itself, wherever it points", async () => {
     await write(join(outside, "target.txt"), KEPT);
     await symlink(join(outside, "target.txt"), join(project, "file-link"));
@@ -195,6 +213,17 @@ describe("assertInsideProject", () => {
 });
 
 describe("setup --project", () => {
+  test("does not write the API key through a link that leaves by a folder link and `..`", async () => {
+    await mkdir(join(outside, "sub"), { recursive: true });
+    await symlink(join(outside, "sub"), join(project, "out"));
+    await symlink("out/../new.json", join(project, ".mcp.json"));
+
+    await run("setup", "--claude", "--mcp", "--project", "--yes", "--api-key", "ctx7sk-test");
+
+    expect(await exists(join(outside, "new.json"))).toBe(false);
+    expect(output()).toContain("leads outside this project");
+  });
+
   test("does not write the rule through a link to a file outside the project", async () => {
     const victim = join(outside, ".ssh", "authorized_keys");
     await write(victim, KEPT);

@@ -9,11 +9,12 @@ const json = (value: unknown) =>
     headers: { "content-type": "application/json" },
   });
 
-function createPoller() {
+function createPoller(missing?: { version: string }) {
   return createSnapshotPoller<{ version: string }>({
     label: "test",
     path: "/internal/mcp/test-snapshot",
     subject: "test-snapshot",
+    missing,
     parse: (body) => body as { version: string },
   });
 }
@@ -45,17 +46,17 @@ describe("snapshot poller", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  test("a response that arrives after stop does not restore the snapshot", async () => {
+  test.each([200, 404])("a late %i after stop cannot restore a snapshot", async (status) => {
     let answer!: (response: Response) => void;
     vi.stubGlobal(
       "fetch",
       vi.fn(() => new Promise<Response>((resolve) => (answer = resolve)))
     );
-    const poller = createPoller();
+    const poller = createPoller({ version: "fallback" });
     const started = poller.start();
 
     poller.stop();
-    answer(json({ version: "2" }));
+    answer(status === 404 ? new Response(null, { status }) : json({ version: "2" }));
     await started;
 
     expect(poller.current).toBeUndefined();
