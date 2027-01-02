@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Command } from "commander";
 import { mkdir, readFile, writeFile, rm, access } from "fs/promises";
-import { join } from "path";
+import { dirname, join } from "path";
 import { tmpdir } from "os";
+import { fileURLToPath } from "url";
 import { readJsonConfig } from "../setup/mcp-writer.js";
+import { CLI_RULE_OPENING, getBundledRuleContent } from "../setup/templates.js";
 
 const trackEvent = vi.fn();
 const mockCheckboxWithHover = vi.fn();
@@ -317,6 +319,123 @@ describe("remove command", () => {
       await runCommand("remove", "--opencode", "--all", "--project");
 
       expect(await readFile(agentsPath(), "utf-8")).toBe("# Project rules\n");
+    });
+
+    test("removes a CLI rule that replaced the MCP rule of an agent still using MCP", async () => {
+      // `setup --mcp --opencode`, then `setup --cli --codex`: the CLI rule takes the one section.
+      await rm(join(tempDir, ".codex"), { recursive: true });
+      await writeFile(
+        agentsPath(),
+        `# Project rules\n\n<!-- context7 -->\n${getBundledRuleContent("cli", "codex")}<!-- context7 -->\n`,
+        "utf-8"
+      );
+
+      await runCommand("remove", "--codex", "--all", "--project");
+
+      expect(await readFile(agentsPath(), "utf-8")).toBe("# Project rules\n");
+      expect(logOutput.join("\n")).not.toContain("Rule kept");
+      expect(await readFile(join(tempDir, "opencode.json"), "utf-8")).toContain("context7");
+      expect(await exists(cliSkillDir())).toBe(false);
+    });
+
+    test("tells a CLI rule from an MCP rule by how it starts", async () => {
+      const rules = join(dirname(fileURLToPath(import.meta.url)), "../../../../rules");
+      for (const rule of [
+        await readFile(join(rules, "context7-cli.md"), "utf-8"),
+        getBundledRuleContent("cli", "codex"),
+      ]) {
+        expect(rule.startsWith(CLI_RULE_OPENING)).toBe(true);
+      }
+      for (const rule of [
+        await readFile(join(rules, "context7-mcp.md"), "utf-8"),
+        getBundledRuleContent("mcp", "codex"),
+      ]) {
+        expect(rule).not.toContain(CLI_RULE_OPENING);
+      }
+    });
+  });
+
+  describe("shared GEMINI.md rule", () => {
+    // Antigravity has no project MCP config: setup writes its MCP server into the global config.
+    // That path is fixed when the agents module loads, so these tests load the command again
+    // with HOME in the temp folder, and never read the real ~/.gemini.
+    const section = "<!-- context7 -->\nrule body\n<!-- context7 -->\n";
+    const geminiPath = () => join(tempDir, "GEMINI.md");
+    const homeDir = () => join(tempDir, "home");
+    const antigravitySkillDir = () => join(tempDir, ".agent", "skills", "context7-mcp");
+    let runWithHome: (...args: string[]) => Promise<void>;
+
+    beforeEach(async () => {
+      await writeFile(geminiPath(), `# Project rules\n\n${section}`, "utf-8");
+      await mkdir(join(tempDir, ".gemini"), { recursive: true });
+      await writeFile(
+        join(tempDir, ".gemini", "settings.json"),
+        JSON.stringify({ mcpServers: { context7: { httpUrl: "https://mcp.context7.com/mcp" } } }),
+        "utf-8"
+      );
+      // A project setup for Antigravity installs its MCP skill in the project.
+      await mkdir(antigravitySkillDir(), { recursive: true });
+      await writeFile(join(antigravitySkillDir(), "SKILL.md"), "mcp skill", "utf-8");
+      await mkdir(join(homeDir(), ".gemini", "config"), { recursive: true });
+      await writeFile(
+        join(homeDir(), ".gemini", "config", "mcp_config.json"),
+        JSON.stringify({ mcpServers: { context7: { serverUrl: "https://mcp.context7.com/mcp" } } }),
+        "utf-8"
+      );
+
+      vi.stubEnv("HOME", homeDir());
+      vi.stubEnv("USERPROFILE", homeDir());
+      vi.resetModules();
+      const { registerRemoveCommand: register } = await import("../commands/remove.js");
+      runWithHome = async (...args) => {
+        const program = new Command();
+        program.exitOverride();
+        register(program);
+        await program.parseAsync(["node", "test", ...args]);
+      };
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    test("keeps the rule for Antigravity, whose MCP server is in the global config", async () => {
+      await runWithHome("remove", "--gemini", "--all", "--project");
+
+      expect(await readFile(geminiPath(), "utf-8")).toBe(`# Project rules\n\n${section}`);
+      expect(logOutput.join("\n")).toContain("Rule kept (used by Antigravity)");
+      expect(await readFile(join(tempDir, ".gemini", "settings.json"), "utf-8")).not.toContain(
+        "context7"
+      );
+    });
+
+    test("removes the rule when Antigravity was set up only globally", async () => {
+      // A global setup writes ~/.gemini/GEMINI.md and installs no skill in the project.
+      await rm(join(tempDir, ".agent"), { recursive: true });
+      await writeFile(join(homeDir(), ".gemini", "GEMINI.md"), section, "utf-8");
+
+      await runWithHome("remove", "--gemini", "--all", "--project");
+
+      expect(await readFile(geminiPath(), "utf-8")).toBe("# Project rules\n");
+      expect(await readFile(join(homeDir(), ".gemini", "GEMINI.md"), "utf-8")).toBe(section);
+    });
+
+    test("removes the rule with Gemini CLI once Antigravity was removed from the project", async () => {
+      // Removing Antigravity from a project leaves its global MCP server in place.
+      await runWithHome("remove", "--antigravity", "--all", "--project");
+      expect(logOutput.join("\n")).toContain("Rule kept (used by Gemini CLI)");
+
+      await runWithHome("remove", "--gemini", "--all", "--project");
+
+      expect(await readFile(geminiPath(), "utf-8")).toBe("# Project rules\n");
+    });
+
+    test("removes the rule when Antigravity has no MCP server", async () => {
+      await rm(join(homeDir(), ".gemini", "config", "mcp_config.json"));
+
+      await runWithHome("remove", "--gemini", "--all", "--project");
+
+      expect(await readFile(geminiPath(), "utf-8")).toBe("# Project rules\n");
     });
   });
 

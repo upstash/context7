@@ -26,6 +26,7 @@ import {
   removeTomlServer,
 } from "../setup/mcp-writer.js";
 import { hasOpenCodeServer, removeOpenCodeServer } from "../setup/opencode-editor.js";
+import { CLI_RULE_OPENING } from "../setup/templates.js";
 import { entryExists, pathExists } from "../utils/path-exists.js";
 import { removeChecked, writeChecked } from "../utils/checked-path.js";
 import { readFile } from "fs/promises";
@@ -348,6 +349,9 @@ async function uninstallMcp(agentName: SetupAgent, scope: Scope): Promise<Cleanu
  * `rulePath` and still have the MCP server, so removal does not take their rule away.
  * GitHub Copilot CLI does not count in a project: its `.mcp.json` may belong to Claude Code, and
  * then the rule would stay for an agent nobody uses.
+ * An agent with no project MCP config (Antigravity) has its MCP server in the global config, even
+ * when it was set up for a project. It counts while it also has its MCP skill in the project: a
+ * project setup installs that skill, and removing the agent from the project deletes it.
  */
 async function findSharedRuleUsers(
   removing: SetupAgent[],
@@ -359,9 +363,20 @@ async function findSharedRuleUsers(
     if (removing.includes(other)) continue;
     if (scope === "project" && other === "copilot") continue;
     if ((await findInstalledRule(other, scope))?.path !== rulePath) continue;
-    if (await hasMcpConfig(other, scope)) users.push(getAgent(other).displayName);
+    const usesMcp = (await mcpTarget(other, scope))
+      ? await hasMcpConfig(other, scope)
+      : (await hasSkill(other, scope, MODE_SKILLS.mcp[0])) && (await hasMcpConfig(other, "global"));
+    if (usesMcp) users.push(getAgent(other).displayName);
   }
   return users;
+}
+
+/**
+ * True when a Context7 section holds the CLI rule. A shared file has one section, and the last
+ * setup writes it, so a CLI setup for one agent replaces the MCP rule of another.
+ */
+function isCliRuleSection(section: string): boolean {
+  return section.slice(CONTEXT7_SECTION_MARKER.length).trimStart().startsWith(CLI_RULE_OPENING);
 }
 
 async function uninstallRule(
@@ -401,7 +416,11 @@ async function uninstallRule(
     if (!section) {
       return { status: "not found", path: filePath };
     }
-    const users = await findSharedRuleUsers(removing, scope, filePath);
+    // Only an MCP rule is kept for the agents that still have the MCP server. A CLI rule would
+    // tell them to run `ctx7` instead, so it goes with the agent being removed.
+    const users = isCliRuleSection(section[0])
+      ? []
+      : await findSharedRuleUsers(removing, scope, filePath);
     if (users.length > 0) {
       return { status: `kept (used by ${users.join(", ")})`, path: filePath };
     }
