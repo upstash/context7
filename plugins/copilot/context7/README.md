@@ -49,7 +49,7 @@ Searches for libraries and returns Context7-compatible identifiers.
 
 ```
 Input: "next.js"
-Output: { id: "/vercel/next.js", name: "Next.js", versions: ["v16.2.9", "v15.1.8", ...] }
+Output: { id: "/vercel/next.js", name: "Next.js" }
 ```
 
 ### query-docs
@@ -73,7 +73,7 @@ For manual lookups, use the command:
 
 ```
 /context7:docs next.js app router
-/context7:docs /vercel/next.js/v16.2.9 proxy
+/context7:docs /vercel/next.js 16.2.9 proxy
 ```
 
 Or use the docs-researcher agent when you want to keep your main context clean:
@@ -84,11 +84,10 @@ copilot --agent docs-researcher -p "look up Supabase auth methods"
 
 ## Version Pinning
 
-To get documentation for a specific version, include the version in the library ID:
+Keep the base library ID and pass the requested or project-pinned version separately to `query-docs`:
 
-```
-/vercel/next.js/v16.2.9
-/supabase/supabase/v2.45.0
+```json
+{ "libraryId": "/vercel/next.js", "query": "app router proxy", "version": "16.2.9" }
 ```
 
-The `resolve-library-id` tool returns available versions, so you can pick the one that matches your project.
+Omit `version` for the latest documentation. Context7 may return the closest available version. Check the source before relying on version-specific behavior.
