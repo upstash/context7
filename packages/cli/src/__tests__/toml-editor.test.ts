@@ -249,6 +249,11 @@ args = ["${PACKAGE}"]
 ];
 
 const unsafeTargets: SourceCase[] = [
+  {
+    name: "args only in a server subtable",
+    source:
+      '[mcp_servers.context7]\n[mcp_servers.context7.env]\nargs = ["@upstash/context7-mcp"]\n',
+  },
   ...["evil.tgz", "evil.tar-gz", "1-x.tar-gz", "1-x.tar", "1.2.3+build.TAR.GZ"].map((selector) => ({
     name: `archive selector ${selector}`,
     source: `[mcp_servers.context7]\nargs = ["-y","${PACKAGE}@${selector}"]\n`,
