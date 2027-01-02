@@ -1,13 +1,13 @@
 ---
-title: Cursor
-description: Using Context7 with Cursor
+title: Grok Build (formerly Cursor)
+description: Set up Context7 in the Grok Build desktop app.
 ---
 
-Context7 brings up-to-date library documentation directly into Cursor. Instead of getting outdated code examples from training data, you get current documentation from source repositories.
+[Cursor is now Grok Build](https://forum.cursor.com/t/cursor-is-now-grok-build/179623). The desktop app still uses [`.cursor/mcp.json`](https://docs.grok.com/build/agents-window/mcp), so the CLI keeps the `--cursor` flag.
 
 ## Installation
 
-Run the setup command to configure Context7 for Cursor:
+To configure the desktop app, select **Grok Build (formerly Cursor)** in `ctx7 setup` or run this command.
 
 ```bash
 npx ctx7 setup --cursor
@@ -21,7 +21,7 @@ For manual MCP installation or other configuration options, see [All MCP Clients
 
 ## Setting Up Rules
 
-With `ctx7 setup`, a skill is installed that triggers Context7 automatically. If you prefer to use a rule instead, add one in Cursor.
+With `ctx7 setup`, a skill is installed that triggers Context7 automatically. If you prefer to use a rule instead, add one in Grok Build.
 
 <Tabs>
 <Tab title="Cursor Settings" icon="settings">
@@ -84,7 +84,7 @@ use context7 with /vercel/next.js for app router setup
 
 ## Cursor Cloud Agents
 
-Cursor Cloud Agents use MCP servers configured for the cloud agent, not the MCP configuration from your local Cursor installation. If Context7 works in the IDE but not in a Cloud Agent, add an authenticated HTTP server in the Cloud Agent UI.
+Cursor Cloud Agents use MCP servers configured for the cloud agent, not the MCP configuration from your local Grok Build installation. If Context7 works in the IDE but not in a Cloud Agent, add an authenticated HTTP server in the Cloud Agent UI.
 
 <Note>
   The MCP connection is independent of the model selected for the agent. You can
@@ -99,7 +99,7 @@ Create an API key in the [Context7 dashboard](https://context7.com/dashboard?tab
 
 <Steps>
 <Step title="Open a Cloud Agent">
-Go to [cursor.com/agents](https://cursor.com/agents) and start a new agent. If you start the agent from the Cursor desktop app, select **Cloud** from the environment menu below the agent input.
+Go to [cursor.com/agents](https://cursor.com/agents) and start a new agent. If you start the agent from the Grok Build desktop app, select **Cloud** from the environment menu below the agent input.
 
 <Frame>
   <img src="/images/clients/cursor/cloud-agents/01-new-cloud-agent.png" alt="New Cursor Cloud Agent composer" />

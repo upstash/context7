@@ -14,43 +14,16 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      - name: Setup Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: "22"
+      - uses: ./.github/actions/setup
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - name: Get pnpm store directory
-        id: pnpm-cache
-        shell: bash
-        run: |
-          echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
-
-      - name: Cache pnpm dependencies
-        uses: actions/cache@v6
-        with:
-          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-store-
-
-      - name: Install Dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Lint
-        run: pnpm lint:check
-
-      - name: Format
-        run: pnpm format:check
+      # lint:check and format:check in every package at once; neither needs a build.
+      - name: Lint and format
+        run: pnpm -r --no-sort run "/^(lint|format):check$/"
 
       - name: Build
         run: pnpm build
@@ -64,10 +37,23 @@ jobs:
         run: pnpm --filter @upstash/context7-mcp build:skill && git diff --exit-code packages/mcp/src/lib/skill-md.ts
 
       - name: Typecheck
-        run: pnpm typecheck
+        run: pnpm -r --no-sort run typecheck
 
+  package-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+
+      - name: Build
+        run: pnpm build
+
+      # mcp's integration test runs in its own job below. --no-sort keeps packages from waiting for their dependencies, which are already built.
       - name: Test
-        run: pnpm test
+        run: |
+          pnpm -r --no-sort --filter '!@upstash/context7-mcp' run test
+          pnpm --filter @upstash/context7-mcp exec vitest run --exclude test/integration.test.ts
         env:
           CONTEXT7_API_KEY: ${{ secrets.CONTEXT7_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -77,3 +63,31 @@ jobs:
         run: pnpm --filter @upstash/context7-sdk test:integration
         env:
           CONTEXT7_API_KEY: ${{ secrets.CONTEXT7_API_KEY }}
+
+  # The slowest test file, split by test name. The two patterns are complements, so every test runs exactly once.
+  mcp-integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: quota
+            pattern: "^local monthly quota sign-in"
+          - group: rest
+            pattern: "^(?!local monthly quota sign-in)"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+
+      - name: Test
+        run: pnpm --filter @upstash/context7-mcp exec vitest run test/integration.test.ts -t '${{ matrix.pattern }}'
+
+  test:
+    needs: [checks, package-tests, mcp-integration]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: All jobs passed
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1

@@ -171,6 +171,8 @@ Call [Get Usage](/api-reference/usage/get-api-usage) (`GET /api/v2/usage`) to re
 
 The `days` query parameter sets how many days `teamspace.daily` covers, ending today in UTC. It defaults to `30`, accepts `1` to `90`, and on the Free plan returns at most the last 10 days. The `member` numbers match the `RateLimit-*` headers on search and docs responses. Calling this endpoint does not count as a request.
 
+If support has given your account a personal Pro API gift, `plan` reports `pro` and `member.includedInPlan` is the gift's monthly limit until the gift ends. The gift does not change your billing plan; requests stop at the gift's limit with no overage charges.
+
 When you exceed rate limits, the API returns a `429` status code with these headers:
 
 | Header | Description |
@@ -252,6 +254,8 @@ curl "https://context7.com/api/v2/context?libraryId=/vercel/next.js@v16.2.9&quer
 ```
 
 If that version is not indexed, the request still succeeds and serves the closest documentation Context7 has: a tag matching the requested numbers, a newer release of the same line, or the library's current documentation. JSON responses include a `version` object that says which version was served. A text response starts with a version note when it serves another release or the current documentation. A branch or channel name that is not indexed, such as `/vercel/next.js/canary`, still returns `404 version_not_found`.
+
+When the release you ask for is the one a repository's main documentation is at ("16.5.1" for `/vercel/next.js`), it is served from that main documentation as `verified`, and there is no version note.
 
 A library ID with no version tag also follows the version named in the question. For `libraryId=/vercel/next.js` and the query `How do I cache in Next.js 15?`, an older line than the library's current documentation is served when Context7 has a matching indexed release, and the JSON `version` object reports that release as `verified`.
 

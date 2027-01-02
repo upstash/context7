@@ -85,11 +85,19 @@ export function numericArg(value: string) {
   return value.trim() ? Number(value) : value;
 }
 
+/** Agents also send a flag as text. */
+export function booleanArg(value: string) {
+  const text = value.trim().toLowerCase();
+  return text === "true" ? true : text === "false" ? false : value;
+}
+
 export const PAGE_NORMALIZERS = { head_limit: numericArg };
 
 interface CodeArgOptions {
   allowBlank?: readonly string[];
-  normalize?: Record<string, (value: string) => string | number>;
+  normalize?: Record<string, (value: string) => string | number | boolean>;
+  /** Converts the value of one spelling before it is read as its field. Undefined drops it, an Error refuses it. */
+  flags?: Record<string, (value: unknown) => unknown>;
   commitFallback?: boolean;
 }
 
@@ -98,7 +106,12 @@ export function codeArgs(
   raw: unknown,
   ctx: z.core.$RefinementCtx,
   aliases: AliasMap,
-  { allowBlank = [], normalize = PAGE_NORMALIZERS, commitFallback = false }: CodeArgOptions = {}
+  {
+    allowBlank = [],
+    normalize = PAGE_NORMALIZERS,
+    commitFallback = false,
+    flags = {},
+  }: CodeArgOptions = {}
 ) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const args: Record<string, unknown> = { ...raw };
@@ -107,7 +120,14 @@ export function codeArgs(
 
   // Some clients send empty placeholders. Never let one mask a supplied alias.
   for (const key of Object.keys(args)) {
-    if (args[key] === "") delete args[key];
+    if (args[key] === "" || args[key] === null) delete args[key];
+  }
+  for (const [key, convert] of Object.entries(flags)) {
+    if (!Object.hasOwn(args, key)) continue;
+    const value = convert(args[key]);
+    if (value instanceof Error) issue(key, value.message);
+    if (value === undefined || value instanceof Error) delete args[key];
+    else args[key] = value;
   }
   const fields: AliasMap = {
     ...LIBRARY_ALIASES,
@@ -162,18 +182,26 @@ export function codeArgs(
 }
 
 /**
- * Agents often send a number as a string or out of range. The API rejects that with a 400, so
- * the tools move it into the range instead.
+ * `head_limit` takes 1 to 500. Claude Code's Grep treats 0 as "no limit", so agents send 0 for
+ * "everything": it moves to the largest page, as the third element says, not to 1.
  */
-export function clampNumbers(limits: Record<string, readonly [number, number]>) {
+export const HEAD_LIMIT = [1, 500, true] as const;
+
+/**
+ * Agents often send a number as a string or out of range. The API rejects that with a 400, so
+ * the tools move it into the range instead. A range may say that 0 means its maximum.
+ */
+export function clampNumbers(
+  limits: Record<string, readonly [min: number, max: number, zeroIsMax?: boolean]>
+) {
   return (args: unknown): unknown => {
     if (!args || typeof args !== "object") return args;
     const out: Record<string, unknown> = { ...(args as Record<string, unknown>) };
-    for (const [key, [min, max]] of Object.entries(limits)) {
+    for (const [key, [min, max, zeroIsMax]] of Object.entries(limits)) {
       const raw = out[key];
       const value = typeof raw === "string" ? numericArg(raw) : raw;
       if (typeof value !== "number" || !Number.isFinite(value)) continue;
-      out[key] = Math.min(max, Math.max(min, Math.trunc(value)));
+      out[key] = zeroIsMax && value === 0 ? max : Math.min(max, Math.max(min, Math.trunc(value)));
     }
     return out;
   };

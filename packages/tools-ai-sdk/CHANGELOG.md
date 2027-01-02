@@ -1,5 +1,12 @@
 # @upstash/context7-tools-ai-sdk
 
+## 1.0.5
+
+### Patch Changes
+
+- fe136e1: Raise the default Context7Agent limit from five to seven steps so it can answer after three calls to each built-in tool.
+- 637f2c3: Update the default Context7Agent prompt to use explicit library IDs directly and include the documentation question when resolving a library name.
+
 ## 1.0.4
 
 ### Patch Changes

@@ -1,4 +1,4 @@
-import type { Request, Response } from "express";
+import type { Request, Response as ExpressResponse } from "express";
 import { EMA_ISSUER, OAUTH_AUTH_SERVER_URL, RESOURCE_URL } from "./constants.js";
 import { isClerkOAuthJwt, isJWT, oauthClientId, validateJWT } from "./jwt.js";
 import { createPerTokenLogWindow } from "./log-throttle.js";
@@ -204,17 +204,29 @@ function protectedResourceMetadataUrl(endpoint: McpEndpoint): string {
 }
 
 export function setBearerChallenge(
-  res: Response,
+  res: ExpressResponse,
   endpoint: McpEndpoint,
   errorDescription?: string
 ): void {
+  res.set("WWW-Authenticate", bearerChallenge(endpoint, errorDescription));
+}
+
+export function bearerChallenge(endpoint: McpEndpoint, errorDescription?: string): string {
   const parameters = [`resource_metadata="${protectedResourceMetadataUrl(endpoint)}"`];
   if (errorDescription) {
     const description = errorDescription.replace(/["\\]/g, "");
     parameters.unshift(`error="invalid_token"`, `error_description="${description}"`);
   }
-  res.set("WWW-Authenticate", `Bearer ${parameters.join(", ")}`);
+  return `Bearer ${parameters.join(", ")}`;
 }
+
+const oauthScopes = ["profile", "email"];
+
+// ChatGPT discovers optional account linking at tools/list, before we know which
+// client will call the tool. A list with this hint is private.
+export const hostedToolAuth = {
+  securitySchemes: [{ type: "noauth" }, { type: "oauth2", scopes: oauthScopes }],
+};
 
 export function protectedResourceMetadata(resource: string) {
   return {
@@ -223,7 +235,7 @@ export function protectedResourceMetadata(resource: string) {
     // regular authorization-code flows; Context7 handles only the
     // enterprise-managed id-jag exchange.
     authorization_servers: Array.from(new Set([OAUTH_AUTH_SERVER_URL, EMA_ISSUER])),
-    scopes_supported: ["profile", "email"],
+    scopes_supported: oauthScopes,
     bearer_methods_supported: ["header"],
   };
 }

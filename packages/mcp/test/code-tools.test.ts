@@ -1,7 +1,14 @@
 import { describe, expect, test } from "vitest";
 import { indexingAnswer, isEmptyCodeResult, retryMinutes } from "../src/lib/api.js";
-import { codeArgs, repoTarget } from "../src/lib/code-tool-args.js";
-import { diffRequest, grepRequest, readRequest, rewriteCodeHints } from "../src/lib/code-tools.js";
+import { clampNumbers, codeArgs, HEAD_LIMIT, repoTarget } from "../src/lib/code-tool-args.js";
+import {
+  diffRequest,
+  grepCall,
+  grepRequest,
+  readRequest,
+  rewriteCodeHints,
+} from "../src/lib/code-tools.js";
+import { TYPE_GLOBS } from "../src/lib/grep-args.js";
 
 const HEADER =
   "Library: /colinhacks/zod at v3.24.2 (commit 0123456789ab, the commit the docs were built from) | License: MIT";
@@ -50,7 +57,7 @@ describe("indexingAnswer", () => {
       "grep-code"
     );
     expect(text).toBe(
-      'Git tag "v4.7.0" is not a docs version of /honojs/hono, so its source is being indexed from the tag. A first index usually takes 1 to 3 minutes, and longer for a very large repository. This is not an error. Until the index is done, every code tool call for this version gives this answer, so do not try other patterns or files and do not wait: answer from query-docs now. If the source is still needed at the end of the task, call grep-code again. A large repository can take several such calls, for up to 3 minutes. After that, answer from query-docs only.'
+      'Git tag "v4.7.0" is not a docs version of /honojs/hono, so its source is being indexed from the tag. A first index usually takes 1 to 3 minutes, and longer for a very large repository. This is not an error. Do not wait: answer from query-docs now. If the source is still needed at the end of the task, call grep-code again. A large repository can take several such calls, for up to 3 minutes. After that, answer from query-docs only.'
     );
     expect(text).not.toMatch(/keep calling|call again/i);
   });
@@ -88,6 +95,9 @@ describe("rewriteCodeHints", () => {
     expect(rewriteCodeHints('3 matching lines in 2 files for "fixed_strings"')).toBe(
       '3 matching lines in 2 files for "fixed_strings"'
     );
+    expect(rewriteCodeHints("only_matching and invert_match cannot be used together.")).toBe(
+      "-o and -v cannot be used together."
+    );
     expect(rewriteCodeHints("No match. Try ignore_case: true, or query-code again.")).toBe(
       "No match. Try -i: true, or grep-code again."
     );
@@ -111,6 +121,26 @@ describe("rewriteCodeHints", () => {
     expect(readRequest({ ...input, limit: 1 })).toMatchObject({
       request: { path: "a.ts#L10-L10" },
     });
+  });
+
+  test("reads the shorter of a range and a different limit, and says so", () => {
+    const read = (file_path: string, limit: number, offset?: number) =>
+      readRequest({ repo: "koajs/koa", file_path, limit, offset });
+    expect(read("a.ts#L10-L20", 5)).toMatchObject({
+      request: { path: "a.ts#L10-L14" },
+      notice: "The range #L10-L20 and limit 5 differ. Using the shorter one: lines 10-14.",
+    });
+    expect(read("a.ts:10-20", 200, 10)).toMatchObject({
+      request: { path: "a.ts#L10-L20" },
+      notice: "The range :10-20 and limit 200 differ. Using the shorter one: lines 10-20.",
+    });
+    expect(read("a.ts#L10-L20", 11)).toMatchObject({
+      request: { path: "a.ts#L10-L20" },
+      notice: "",
+    });
+    expect(read("a.ts#L10-L20", 5, 12)).toBe(
+      "Conflicting file_path and offset. Pass one starting line."
+    );
   });
 
   test("turns a Next: read hint into a read-code call", () => {
@@ -155,6 +185,11 @@ describe("rewriteCodeHints", () => {
         'Read the file with operation "read" and path "src/a.ts" (ctx7 code: --op read --path src/a.ts)'
       )
     ).toBe('Read the file: read-code with file_path "src/a.ts"');
+    expect(
+      rewriteCodeHints(
+        'Read the file with operation "read" and path "app/(auth)/page.tsx" (ctx7 code: --op read --path app/(auth)/page.tsx)'
+      )
+    ).toBe('Read the file: read-code with file_path "app/(auth)/page.tsx"');
     expect(rewriteCodeHints('Use operation "grep" or "definition" now.')).toBe(
       'Use grep-code or "definition" now.'
     );
@@ -163,6 +198,17 @@ describe("rewriteCodeHints", () => {
     );
     expect(rewriteCodeHints("Pass fixed_strings: true for text, or try ignore_case: true.")).toBe(
       "Pass -F: true for text, or try -i: true."
+    );
+  });
+
+  test("drops the API's CLI syntax, whatever the step", () => {
+    expect(
+      rewriteCodeHints(
+        `No file matches. Use operation "list" with glob "**/a(b).ts" (ctx7 code: --op list -g '**/a(b).ts'), or search the name.`
+      )
+    ).toBe(`No file matches. Use glob-code with glob "**/a(b).ts", or search the name.`);
+    expect(rewriteCodeHints('Try operation "grep" (ctx7 code: --op grep -e "x)y").')).toBe(
+      "Try grep-code."
     );
   });
 
@@ -206,6 +252,28 @@ describe("repoTarget", () => {
   });
 });
 
+describe("grepCall with several paths", () => {
+  const request = (paths: string[], rest: object = {}) => {
+    const call = grepCall({ repo: "/a/b", pattern: "x", path: paths.join("\n"), ...rest });
+    return typeof call === "string" ? call : call.request;
+  };
+
+  test("sends each path and leaves the globs as they are", () => {
+    expect(request(["./src/", "README.md"])).toMatchObject({ path: ["./src/", "README.md"] });
+    expect(request(["app/[id]", "lib"], { type: "py" })).toMatchObject({
+      path: ["app/[id]", "lib"],
+      glob: ["*.{py,pyi}"],
+    });
+    // A blank line is not the whole repository.
+    expect(request(["lib", "", "docs"])).toMatchObject({ path: ["lib", "docs"] });
+    expect(request(["lib"])).toMatchObject({ path: "lib" });
+  });
+
+  test("refuses a line range in one of them", () => {
+    expect(request(["a", "b.ts#L1-L5"])).toMatch(/searches whole files/);
+  });
+});
+
 describe("grepRequest", () => {
   const base = { repo: "/a/b", pattern: "x" };
 
@@ -215,7 +283,14 @@ describe("grepRequest", () => {
 
   test("adds a type's globs to an exclude glob", () => {
     const request = grepRequest({ ...base, type: "py", glob: "!**/test/**" });
-    expect(typeof request === "object" && request.glob).toEqual(["!**/test/**", "*.py", "*.pyi"]);
+    expect(typeof request === "object" && request.glob).toEqual(["!**/test/**", "*.{py,pyi}"]);
+  });
+
+  test("keeps every type within the API's glob limits", () => {
+    for (const [type, globs] of Object.entries(TYPE_GLOBS)) {
+      expect(globs.length, type).toBeLessThanOrEqual(3);
+      for (const glob of globs) expect(glob.length, type).toBeLessThanOrEqual(200);
+    }
   });
 
   test("sends a repository URL to the API as its library ID", () => {
@@ -250,5 +325,24 @@ describe("codeArgs repository revisions", () => {
     expect(parse("/vercel/next.js/v15.1.0")).toEqual({ version: "v15.1.0", issues: [] });
     expect(parse("https://context7.com/vercel/next.js/v15.1.0").version).toBe("v15.1.0");
     expect(parse("colinhacks/zod@v3")).toEqual({ version: "v3", issues: [] });
+  });
+});
+
+describe("head_limit 0", () => {
+  test("means the largest page, as in Claude Code's Grep, and other values still clamp", () => {
+    const clamp = clampNumbers({ head_limit: HEAD_LIMIT, offset: [0, 10_000] });
+    for (const [given, want] of [
+      [0, 500],
+      ["0", 500],
+      [-5, 1],
+      [0.5, 1],
+      [-0.5, 1],
+      ["0.5", 1],
+      [7, 7],
+      [900, 500],
+    ] as const)
+      expect(clamp({ head_limit: given }), String(given)).toEqual({ head_limit: want });
+    // offset has no such rule: 0 stays 0.
+    expect(clamp({ offset: 0 })).toEqual({ offset: 0 });
   });
 });

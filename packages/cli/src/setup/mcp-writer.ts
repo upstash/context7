@@ -1,10 +1,9 @@
 import { readFile } from "fs/promises";
 import { applyEdits, modify, parse, printParseErrorCode, type ParseError } from "jsonc-parser";
-import { STDIO_PACKAGE } from "./agents.js";
 import { writeChecked, type CheckedPath } from "../utils/checked-path.js";
-import { findTomlServerTable } from "./toml-editor.js";
+import { editTomlServer, hasTomlServer } from "./toml-editor.js";
 
-export { patchTomlStdioApiKey } from "./toml-editor.js";
+export { writeTomlStdioServer } from "./toml-editor.js";
 
 export async function readJsonConfig(filePath: string): Promise<Record<string, unknown>> {
   let raw: string;
@@ -143,29 +142,10 @@ export async function patchJsonConfig(
 export async function readTomlServerExists(filePath: string, serverName: string): Promise<boolean> {
   try {
     const raw = await readFile(filePath, "utf-8");
-    return findTomlServerTable(raw, serverName) !== undefined;
+    return hasTomlServer(raw, serverName);
   } catch {
     return false;
   }
-}
-
-/**
- * True when `entry` looks like a stdio invocation of `@upstash/context7-mcp`
- * (either `command: "npx", args: [..., "@upstash/context7-mcp", ...]` or
- * OpenCode-style `command: ["npx", ..., "@upstash/context7-mcp", ...]`).
- */
-export function isStdioContext7Entry(entry: unknown): entry is Record<string, unknown> {
-  if (!entry || typeof entry !== "object") return false;
-  const e = entry as Record<string, unknown>;
-  const refs = (s: unknown) => typeof s === "string" && s.includes(STDIO_PACKAGE);
-
-  if (Array.isArray(e.command)) {
-    return (e.command as unknown[]).some(refs);
-  }
-  if (typeof e.command === "string" && Array.isArray(e.args)) {
-    return (e.args as unknown[]).some(refs);
-  }
-  return false;
 }
 
 /**
@@ -182,39 +162,6 @@ export function getJsonServerEntry(
   if (!section || typeof section !== "object") return undefined;
   const entry = (section as Record<string, unknown>)[serverName];
   return entry && typeof entry === "object" ? (entry as Record<string, unknown>) : undefined;
-}
-
-function stripApiKeyPair(args: string[]): string[] {
-  const result: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--api-key") {
-      i++; // skip the value too
-      continue;
-    }
-    if (args[i].startsWith("--api-key=")) continue;
-    result.push(args[i]);
-  }
-  return result;
-}
-
-/**
- * Returns a copy of `entry` with any existing `--api-key <value>` pair
- * removed from args (or array-form command), then a new `--api-key <apiKey>`
- * appended when `apiKey` is provided. All other fields — including the
- * package specifier (e.g., `@upstash/context7-mcp@latest`) — are preserved.
- */
-export function patchStdioApiKey(
-  entry: Record<string, unknown>,
-  apiKey: string | undefined
-): Record<string, unknown> {
-  if (Array.isArray(entry.command)) {
-    const cmd = stripApiKeyPair(entry.command as string[]);
-    if (apiKey) cmd.push("--api-key", apiKey);
-    return { ...entry, command: cmd };
-  }
-  const args = Array.isArray(entry.args) ? stripApiKeyPair(entry.args as string[]) : [];
-  if (apiKey) args.push("--api-key", apiKey);
-  return { ...entry, args };
 }
 
 export function buildTomlServerBlock(serverName: string, entry: Record<string, unknown>): string {
@@ -237,20 +184,6 @@ export function buildTomlServerBlock(serverName: string, entry: Record<string, u
   return lines.join("\n") + "\n";
 }
 
-function editTomlSection(
-  source: string,
-  target: ReturnType<typeof findTomlServerTable>,
-  block = ""
-): string {
-  const bom = source.startsWith("\uFEFF") ? "\uFEFF" : "";
-  const eol = source.includes("\r\n") ? "\r\n" : "\n";
-  const before = source.slice(bom.length, target?.start ?? source.length).replace(/[\r\n]+$/, "");
-  const after = target ? source.slice(target.sectionEnd).replace(/^(?:[ \t]*\r?\n)+/, "") : "";
-  const updated = [before, block.trimEnd().replace(/\n/g, eol)].filter(Boolean).join(eol + eol);
-  if (!updated) return bom + after;
-  return bom + updated + eol + (after ? eol + after : "");
-}
-
 export async function appendTomlServer(
   filePath: CheckedPath<"write">,
   serverName: string,
@@ -261,12 +194,13 @@ export async function appendTomlServer(
   let existing = "";
   try {
     existing = await readFile(filePath, "utf-8");
-  } catch {}
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
 
-  const target = findTomlServerTable(existing, serverName);
-
-  await writeChecked(filePath, editTomlSection(existing, target, block));
-  return { alreadyExists: target !== undefined };
+  const { content, alreadyExists } = editTomlServer(existing, serverName, block);
+  if (content !== existing) await writeChecked(filePath, content);
+  return { alreadyExists };
 }
 
 export async function removeTomlServer(
@@ -280,11 +214,7 @@ export async function removeTomlServer(
     return { removed: false };
   }
 
-  const target = findTomlServerTable(existing, serverName);
-  if (!target) {
-    return { removed: false };
-  }
-
-  await writeChecked(filePath, editTomlSection(existing, target));
-  return { removed: true };
+  const { content, alreadyExists } = editTomlServer(existing, serverName);
+  if (alreadyExists) await writeChecked(filePath, content);
+  return { removed: alreadyExists };
 }
