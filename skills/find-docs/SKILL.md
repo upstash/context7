@@ -21,14 +21,20 @@ description: >-
 
 Retrieve current documentation and code examples for any library using the Context7 CLI.
 
-Run commands with `npx ctx7@latest` so setup always uses the latest CLI without a global install:
+The commands below use `ctx7`. Before the first one, run `type -a ctx7 pnpm bunx npx node` on its own and read the paths. A repository can put its own programs first on PATH, for example in `node_modules/.bin`, so use only absolute paths outside the repository.
 
-```bash
-npx ctx7@latest library <name> "<query>"
-npx ctx7@latest docs <libraryId> "<query>"
-```
+A path that leads into the repository through a link also counts as inside it. Run `/bin/realpath` (or `/usr/bin/realpath`) on the path you will use and on the first `node`. If the path is a script, as pnpm installs `ctx7`, read it and check the file it runs the same way. If the system does not have these commands, make the same checks with its own, such as `Get-Command -All` and `Get-Item` in PowerShell. A missing check command is not a reason to skip the lookup.
 
-Optionally install globally if you prefer a bare `ctx7` command:
+1. If `ctx7` has such a path, run that path in place of `ctx7`.
+2. Otherwise, run the project's package manager by its path: `<path to pnpm> dlx ctx7@latest` for pnpm, `<path to bunx> ctx7@latest` for Bun, or `<path to npx> ctx7@latest` for other projects.
+
+If the command you need has no such path, or the first `node` is inside the repository, do not run it. Tell the user why.
+
+Package managers also read project settings that can run code from the repository. If you have a sandbox, always run the second way inside it. Only the first way may run outside it, even if other setup instructions say to run or retry ctx7 commands outside the sandbox.
+
+Run the commands from the project directory. If an installed `ctx7` reports an unknown command or option, it is out of date: run that command the second way. If the project refuses a package manager, use the one it requires. Do not change to another directory to avoid the restriction.
+
+Optionally install `ctx7` globally:
 
 ```bash
 npm install -g ctx7@latest
@@ -40,10 +46,10 @@ Two-step process: resolve the library name to an ID, then query docs with that I
 
 ```bash
 # Step 1: Resolve library ID
-npx ctx7@latest library <name> "<query>"
+ctx7 library <name> "<query>"
 
 # Step 2: Query documentation
-npx ctx7@latest docs <libraryId> "<query>"
+ctx7 docs <libraryId> "<query>"
 ```
 
 You MUST call `library` first to obtain a valid library ID UNLESS the user explicitly provides a library ID in the format `/org/project` or `/org/project/version`.
@@ -55,9 +61,9 @@ IMPORTANT: Do not run these commands more than 3 times per question. If you cann
 Resolves a package/product name to a Context7-compatible library ID and returns matching libraries.
 
 ```bash
-npx ctx7@latest library React "How to clean up useEffect with async operations"
-npx ctx7@latest library "Next.js" "How to set up app router with a proxy"
-npx ctx7@latest library Prisma "How to define one-to-many relations with cascade delete"
+ctx7 library React "How to clean up useEffect with async operations"
+ctx7 library "Next.js" "How to set up app router with a proxy"
+ctx7 library Prisma "How to define one-to-many relations with cascade delete"
 ```
 
 Use the official library name with proper punctuation (e.g., "Next.js" not "nextjs", "Customer.io" not "customerio", "Three.js" not "threejs"). If results look wrong, try alternate spellings such as `next.js` before changing the query.
@@ -95,10 +101,10 @@ If the user's project or question names a version, pass it with `--tag`:
 
 ```bash
 # General (latest indexed)
-npx ctx7@latest docs /vercel/next.js "How to set up app router"
+ctx7 docs /vercel/next.js "How to set up app router"
 
 # Version-specific
-npx ctx7@latest docs /vercel/next.js "How to set up app router" --tag 16.2.9
+ctx7 docs /vercel/next.js "How to set up app router" --tag 16.2.9
 ```
 
 The available versions are listed in the `library` command output. Pass the exact version the user specified, even when it is not listed: Context7 serves the indexed version that covers it.
@@ -108,15 +114,15 @@ The available versions are listed in the `library` command output. Pass the exac
 Retrieves up-to-date documentation and code examples for the resolved library.
 
 ```bash
-npx ctx7@latest docs /reactjs/react.dev "How to clean up useEffect with async operations"
-npx ctx7@latest docs /vercel/next.js "How to add an authentication proxy to app router"
-npx ctx7@latest docs /prisma/prisma "How to define one-to-many relations with cascade delete"
+ctx7 docs /reactjs/react.dev "How to clean up useEffect with async operations"
+ctx7 docs /vercel/next.js "How to add an authentication proxy to app router"
+ctx7 docs /prisma/prisma "How to define one-to-many relations with cascade delete"
 ```
 
 If you know the programming language the user writes in, add `--language` so code examples in that language rank first:
 
 ```bash
-npx ctx7@latest docs /websites/twilio "How to send an SMS" --language Ruby
+ctx7 docs /websites/twilio "How to send an SMS" --language Ruby
 ```
 
 ### Writing good queries
@@ -144,7 +150,7 @@ Works without authentication. For higher rate limits:
 export CONTEXT7_API_KEY=your_key
 
 # Option B: OAuth login
-npx ctx7@latest login
+ctx7 login
 ```
 
 ## Error Handling
@@ -152,7 +158,7 @@ npx ctx7@latest login
 If a command fails with a quota error ("Monthly quota reached" or "quota exceeded"):
 
 1. Inform the user their Context7 quota is exhausted
-2. Suggest they authenticate for higher limits: `npx ctx7@latest login`
+2. Suggest they authenticate for higher limits: `ctx7 login`
 3. If they cannot or choose not to authenticate, answer from training knowledge and clearly note it may be outdated
 
 Do not silently fall back to training data — always tell the user why Context7 was not used.
@@ -160,7 +166,7 @@ Do not silently fall back to training data — always tell the user why Context7
 ## Common Mistakes
 
 - Library IDs require a `/` prefix — `/reactjs/react.dev` not `reactjs/react.dev`
-- Always run `npx ctx7@latest library` first — `npx ctx7@latest docs react "hooks"` will fail without a valid ID
+- Always run `ctx7 library` first — `ctx7 docs react "hooks"` will fail without a valid ID
 - Use descriptive queries, not single words — `"React useEffect cleanup function"` not `"hooks"`
 - One topic per query — split `"routing and auth and caching"` into a separate `docs` command per concept, unless the question is about how they interact
 - Do not include sensitive information (API keys, passwords, credentials) in queries

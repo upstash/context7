@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { mkdir, readFile, rm, stat } from "fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 import { Command } from "commander";
@@ -87,4 +87,27 @@ describe("setup when the teamspace refuses API keys", () => {
 
     await expect(stat(join(tempDir, ".codex", "config.toml"))).rejects.toThrow();
   });
+});
+
+test("Codex setup reports only the TOML error location without printing API keys", async () => {
+  const config = join(tempDir, ".codex", "config.toml");
+  const oldKey = "ctx7sk-SYNTHETIC-OLD";
+  const newKey = "ctx7sk-SYNTHETIC-NEW";
+  const source = `[mcp_servers.context7]
+args = ["-y", "@upstash/context7-mcp", "--api-key", "${oldKey}"]
+broken = ?
+`;
+  await mkdir(join(tempDir, ".codex"));
+  await writeFile(config, source);
+
+  await runSetup("--mcp", "--stdio", "--api-key", newKey);
+
+  const output = [...vi.mocked(console.log).mock.calls, ...vi.mocked(console.error).mock.calls]
+    .flat()
+    .join("\n");
+  expect(output).not.toContain(oldKey);
+  expect(output).not.toContain(newKey);
+  expect(output).not.toContain("broken = ?");
+  expect(output).toContain("Invalid TOML at line 3, column 10");
+  expect(await readFile(config, "utf-8")).toBe(source);
 });

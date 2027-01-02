@@ -26,7 +26,9 @@ When you use Context7 through an MCP client, the AI assistant (not the user dire
 - Your AI client's conversation ID, when the client includes one in its tool call (for grouping requests into sessions in analytics). It is an identifier only; the conversation itself is never sent
 - Plugin name, when you connect through a Context7 plugin (for example, the Claude Code plugin)
 - Context7 MCP server version
-- An experimental tools flag, when at least one experimental tool is on
+- An experimental tools flag, when you turned on at least one experimental tool
+- The names of the experimental tools that are [on by default](/howto/experimental-tools#on-by-default-for-some-users) for you, when there are any
+- Documentation feedback, when that experimental tool is on: the library, a score, a short comment that your AI assistant writes about the docs, and optionally the query, the tool it rates and the kind of issue
 - Transport type (`stdio` or `http`)
 - Client IP address, sent as a short-lived authenticated AES-256-GCM assertion by hosted HTTP deployments (for rate limiting)
 
@@ -47,6 +49,12 @@ Context7 sends MCP-formulated queries to LLMs, which rerank the documentation an
 **Benchmarking and Quality Improvement**
 
 Context7 stores MCP-formulated queries anonymously and uses them to measure and improve retrieval accuracy. Context7 does not store queries from Enterprise teamspaces for benchmarking. A `GET /api/v2/context` caller can also leave a request out of it by sending the header `X-Context7-Benchmark: skip`; the request still returns its normal results.
+
+### Documentation Feedback
+
+[Documentation feedback](/howto/experimental-tools#documentation-feedback) is an experimental tool that lets your AI assistant rate the docs it used. You can turn it on, and on the remote server it can also be on by default for some users, including users without an account. The tool asks the assistant to describe the result in its own words and not to quote you. Context7 uses the feedback to find and fix gaps in documentation, and does not store the query or the comment for private libraries and Enterprise teamspaces.
+
+To opt out of tools that are on by default, turn off **Allow experimental tools by default** in the dashboard, or add `experimental=0` to the server URL if you have no account.
 
 ### Enterprise Controls
 

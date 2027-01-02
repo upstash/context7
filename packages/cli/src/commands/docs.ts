@@ -34,13 +34,24 @@ function getReputationLabel(score: number | undefined): "High" | "Medium" | "Low
   return "Low";
 }
 
-function formatLibraryResult(lib: LibrarySearchResult, index: number): string {
+/**
+ * Puts library text on one line, as the MCP server does: line breaks and control characters
+ * become spaces, so a title or description cannot split into extra result lines.
+ */
+function singleLine(value: string | null | undefined): string {
+  return String(value ?? "")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ")
+    .replace(/ {2,}/g, " ")
+    .trim();
+}
+
+export function formatLibraryResult(lib: LibrarySearchResult, index: number): string {
   const lines: string[] = [];
-  lines.push(`${pc.dim(`${index + 1}.`)} ${pc.bold(`Title: ${lib.title}`)}`);
+  lines.push(`${pc.dim(`${index + 1}.`)} ${pc.bold(`Title: ${singleLine(lib.title)}`)}`);
   lines.push(`   ${pc.cyan(`Context7-compatible library ID: ${lib.id}`)}`);
 
   if (lib.description) {
-    lines.push(`   ${pc.dim(`Description: ${lib.description}`)}`);
+    lines.push(`   ${pc.dim(`Description: ${singleLine(lib.description)}`)}`);
   }
 
   if (lib.totalSnippets) {
@@ -365,7 +376,11 @@ async function codeCommand(
     process.exitCode = 1;
     return;
   }
-  const context = wholeNumber(options.context, "--context", CODE_LIMITS.context);
+  const context = wholeNumber(
+    options.context,
+    "--context",
+    !op || op === "grep" ? CODE_LIMITS.grepContext : CODE_LIMITS.context
+  );
   const headLimit = wholeNumber(
     options.headLimit,
     "--head-limit",
@@ -375,7 +390,16 @@ async function codeCommand(
         ? CODE_LIMITS.implementationsHeadLimit
         : CODE_LIMITS.headLimit
   );
-  const offset = wholeNumber(options.offset, "--offset", CODE_LIMITS.offset);
+  // Check the digits before Number() can round a large fraction to an integer.
+  if (op === "list" && options.offset !== undefined && !/^\d+$/.test(options.offset.trim())) {
+    log.error("--offset must be a nonnegative decimal integer for --op list.");
+    process.exitCode = 1;
+    return;
+  }
+  const offset =
+    op === "list"
+      ? wholeNumber(options.offset, "--offset", CODE_LIMITS.listOffset, "reject")
+      : wholeNumber(options.offset, "--offset", CODE_LIMITS.offset);
   if (context === null || headLimit === null || offset === null) return;
   const navigation = op === "behavior" || op === "implementations";
   if (
@@ -583,7 +607,10 @@ export function registerDocsCommands(program: Command): void {
       "Only files matching a glob; start with ! to exclude. Repeat for more",
       (value: string, previous: string[] = []) => [...previous, value]
     )
-    .option("-C, --context <n>", "Lines of context around each match (0 to 10)")
+    .option(
+      "-C, --context <n>",
+      "Lines of context around each match (0 to 100 for grep, 0 to 10 for other operations)"
+    )
     .option("-l, --files-with-matches", "Print only the paths of matching files")
     .option("-c, --count", "Print the number of matches per file")
     .option(
@@ -594,7 +621,10 @@ export function registerDocsCommands(program: Command): void {
       "--head-limit <n>",
       "Maximum results, 1 to 500 (default: 20; behavior 3 (max 5), implementations 20 (max 50), definition 10, outline 50, list 100)"
     )
-    .option("--offset <n>", "Skip this many results (0 to 10000)")
+    .option(
+      "--offset <n>",
+      "Skip this many results (0 to 10000, or a nonnegative safe integer for --op list)"
+    )
     .option("--json", "Output as JSON")
     .option(
       "--tag <tag>",

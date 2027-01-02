@@ -53,12 +53,12 @@ One OAuth connection reaches every teamspace you are a member of, with your role
 - `teamspace` takes an id or a name. Leave it out when you have one teamspace; with several, the error lists them.
 - Library ids take `/owner/repo`, `owner/repo` or a context7.com library URL.
 - Long jobs (library parse, Docs7 build, Ask crawl): call `get_library`, `docs7_get_deployment` or `ask_get_site` with `wait: true`. The server waits up to about 25 seconds for a final state.
-- The Context7 Agent runs only when someone selects **Fix** on a gap in Library Owners. This server reads its runs and does not start them.
+- The Context7 Agent fixes benchmark issues only on the schedule of a site that already has one. This server reads its runs, including setup runs started in the Docs7 dashboard and older Fix runs, and does not start them.
 
 | Group     | Tools                                                                                                                                                                                                                                                                                                                                                                                |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | account   | `list_teamspaces`, `open_console`, `get_teamspace`, `manage_members`                                                                                                                                                                                                                                                                                                                 |
-| libraries | `list_libraries`, `get_library`, `add_library`, `refresh_library`, `update_library_config`, `manage_library_versions`, `claim_library`, `remove_library`, `get_library_analytics`, `get_library_suggestions`, `get_library_benchmarks`, `manage_owned_library`                                                                                                                       |
+| libraries | `list_libraries`, `get_library`, `add_library`, `refresh_library`, `update_library_config`, `manage_library_versions`, `claim_library`, `remove_library`, `get_library_analytics`, `get_library_suggestions`, `list_library_issues`, `resolve_library_issue`, `ignore_library_issue`, `get_library_benchmarks`, `get_library_insights`, `manage_owned_library`                       |
 | rules     | `manage_rules`, `get_library_policies`, `update_library_policies`, `manage_library_requests`                                                                                                                                                                                                                                                                                         |
 | usage     | `get_teamspace_usage`, `set_spending_limit`                                                                                                                                                                                                                                                                                                                                          |
 | docs7     | `docs7_list_sites`, `docs7_get_site`, `docs7_create_site`, `docs7_update_site`, `docs7_check_domain`, `docs7_list_deployments`, `docs7_get_deployment`, `docs7_deploy`, `docs7_remove_preview`, `docs7_get_agent_runs`, `docs7_list_pull_requests`, `docs7_connect_repository`, `docs7_manage_feature_requests`, `docs7_get_analytics`, `docs7_query_logs`, `docs7_get_conversation` |
@@ -70,6 +70,12 @@ One OAuth connection reaches every teamspace you are a member of, with your role
 - Results that hold third-party text (questions, searches, feedback, build logs, agent runs) are fenced in `<untrusted-data-…>` tags.
 - `submit_feedback_to_context7_team` sends the agent's report on a missing, broken or confusing tool to the Context7 team (not to your teamspace), like Sentry's `submit_feedback_to_sentry_team`.
 - Results above about 20,000 tokens are cut, with a note on how to narrow the request.
+
+### Improve documentation
+
+Ask your agent to run `list_library_issues` with `library_id` set to an owned library such as `/acme/docs`. Filter by `source` (`benchmark` or `agent_feedback`) or `status` (`open` by default, `resolved` or `ignored`). Use `offset` and `limit` for more results. Review each summary and any suggested page before editing your repository.
+
+To update an issue, provide the same `library_id` and its `issue_id` to `resolve_library_issue` or `ignore_library_issue`. When the listed issue has a `revision`, pass it too, so the decision covers all the reports the issue counts. If the tool refuses with `issue_changed`, list the issues again. The caller needs an owner or admin role and a write-enabled key or authorized OAuth session. These tools record your decision without verifying or editing the docs.
 
 ## Console
 

@@ -78,7 +78,8 @@ export type McpTool = (typeof MCP_TOOL_NAMES)[number];
  * `unavailable` (a guide that could not be prepared and is not tried again before a wait) are
  * answers the agent acts on. A guide still being prepared is `success`.
  */
-export type ToolCallOutcome = "error" | "invalid" | "not_found" | "success" | "unavailable";
+export type ToolCallOutcome =
+  "sign_in_prompt" | "error" | "invalid" | "not_found" | "success" | "unavailable";
 
 /**
  * The tools a stored dashboard choice `{ all, tools }` turns on. `all` is every experimental tool

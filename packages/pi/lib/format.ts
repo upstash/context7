@@ -12,11 +12,18 @@ function getSourceReputationLabel(
   return "Low";
 }
 
+function singleLine(value: string | null | undefined): string {
+  return String(value ?? "")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ")
+    .replace(/ {2,}/g, " ")
+    .trim();
+}
+
 export function formatSearchResult(result: SearchResult): string {
   const formattedResult = [
-    `- Title: ${result.title}`,
+    `- Title: ${singleLine(result.title)}`,
     `- Context7-compatible library ID: ${result.id}`,
-    `- Description: ${result.description}`,
+    `- Description: ${singleLine(result.description)}`,
   ];
 
   if (result.totalSnippets !== -1 && result.totalSnippets !== undefined) {
@@ -35,7 +42,7 @@ export function formatSearchResult(result: SearchResult): string {
   }
 
   if (result.source) {
-    formattedResult.push(`- Source: ${result.source}`);
+    formattedResult.push(`- Source: ${singleLine(result.source)}`);
   }
 
   return formattedResult.join("\n");

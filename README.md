@@ -112,6 +112,7 @@ Always use Context7 when I need library/API documentation, code generation, setu
   - `libraryId` (required): Exact Context7-compatible library ID (e.g., `/mongodb/docs`, `/vercel/next.js`)
   - `query` (required): The question or task to get relevant documentation for
   - `language` (optional): The programming language you write in, used to rank code examples in that language first
+  - `version` (optional): The library version your project uses (e.g., `15.4.3`, `^15.4.3`, or `14`). Context7 returns docs for that version or the closest available match. Omit for the latest docs.
 
 ## More Documentation
 

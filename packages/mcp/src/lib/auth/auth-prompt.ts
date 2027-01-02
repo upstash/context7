@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
-import type { ClientContext } from "../types.js";
+import type { ClientContext, SignInSignal } from "../types.js";
 
 function clientFlagForCli(ide: string | undefined): string {
   if (!ide) return "";
@@ -46,9 +46,7 @@ const CHOICE_STAY_ANON = "Continue anonymously with smaller limits";
 
 /**
  * Fires a form-mode elicitation that surfaces a sign-in nudge in the client UI
- * when the backend has signaled (via `X-Context7-Auth-Prompt: 1`, captured on
- * `ctx.shouldPrompt` in api.ts) that the anonymous caller should be prompted
- * to authenticate.
+ * when the backend signals `X-Context7-Auth-Prompt: 1` for an anonymous caller.
  *
  * The message is delivered out-of-band to the human via the client, not into
  * the tool result the LLM reads, so it does not trip prompt-injection guards.
@@ -73,8 +71,12 @@ const CHOICE_STAY_ANON = "Continue anonymously with smaller limits";
  * short-circuits for the same reason — each stateless request runs on a fresh
  * server that never saw an initialize.
  */
-export function maybeElicitAuthSignIn(server: McpServer, ctx: ClientContext): void {
-  if (ctx.apiKey || !ctx.shouldPrompt) return;
+export function maybeElicitAuthSignIn(
+  server: McpServer,
+  ctx: ClientContext,
+  signal: SignInSignal | undefined
+): void {
+  if (ctx.apiKey || signal !== "nudge") return;
   if (!server.server.getClientCapabilities()?.elicitation) return;
 
   void server.server

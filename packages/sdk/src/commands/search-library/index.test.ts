@@ -46,6 +46,20 @@ describe("SearchLibraryCommand", () => {
     expect(result).toContain("Source Reputation: High");
   });
 
+  test("keeps a title and description with line breaks on one line each in text", async () => {
+    const library = {
+      ...apiResult.results[0],
+      title: "React\nDOM",
+      description: "A UI\r\n\nlibrary",
+    };
+    const command = new SearchLibraryCommand("I need to build a UI", "react", { type: "txt" });
+
+    const result = await command.exec(requesterWith({ results: [library] }));
+
+    expect(result).toContain("- Title: React DOM\n");
+    expect(result).toContain("- Description: A UI library\n");
+  });
+
   test("throws a Context7 error when the response has no result", async () => {
     const command = new SearchLibraryCommand("I need to build a UI", "react");
 

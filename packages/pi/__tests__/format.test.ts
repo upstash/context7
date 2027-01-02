@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { formatSearchResults } from "../lib/format";
+import { formatSearchResult, formatSearchResults } from "../lib/format";
+import type { SearchResult } from "../lib/types";
 
 const FILTER_NOTE =
   "**Note:** Your results only include libraries matching your teamspace's library filters.";
@@ -40,5 +41,21 @@ describe("formatSearchResults", () => {
     expect(text).toContain("- Title: React");
     expect(text).toContain("- Context7-compatible library ID: /facebook/react");
     expect(text).toContain("- Source Reputation: High");
+  });
+});
+
+describe("formatSearchResult", () => {
+  it("keeps a title and description with line breaks on one line each", () => {
+    const result = {
+      id: "/facebook/react",
+      title: "React\nDOM",
+      description: "A UI\r\n\nlibrary",
+    } as SearchResult;
+
+    expect(formatSearchResult(result).split("\n").slice(0, 3)).toEqual([
+      "- Title: React DOM",
+      "- Context7-compatible library ID: /facebook/react",
+      "- Description: A UI library",
+    ]);
   });
 });
