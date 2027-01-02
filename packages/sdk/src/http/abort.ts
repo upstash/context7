@@ -30,36 +30,53 @@ export function createAbortState(
   }
 
   const controller = new AbortController();
+  const alreadyAborted = activeSignals.find((signal) => signal.aborted);
+  if (alreadyAborted) {
+    controller.abort(alreadyAborted.reason);
+    return {
+      signal: controller.signal,
+      timedOut: () => false,
+      cleanup: () => undefined,
+    };
+  }
+
   let didTimeOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Map<AbortSignal, () => void>();
 
-  for (const signal of activeSignals) {
-    const abort = () => controller.abort(signal.reason);
-    if (signal.aborted) {
-      abort();
-      break;
+  const cleanup = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
     }
+    for (const [signal, listener] of listeners) {
+      signal.removeEventListener("abort", listener);
+    }
+    listeners.clear();
+  };
+
+  for (const signal of activeSignals) {
+    const abort = () => {
+      cleanup();
+      controller.abort(signal.reason);
+    };
     signal.addEventListener("abort", abort, { once: true });
     listeners.set(signal, abort);
   }
 
-  const timer =
-    timeout === false
-      ? undefined
-      : setTimeout(() => {
-          didTimeOut = true;
-          controller.abort(new Error(`Request timed out after ${timeout}ms`));
-        }, timeout);
+  if (timeout !== false) {
+    timer = setTimeout(() => {
+      if (controller.signal.aborted) return;
+      didTimeOut = true;
+      cleanup();
+      controller.abort(new Error(`Request timed out after ${timeout}ms`));
+    }, timeout);
+  }
 
   return {
     signal: controller.signal,
     timedOut: () => didTimeOut,
-    cleanup: () => {
-      if (timer !== undefined) clearTimeout(timer);
-      for (const [signal, listener] of listeners) {
-        signal.removeEventListener("abort", listener);
-      }
-    },
+    cleanup,
   };
 }
 
@@ -101,6 +118,9 @@ export async function awaitWithSignal<T>(
 }
 
 export async function wait(milliseconds: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    throw signal.reason ?? new Error("Request was aborted");
+  }
   if (milliseconds <= 0) return;
 
   await new Promise<void>((resolve, reject) => {
@@ -115,10 +135,6 @@ export async function wait(milliseconds: number, signal?: AbortSignal): Promise<
       reject(signal?.reason ?? new Error("Request was aborted"));
     };
 
-    if (signal?.aborted) {
-      abort();
-      return;
-    }
     signal?.addEventListener("abort", abort, { once: true });
   });
 }
